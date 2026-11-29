@@ -1,0 +1,990 @@
+{
+ "last_node_id": 19,
+ "last_link_id": 21,
+ "nodes": [
+  {
+   "id": 1,
+   "type": "UNETLoader",
+   "pos": [
+    -720,
+    0
+   ],
+   "size": [
+    430,
+    90
+   ],
+   "flags": {},
+   "order": 1,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "MODEL",
+     "type": "MODEL",
+     "links": [
+      1
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "UNETLoader"
+   },
+   "widgets_values": [
+    "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+    "default"
+   ],
+   "title": "1) Modelo MiniMax H3"
+  },
+  {
+   "id": 2,
+   "type": "LoraLoaderModelOnly",
+   "pos": [
+    -720,
+    130
+   ],
+   "size": [
+    430,
+    90
+   ],
+   "flags": {},
+   "order": 2,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "model",
+     "type": "MODEL",
+     "link": 1
+    }
+   ],
+   "outputs": [
+    {
+     "name": "MODEL",
+     "type": "MODEL",
+     "links": [
+      2
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "LoraLoaderModelOnly"
+   },
+   "widgets_values": [
+    "minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors",
+    1.0
+   ],
+   "title": "2) LoRA Turbo 8 passos (rapida)"
+  },
+  {
+   "id": 3,
+   "type": "LoraLoaderModelOnly",
+   "pos": [
+    -720,
+    260
+   ],
+   "size": [
+    430,
+    90
+   ],
+   "flags": {},
+   "order": 3,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "model",
+     "type": "MODEL",
+     "link": 2
+    }
+   ],
+   "outputs": [
+    {
+     "name": "MODEL",
+     "type": "MODEL",
+     "links": [
+      3,
+      4
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "LoraLoaderModelOnly"
+   },
+   "widgets_values": [
+    "MysticXXX_MMH3-V5.safetensors",
+    0.8
+   ],
+   "title": "3) LoRA Mystic XXX v5 FL2VA (peso 0.2-1.0)"
+  },
+  {
+   "id": 4,
+   "type": "CLIPLoader",
+   "pos": [
+    -720,
+    400
+   ],
+   "size": [
+    430,
+    110
+   ],
+   "flags": {},
+   "order": 4,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "CLIP",
+     "type": "CLIP",
+     "links": [
+      5
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "CLIPLoader"
+   },
+   "widgets_values": [
+    "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+    "minimax",
+    "default"
+   ],
+   "title": "Encoder de texto (Qwen3-VL 32B)"
+  },
+  {
+   "id": 5,
+   "type": "VAELoader",
+   "pos": [
+    -720,
+    550
+   ],
+   "size": [
+    430,
+    70
+   ],
+   "flags": {},
+   "order": 5,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "VAE",
+     "type": "VAE",
+     "links": [
+      6,
+      13
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "VAELoader"
+   },
+   "widgets_values": [
+    "minimax_h3_video_vae_int8_convrot.safetensors"
+   ],
+   "title": "VAE de video"
+  },
+  {
+   "id": 6,
+   "type": "VAELoader",
+   "pos": [
+    -720,
+    660
+   ],
+   "size": [
+    430,
+    70
+   ],
+   "flags": {},
+   "order": 6,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "VAE",
+     "type": "VAE",
+     "links": [
+      14
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "VAELoader"
+   },
+   "widgets_values": [
+    "minimax_h3_audio_vae_fp32.safetensors"
+   ],
+   "title": "VAE de audio"
+  },
+  {
+   "id": 7,
+   "type": "LoadImage",
+   "pos": [
+    -250,
+    -330
+   ],
+   "size": [
+    300,
+    400
+   ],
+   "flags": {},
+   "order": 7,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "IMAGE",
+     "type": "IMAGE",
+     "links": [
+      7
+     ],
+     "slot_index": 0
+    },
+    {
+     "name": "MASK",
+     "type": "MASK",
+     "links": null,
+     "slot_index": 1
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "LoadImage"
+   },
+   "widgets_values": [
+    "bella.jpg",
+    "image"
+   ],
+   "title": "FOTO BASE (primeiro frame; Solo Render poe a foto do /animafoto)"
+  },
+  {
+   "id": 8,
+   "type": "ImageScale",
+   "pos": [
+    -250,
+    100
+   ],
+   "size": [
+    300,
+    130
+   ],
+   "flags": {},
+   "order": 8,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "image",
+     "type": "IMAGE",
+     "link": 7
+    }
+   ],
+   "outputs": [
+    {
+     "name": "IMAGE",
+     "type": "IMAGE",
+     "links": [
+      8
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "ImageScale"
+   },
+   "widgets_values": [
+    "lanczos",
+    512,
+    896,
+    "center"
+   ],
+   "title": "Ajustar ao video 512x896 (4:7, mesma proporcao da base)"
+  },
+  {
+   "id": 9,
+   "type": "MiniMaxH3ImageToVideo",
+   "pos": [
+    100,
+    -330
+   ],
+   "size": [
+    500,
+    480
+   ],
+   "flags": {},
+   "order": 9,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "clip",
+     "type": "CLIP",
+     "link": 5
+    },
+    {
+     "name": "vae",
+     "type": "VAE",
+     "link": 6
+    },
+    {
+     "name": "first_frame",
+     "type": "IMAGE",
+     "link": 8,
+     "shape": 7
+    },
+    {
+     "name": "last_frame",
+     "type": "IMAGE",
+     "link": null,
+     "shape": 7
+    },
+    {
+     "name": "prompt",
+     "type": "STRING",
+     "widget": {
+      "name": "prompt"
+     },
+     "link": null
+    },
+    {
+     "name": "width",
+     "type": "INT",
+     "widget": {
+      "name": "width"
+     },
+     "link": null
+    },
+    {
+     "name": "height",
+     "type": "INT",
+     "widget": {
+      "name": "height"
+     },
+     "link": null
+    },
+    {
+     "name": "length",
+     "type": "INT",
+     "widget": {
+      "name": "length"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "name": "CONDITIONING",
+     "type": "CONDITIONING",
+     "links": [
+      9
+     ],
+     "slot_index": 0
+    },
+    {
+     "name": "LATENT",
+     "type": "LATENT",
+     "links": [
+      10
+     ],
+     "slot_index": 1
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "MiniMaxH3ImageToVideo"
+   },
+   "widgets_values": [
+    "She slowly turns around and sways her hips, static camera",
+    512,
+    896,
+    136
+   ],
+   "title": "Prompt + Imagem (length = quadros a 24 fps, grade 17k+5)"
+  },
+  {
+   "id": 10,
+   "type": "RandomNoise",
+   "pos": [
+    100,
+    200
+   ],
+   "size": [
+    300,
+    90
+   ],
+   "flags": {},
+   "order": 10,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "NOISE",
+     "type": "NOISE",
+     "links": [
+      11
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "RandomNoise"
+   },
+   "widgets_values": [
+    123456,
+    "randomize"
+   ]
+  },
+  {
+   "id": 11,
+   "type": "BasicGuider",
+   "pos": [
+    430,
+    200
+   ],
+   "size": [
+    250,
+    50
+   ],
+   "flags": {},
+   "order": 11,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "model",
+     "type": "MODEL",
+     "link": 3
+    },
+    {
+     "name": "conditioning",
+     "type": "CONDITIONING",
+     "link": 9
+    }
+   ],
+   "outputs": [
+    {
+     "name": "GUIDER",
+     "type": "GUIDER",
+     "links": [
+      12
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "BasicGuider"
+   },
+   "widgets_values": []
+  },
+  {
+   "id": 12,
+   "type": "KSamplerSelect",
+   "pos": [
+    100,
+    320
+   ],
+   "size": [
+    300,
+    70
+   ],
+   "flags": {},
+   "order": 12,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "SAMPLER",
+     "type": "SAMPLER",
+     "links": [
+      15
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "KSamplerSelect"
+   },
+   "widgets_values": [
+    "res_multistep"
+   ]
+  },
+  {
+   "id": 13,
+   "type": "BasicScheduler",
+   "pos": [
+    100,
+    420
+   ],
+   "size": [
+    300,
+    110
+   ],
+   "flags": {},
+   "order": 13,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "model",
+     "type": "MODEL",
+     "link": 4
+    }
+   ],
+   "outputs": [
+    {
+     "name": "SIGMAS",
+     "type": "SIGMAS",
+     "links": [
+      16
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "BasicScheduler"
+   },
+   "widgets_values": [
+    "simple",
+    8,
+    1.0
+   ],
+   "title": "Passos (8 com Turbo)"
+  },
+  {
+   "id": 14,
+   "type": "SamplerCustomAdvanced",
+   "pos": [
+    430,
+    320
+   ],
+   "size": [
+    260,
+    130
+   ],
+   "flags": {},
+   "order": 14,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "noise",
+     "type": "NOISE",
+     "link": 11
+    },
+    {
+     "name": "guider",
+     "type": "GUIDER",
+     "link": 12
+    },
+    {
+     "name": "sampler",
+     "type": "SAMPLER",
+     "link": 15
+    },
+    {
+     "name": "sigmas",
+     "type": "SIGMAS",
+     "link": 16
+    },
+    {
+     "name": "latent_image",
+     "type": "LATENT",
+     "link": 10
+    }
+   ],
+   "outputs": [
+    {
+     "name": "output",
+     "type": "LATENT",
+     "links": [
+      17,
+      18
+     ],
+     "slot_index": 0
+    },
+    {
+     "name": "denoised_output",
+     "type": "LATENT",
+     "links": null,
+     "slot_index": 1
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "SamplerCustomAdvanced"
+   },
+   "widgets_values": []
+  },
+  {
+   "id": 15,
+   "type": "VAEDecode",
+   "pos": [
+    730,
+    -100
+   ],
+   "size": [
+    200,
+    50
+   ],
+   "flags": {},
+   "order": 15,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "samples",
+     "type": "LATENT",
+     "link": 17
+    },
+    {
+     "name": "vae",
+     "type": "VAE",
+     "link": 13
+    }
+   ],
+   "outputs": [
+    {
+     "name": "IMAGE",
+     "type": "IMAGE",
+     "links": [
+      19
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "VAEDecode"
+   },
+   "widgets_values": []
+  },
+  {
+   "id": 16,
+   "type": "VAEDecodeAudio",
+   "pos": [
+    730,
+    0
+   ],
+   "size": [
+    200,
+    50
+   ],
+   "flags": {},
+   "order": 16,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "samples",
+     "type": "LATENT",
+     "link": 18
+    },
+    {
+     "name": "vae",
+     "type": "VAE",
+     "link": 14
+    }
+   ],
+   "outputs": [
+    {
+     "name": "AUDIO",
+     "type": "AUDIO",
+     "links": [
+      20
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "VAEDecodeAudio"
+   },
+   "widgets_values": []
+  },
+  {
+   "id": 17,
+   "type": "CreateVideo",
+   "pos": [
+    730,
+    100
+   ],
+   "size": [
+    200,
+    80
+   ],
+   "flags": {},
+   "order": 17,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "images",
+     "type": "IMAGE",
+     "link": 19
+    },
+    {
+     "name": "audio",
+     "type": "AUDIO",
+     "link": 20,
+     "shape": 7
+    }
+   ],
+   "outputs": [
+    {
+     "name": "VIDEO",
+     "type": "VIDEO",
+     "links": [
+      21
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "CreateVideo"
+   },
+   "widgets_values": [
+    24
+   ]
+  },
+  {
+   "id": 18,
+   "type": "SaveVideo",
+   "pos": [
+    960,
+    -330
+   ],
+   "size": [
+    420,
+    480
+   ],
+   "flags": {},
+   "order": 18,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "video",
+     "type": "VIDEO",
+     "link": 21
+    }
+   ],
+   "outputs": [],
+   "properties": {
+    "Node name for S&R": "SaveVideo"
+   },
+   "widgets_values": [
+    "solo_render/video",
+    "mp4",
+    "h264"
+   ]
+  },
+  {
+   "id": 19,
+   "type": "Note",
+   "pos": [
+    730,
+    260
+   ],
+   "size": [
+    470,
+    330
+   ],
+   "flags": {},
+   "order": 19,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [],
+   "properties": {
+    "Node name for S&R": "Note"
+   },
+   "widgets_values": [
+    "SOLO RENDER - workflow 'video_mystic' (/animafoto)\n- Uma foto base (no 7) + prompt em ingles (no 9). LoRA Mystic XXX v5 sempre ligado (0.8).\n- 512x896 = proporcao 4:7 da base 1536x2688, sem corte.\n- length = quadros a 24 fps; o no arredonda PARA CIMA para 17k+5 (73, 90, 107, 124, 141, 158, 175, 192...). O agente manda round(s*24)-8, que cai na grade mais proxima: 6 s -> 141 (5,9 s); 8 s -> 192 (8,0 s).\n- CreateVideo 24 fps = fps de geracao. SaveVideo mp4/h264."
+   ],
+   "title": "Notas"
+  }
+ ],
+ "links": [
+  [
+   1,
+   1,
+   0,
+   2,
+   0,
+   "MODEL"
+  ],
+  [
+   2,
+   2,
+   0,
+   3,
+   0,
+   "MODEL"
+  ],
+  [
+   3,
+   3,
+   0,
+   11,
+   0,
+   "MODEL"
+  ],
+  [
+   4,
+   3,
+   0,
+   13,
+   0,
+   "MODEL"
+  ],
+  [
+   5,
+   4,
+   0,
+   9,
+   0,
+   "CLIP"
+  ],
+  [
+   6,
+   5,
+   0,
+   9,
+   1,
+   "VAE"
+  ],
+  [
+   7,
+   7,
+   0,
+   8,
+   0,
+   "IMAGE"
+  ],
+  [
+   8,
+   8,
+   0,
+   9,
+   2,
+   "IMAGE"
+  ],
+  [
+   9,
+   9,
+   0,
+   11,
+   1,
+   "CONDITIONING"
+  ],
+  [
+   10,
+   9,
+   1,
+   14,
+   4,
+   "LATENT"
+  ],
+  [
+   11,
+   10,
+   0,
+   14,
+   0,
+   "NOISE"
+  ],
+  [
+   12,
+   11,
+   0,
+   14,
+   1,
+   "GUIDER"
+  ],
+  [
+   13,
+   5,
+   0,
+   15,
+   1,
+   "VAE"
+  ],
+  [
+   14,
+   6,
+   0,
+   16,
+   1,
+   "VAE"
+  ],
+  [
+   15,
+   12,
+   0,
+   14,
+   2,
+   "SAMPLER"
+  ],
+  [
+   16,
+   13,
+   0,
+   14,
+   3,
+   "SIGMAS"
+  ],
+  [
+   17,
+   14,
+   0,
+   15,
+   0,
+   "LATENT"
+  ],
+  [
+   18,
+   14,
+   0,
+   16,
+   0,
+   "LATENT"
+  ],
+  [
+   19,
+   15,
+   0,
+   17,
+   0,
+   "IMAGE"
+  ],
+  [
+   20,
+   16,
+   0,
+   17,
+   1,
+   "AUDIO"
+  ],
+  [
+   21,
+   17,
+   0,
+   18,
+   0,
+   "VIDEO"
+  ]
+ ],
+ "groups": [
+  {
+   "title": "Modelos e LoRAs",
+   "bounding": [
+    -740,
+    -60,
+    470,
+    810
+   ],
+   "color": "#3f789e",
+   "font_size": 24,
+   "flags": {}
+  }
+ ],
+ "config": {},
+ "extra": {
+  "ds": {
+   "scale": 0.6,
+   "offset": [
+    800,
+    350
+   ]
+  }
+ },
+ "version": 0.4
+}

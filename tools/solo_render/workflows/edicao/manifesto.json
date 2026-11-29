@@ -1,0 +1,20 @@
+{
+  "id": "edicao",
+  "nome": "Edita a foto base (Qwen-Image 2.1 Edit)",
+  "tipo": "imagem",
+  "comando": "/fotoedit",
+  "origem": "qwen21_editar_imagem",
+  "tempo_estimado_s": 170,
+  "limite_s": 900,
+  "campos": [
+    { "id": "imagem", "rotulo": "Foto base", "tipo": "imagem", "no": "7", "entrada": "image", "obrigatorio": true },
+    { "id": "positivo", "rotulo": "Instrução de edição", "tipo": "texto", "no": "8", "entrada": "prompt", "obrigatorio": true },
+    {
+      "id": "negativo", "rotulo": "Negativo", "tipo": "texto", "no": "8", "entrada": "negative_prompt",
+      "padrao": "blurry, lowres, deformed hands, extra fingers, plastic skin, watermark, text"
+    },
+    { "id": "seed", "rotulo": "Seed", "tipo": "seed", "no": "9", "entrada": "seed", "padrao": "aleatoria" }
+  ],
+  "saida": { "no": "11", "tipo": "imagem" },
+  "envio": { "formato": "image/jpeg", "qualidade": 92, "lado_maior": 2048 }
+}

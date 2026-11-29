@@ -1,0 +1,16 @@
+{
+  "id": "video_mystic",
+  "nome": "Anima a foto base (MiniMax H3 + Mystic XXX v5)",
+  "tipo": "video",
+  "comando": "/animafoto",
+  "origem": "MiniMax H3 - imagem para video + Mystic XXX",
+  "tempo_estimado_s": 250,
+  "limite_s": 2000,
+  "campos": [
+    { "id": "imagem", "rotulo": "Foto base (primeiro quadro)", "tipo": "imagem", "no": "7", "entrada": "image", "obrigatorio": true },
+    { "id": "positivo", "rotulo": "Prompt de movimento", "tipo": "texto", "no": "9", "entrada": "prompt", "obrigatorio": true },
+    { "id": "duracao", "rotulo": "Duração (s)", "tipo": "duracao", "no": "9", "entrada": "length", "padrao": 6, "fps": 24, "mais": -8, "min": 3, "max": 15 },
+    { "id": "seed", "rotulo": "Seed", "tipo": "seed", "no": "10", "entrada": "noise_seed", "padrao": "aleatoria" }
+  ],
+  "saida": { "no": "18", "tipo": "video" }
+}
