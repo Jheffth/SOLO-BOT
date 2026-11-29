@@ -53,12 +53,18 @@ class ErroAgente(Exception):
 
 # ── Configuração ────────────────────────────────────────────────────
 def carregar_config(caminho: Path = AQUI / "config.json") -> dict:
-    cfg = dict(PADROES)
+    lido = {}
     if caminho.exists():
         try:
-            cfg.update(json.loads(caminho.read_text(encoding="utf-8-sig")))
+            lido = json.loads(caminho.read_text(encoding="utf-8-sig"))
         except ValueError as e:
             raise ErroAgente(f"config.json inválido: {e}") from None
+    for antigo, novo in (("comfyui_url", "comfy_url"), ("workflows_dir", "pasta_workflows")):   # nomes aceitos também
+        if antigo in lido and novo not in lido:
+            lido[novo] = lido.pop(antigo)
+    cfg = {**PADROES, **lido}
+    pasta = Path(cfg["pasta_workflows"])
+    cfg["pasta_workflows"] = str(pasta if pasta.is_absolute() else AQUI / pasta)
     cfg["render_token"] = os.getenv("SOLO_RENDER_TOKEN") or cfg.get("render_token") or ""
     if not cfg["render_token"]:
         raise ErroAgente("Falta o render_token: copie config.exemplo.json para config.json e cole o RENDER_TOKEN do servidor.")
@@ -126,6 +132,11 @@ def para_envio(conteudo: bytes, envio: dict) -> tuple:
     return saida.getvalue(), "image/jpeg"
 
 
+def comando_comfy(bat: str) -> list:
+    """O comando que abre o .bat do ComfyUI."""
+    return ["cmd", "/c", str(Path(bat))]
+
+
 # ── O agente ────────────────────────────────────────────────────────
 class Agente:
     def __init__(self, cfg: dict, bot: SoloBot = None, comfy: Comfy = None, dormir=time.sleep, relogio=time.monotonic):
@@ -162,7 +173,9 @@ class Agente:
         self._abri_comfy = True
         log.info("Abrindo o ComfyUI: %s", bat)
         try:
-            subprocess.Popen(["cmd", "/c", "start", "ComfyUI", "/min", bat], cwd=str(Path(bat).parent))
+            # Console próprio para o ComfyUI (sem o "start" do cmd, que lê o 1º argumento entre aspas como título).
+            subprocess.Popen(comando_comfy(bat), cwd=str(Path(bat).parent),
+                             creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0))
         except OSError:
             log.exception("Não consegui abrir o ComfyUI")
 

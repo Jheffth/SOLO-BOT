@@ -2,6 +2,8 @@
 
 Status: **Fases 1 e 2 implementadas (29/11/2026)** — fila no Solo Bot (`/autorender`, `/render`, `/api/render/*`) e agente
 do PC em `tools/solo_render/` (como usar: [tools/solo_render/LEIA-ME.md](tools/solo_render/LEIA-ME.md)). Próximo: Fase 3 (acabamento).
+**Validado em produção em 29/11/2026:** `/promptmodelo` → foto no WhatsApp e capa no Solo Prompts. O agente sobe com o
+Windows pela tarefa agendada `Solo Render` (ao fazer logon, sem limite de tempo, sem instância duplicada).
 Relacionado: [ESTUDIO.md](ESTUDIO.md) (Fase 5 — Solo Render). Este plano adianta essa fase para um caso só: o `/promptmodelo`.
 
 ## Objetivo

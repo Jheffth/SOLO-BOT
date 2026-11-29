@@ -196,6 +196,10 @@ def test_config_exige_token(tmp_path, monkeypatch):
     (tmp_path / "config.json").write_text(json.dumps({"render_token": "abc", "solo_bot_url": "https://x.dev/"}))
     cfg = agente.carregar_config(tmp_path / "config.json")
     assert cfg["render_token"] == "abc" and cfg["solo_bot_url"] == "https://x.dev" and cfg["envio_tentativas"] == 5
+    (tmp_path / "config.json").write_text(json.dumps({"render_token": "abc", "comfyui_url": "http://127.0.0.1:8189",
+                                                      "workflows_dir": "workflows"}))
+    cfg = agente.carregar_config(tmp_path / "config.json")
+    assert cfg["comfy_url"] == "http://127.0.0.1:8189" and Path(cfg["pasta_workflows"]) == PASTA_WF
 
 
 # ── Ponta a ponta: agente → Solo Bot de verdade (TestClient) → Solo Prompts de mentira ──
@@ -311,3 +315,19 @@ def test_clientes_http_reais():
     finally:
         srv.shutdown()
     assert agente.SoloBot("http://127.0.0.1:9", "tok").proximo() == (0, None)
+
+
+def test_abre_o_comfyui_uma_vez_sem_start(tmp_path, monkeypatch):
+    bat = tmp_path / "iniciar_comfyui.bat"
+    bat.write_text("@echo off")
+    chamadas = []
+    monkeypatch.setattr(agente.subprocess, "Popen", lambda cmd, **k: chamadas.append((cmd, k)))
+    a = agente.Agente(_cfg(tmp_path, comfy_iniciar=str(bat)), BotFalso(), ComfyFalso(no_ar=False), dormir=lambda s: None)
+    a.uma_volta()
+    a.uma_volta()
+    assert len(chamadas) == 1
+    cmd, k = chamadas[0]
+    assert cmd == ["cmd", "/c", str(bat)] and "start" not in cmd and k["cwd"] == str(tmp_path)
+    a = agente.Agente(_cfg(tmp_path, comfy_iniciar=str(tmp_path / "nao-existe.bat")), BotFalso(), ComfyFalso(no_ar=False))
+    a.uma_volta()
+    assert len(chamadas) == 1                      # caminho errado: não tenta abrir
