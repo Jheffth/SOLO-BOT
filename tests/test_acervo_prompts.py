@@ -68,9 +68,9 @@ def test_prompt_responder_salva_o_que_entregou(monkeypatch):
     chamadas = []
     monkeypatch.setattr(prompts_bella, "criar", lambda *a, **k: "PROMPT PRONTO")
     monkeypatch.setattr(roteador, "_registrar", lambda *a, **k: None)
-    monkeypatch.setattr(acervo_prompts, "salvar_em_segundo_plano", lambda conta, cat, pedido, texto: chamadas.append((cat, pedido, texto)))
+    monkeypatch.setattr(acervo_prompts, "salvar_em_segundo_plano", lambda conta, cat, pedido, texto, **k: chamadas.append((cat, pedido, texto, k.get("canal"))))
     r = roteador._prompt_responder(None, _conta(), "telegram", "bar à noite", "pose")
-    assert chamadas == [("pose", "bar à noite", "PROMPT PRONTO")] and r.mensagens[-1]["prompt"] is True
+    assert chamadas == [("pose", "bar à noite", "PROMPT PRONTO", "telegram")] and r.mensagens[-1]["prompt"] is True
 
 
 def test_bella_exe_conversa_salva_o_prompt_no_acervo(monkeypatch):
@@ -82,9 +82,9 @@ def test_bella_exe_conversa_salva_o_prompt_no_acervo(monkeypatch):
     monkeypatch.setattr(bella, "_limitar", lambda *a: None)
     monkeypatch.setattr(bella, "_guardar_fala", lambda *a: "vid")
     salvos = []
-    monkeypatch.setattr(acervo_prompts, "salvar_em_segundo_plano", lambda conta, cat, pedido, texto: salvos.append((cat, pedido, texto)))
+    monkeypatch.setattr(acervo_prompts, "salvar_em_segundo_plano", lambda conta, cat, pedido, texto, **k: salvos.append((cat, pedido, texto, k.get("canal"))))
     r = bella.conversa(bella.PedidoConversa(texto="crie um prompt de bar", modo="safada"), "k", None)
-    assert salvos == [("realismo", "de bar", "PROMPT:de bar")] and r["texto"].startswith(pb.MARCA_PROMPT)
+    assert salvos == [("realismo", "de bar", "PROMPT:de bar", "bella")] and r["texto"].startswith(pb.MARCA_PROMPT)
     salvos.clear()
     monkeypatch.setattr("nucleo.bella_conversa.responder", lambda texto, conta_id: "oi, amor")
     bella.conversa(bella.PedidoConversa(texto="oi bella", modo="safada"), "k", None)

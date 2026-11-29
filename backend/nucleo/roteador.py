@@ -322,6 +322,8 @@ def _ajuda_hub(db: Session, conta: Conta) -> Resposta:
         "▸ `/charactersheet2` — frente, lado e costas, informações e detalhes",
         "▸ `/estilo GTA V` — a foto anexa vira arte nesse estilo (mesma pessoa, roupa e pose)",
         "▸ `/comfymode` — Modo ComfyUI: prompts em inglês com negative prompt (`ligar`, `desligar`, `status`)",
+        *(["▸ `/autorender` — (Arquiteto) o `/promptmodelo` gera a foto no ComfyUI do PC e ela vira a capa no Solo Prompts",
+           "▸ `/render` — (Arquiteto) fila de fotos do ComfyUI · `/render cancelar N`"] if conta.admin else []),
         "    _A opção *Sem sensualização* (prompts neutros) fica no painel do Solo Bot._",
     ])
     bloco("🔊 VOZ DAS RESPOSTAS", [
@@ -663,6 +665,12 @@ def atender_texto(db: Session, canal: str, origem: str, texto: str,
     if cmd in ("/comfymode", "/comfy"):
         from nucleo import comfy
         return Resposta().diz(comfy.alternar(db, conta, resto))
+    if cmd == "/autorender":
+        from nucleo import fila_render
+        return Resposta().diz(fila_render.alternar(db, conta, resto))
+    if cmd == "/render":
+        from nucleo import fila_render
+        return Resposta().diz(fila_render.comando(db, conta, resto))
     if cmd in ("/prompt", "/promptmodelo", "/promptroupa", "/posehot", "/posehotex", "/posemystic", "/promptcriativo", "/charactersheet", "/fichapersonagem", "/charactersheet2", "/fichapersonagem2", "/estilo", "/style"):
         padrao = {"/estilo": "estilo", "/style": "estilo", "/promptmodelo": "modelo", "/promptroupa": "roupa", "/posehot": "pose", "/posehotex": "posex", "/posemystic": "mystic", "/promptcriativo": "criativo",
                   "/charactersheet": "ficha", "/fichapersonagem": "ficha", "/charactersheet2": "ficha2", "/fichapersonagem2": "ficha2"}.get(cmd, "realismo")
@@ -885,7 +893,7 @@ def _prompt_responder(db, conta: Conta, canal: str, pedido: str, categoria: str 
             nota = "🧩 Não consegui a versão ComfyUI agora; segue o prompt no formato normal."
     _registrar(db, conta, canal, None, "bella", "prompt")
     from nucleo import acervo_prompts
-    acervo_prompts.salvar_em_segundo_plano(conta, categoria, pedido, texto, **({"modo": modo} if modo != "normal" else {}))     # guarda no Solo Prompts, se a conta estiver ligada
+    acervo_prompts.salvar_em_segundo_plano(conta, categoria, pedido, texto, canal=canal, **({"modo": modo} if modo != "normal" else {}))     # guarda no Solo Prompts (e, com /autorender, gera a foto)
     r = Resposta()
     if nota:
         r.diz(nota)

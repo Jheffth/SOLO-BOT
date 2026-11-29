@@ -423,7 +423,7 @@ def conversa(p: PedidoConversa, x_bella_chave: str = Header(""), db: Session = D
     mensagens = [{"texto": texto, "falado": falar}]
     if pedido is not None:
         from nucleo import acervo_prompts
-        acervo_prompts.salvar_em_segundo_plano(conta, categoria, pedido, texto, **({"modo": modo} if modo != "normal" else {}))     # guarda no Solo Prompts, se a conta estiver ligada
+        acervo_prompts.salvar_em_segundo_plano(conta, categoria, pedido, texto, canal="bella", **({"modo": modo} if modo != "normal" else {}))     # guarda no Solo Prompts (e, com /autorender, gera a foto)
         texto = prompts_bella.MARCA_PROMPT + "\n" + texto       # a tela abre a caixa de copiar
     saida = {"texto": texto, "falar": falar, "opcoes": []}
     if p.voz_separada:

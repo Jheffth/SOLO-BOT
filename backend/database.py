@@ -29,6 +29,7 @@ class Conta(Base):
     voz = Column(String(10), nullable=True)            # audio (padrão) | sempre | nunca — ver nucleo/fala.py
     prompt_suave = Column(Boolean, default=False, nullable=True)   # "Sem sensualização": prompts de imagem neutros (Bella, WhatsApp, Telegram)
     prompt_comfy = Column(Boolean, default=False, nullable=True)   # Modo ComfyUI: prompts de imagem em inglês para o ComfyUI (/comfymode)
+    render_auto = Column(Boolean, default=False, nullable=True)    # Solo Render: o /promptmodelo gera a foto no ComfyUI do PC (/autorender)
     avisos_silencio_de = Column(String(5), nullable=True)    # "22:00" — ver nucleo/avisos.py
     avisos_silencio_ate = Column(String(5), nullable=True)   # "07:00"
     avisos_voz = Column(String(10), nullable=True)           # sistema (padrão) | sempre | nunca
@@ -225,6 +226,34 @@ class AvisoNumero(Base):
     atualizado_em = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
 
 
+class RenderPedido(Base):
+    """Um pedido de foto para o ComfyUI do PC (Solo Render). Ver nucleo/fila_render.py e RENDER.md.
+
+    O agente do PC busca o mais antigo, roda o workflow e devolve a foto; o Solo Bot repassa ao Solo Prompts.
+    Guarda o texto do prompt só enquanto o pedido existe na fila; a foto não fica aqui.
+    """
+    __tablename__ = "render_pedidos"
+
+    id = Column(Integer, primary_key=True)
+    conta_id = Column(Integer, ForeignKey("contas.id", ondelete="CASCADE"), nullable=False, index=True)
+    workflow = Column(String(40), nullable=False)               # pasta em tools/solo_render/workflows/
+    prompt_solo_id = Column(String(64), nullable=False)         # id do prompt no Solo Prompts
+    usuario_solo_id = Column(String(64), nullable=False)        # o usuário dono no Solo Prompts (vínculo `prompts`)
+    titulo = Column(String(120), nullable=True)
+    positivo = Column(Text, nullable=False)
+    negativo = Column(Text, nullable=True)                      # vazio: vale o negativo padrão do manifesto
+    canal = Column(String(16), nullable=True)                   # telegram | whatsapp | bella: onde avisar quando ficar pronto
+    status = Column(String(16), nullable=False, default="pendente", index=True)   # pendente | rodando | pronto | erro | cancelado
+    tentativas = Column(Integer, default=0, nullable=False)
+    progresso = Column(Integer, default=0, nullable=False)      # 0-100, informado pelo agente
+    reservado_ate = Column(DateTime, nullable=True)             # UTC; vencido, o pedido volta para a fila
+    erro = Column(String(300), nullable=True)
+    seed = Column(String(30), nullable=True)
+    segundos = Column(Integer, nullable=True)
+    criado_em = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
+    concluido_em = Column(DateTime, nullable=True)
+
+
 class Configuracao(Base):
     """Chave/valor do que se ajusta na tela de Administração (voz, modelo)."""
     __tablename__ = "configuracoes"
@@ -346,6 +375,7 @@ def _migrar():
       · contas.atalho_*  — a chave da Siri / Atalhos
       · contas.prompt_suave — "Sem sensualização" nos prompts de imagem
       · contas.prompt_comfy — Modo ComfyUI nos prompts de imagem
+      · contas.render_auto — Solo Render: foto automática do /promptmodelo
     """
     from sqlalchemy import inspect, text
     insp = inspect(engine)
@@ -364,7 +394,7 @@ def _migrar():
                            ("bella_criado_em", data), ("bella_usado_em", data)):
             if nome not in colunas:
                 con.execute(text(f"ALTER TABLE contas ADD COLUMN {nome} {tipo}"))
-        for nome in ("prompt_suave", "prompt_comfy"):
+        for nome in ("prompt_suave", "prompt_comfy", "render_auto"):
             if nome not in colunas:
                 con.execute(text(f"ALTER TABLE contas ADD COLUMN {nome} BOOLEAN DEFAULT "
                                  + ("FALSE" if engine.dialect.name == "postgresql" else "0")))

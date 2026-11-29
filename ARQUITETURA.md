@@ -276,3 +276,11 @@ O Models mantém o arquivo consultável em Minhas memórias, agrupado por ano, m
 O catálogo do Solo Models oferece uma chave no card e na prévia da modelo. O portal usa a sessão da própria Conta Solo e aplica a seleção nos canais e no Bella.exe pelo Bot; o painel do Solo Bot mantém somente a Bella Legado e um link para o Models. Cenas e suas memórias continuam persistidas no Models. A seleção técnica da anfitriã no Bot permanece por conta, para o roteamento dos canais.
 
 `GET/PUT /interno/models/portal/selecao` exige o token do módulo Models e uma afirmação HS256 assinada com `MODELS_CONTEXTO_KEY`, com dono `solo-bot:conta:N`, método, rota, emissor `solo-models`, audiência `solo-bot-selecao` e validade de até 90 segundos. O navegador não recebe esse token nem escolhe o dono. O servidor busca a conta ativa e suas permissões reais. Até três participantes para o Arquiteto; contas comuns selecionam individualmente. A revisão da seleção recusa gravações de abas antigas. O retorno não inclui memórias, persona ou conteúdo da cena. Erros de leitura não viram seleção vazia. Nenhuma fala ou síntese de voz é disparada ao marcar as chaves.
+
+## Solo Render: foto automática do /promptmodelo
+
+Com `/autorender` ligado (só o Arquiteto), cada `/promptmodelo` salvo no Solo Prompts entra na fila `render_pedidos`
+(`nucleo/fila_render.py`). O agente do PC busca os pedidos em `/api/render/*` com `X-Render-Token` (`RENDER_TOKEN`),
+roda o workflow do ComfyUI local e devolve a foto; o Solo Bot a repassa ao Solo Prompts
+(`POST /interno/bot/prompts/{id}/imagem`, vira a capa) e avisa no chat de onde veio o pedido (Bella.exe: primeiro
+canal com avisos, WhatsApp antes). `/render` mostra a fila e cancela pedidos. Plano e contrato: [RENDER.md](RENDER.md).

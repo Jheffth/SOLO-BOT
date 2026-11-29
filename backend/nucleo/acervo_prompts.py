@@ -72,20 +72,41 @@ def montar(categoria: str, pedido: str, texto: str, usuario_id: str, modo: str =
     return corpo
 
 
-def _enviar(mod, corpo: dict):
+def _enviar(mod, corpo: dict, render: Optional[dict] = None):
+    """Salva no Solo Prompts. Com `render` ({conta_id, categoria, canal}), põe a foto do prompt na fila do Solo Render."""
     try:
         titulo = titulo_ia(corpo["texto"])          # a Bella dá o título; sem Grok, vale o de reserva
         if titulo:
             corpo = {**corpo, "titulo": titulo}
-        modulos.chamar(mod, "prompts", corpo)
+        resposta = modulos.chamar(mod, "prompts", corpo)
     except Exception as erro:       # nunca derruba a Bella
         log.warning("Não salvei o prompt no Solo Prompts (%s): %s", mod.url, erro)
-    else:
-        log.info("Prompt salvo no Solo Prompts: %s", corpo.get("titulo"))
+        return
+    log.info("Prompt salvo no Solo Prompts: %s", corpo.get("titulo"))
+    if render and isinstance(resposta, dict) and resposta.get("id"):
+        from nucleo import fila_render
+        fila_render.enfileirar(render["conta_id"], render["categoria"], resposta["id"], corpo["usuario_id"],
+                               resposta.get("titulo") or corpo.get("titulo"), corpo["texto"],
+                               canal=render.get("canal"), criado=resposta.get("criado", True) is not False)
 
 
-def salvar_em_segundo_plano(conta, categoria: str, pedido: str, texto: str, modo: str = "normal") -> bool:
-    """True se o envio foi disparado (conta ligada ao Solo Prompts e módulo configurado)."""
+def _pedido_render(conta, categoria: str, canal: Optional[str]) -> Optional[dict]:
+    """O contexto do Solo Render, se este prompt deve virar foto no ComfyUI do PC."""
+    try:
+        from nucleo import fila_render
+        if categoria in fila_render.WORKFLOWS and fila_render.ligado(conta):
+            return {"conta_id": conta.id, "categoria": categoria, "canal": canal}
+    except Exception:  # noqa: BLE001
+        log.exception("Falha ao conferir o Solo Render")
+    return None
+
+
+def salvar_em_segundo_plano(conta, categoria: str, pedido: str, texto: str, modo: str = "normal",
+                            canal: Optional[str] = None) -> bool:
+    """True se o envio foi disparado (conta ligada ao Solo Prompts e módulo configurado).
+
+    `canal` (telegram, whatsapp ou bella) é onde avisar quando a foto automática do Solo Render ficar pronta.
+    """
     try:
         mod: Optional[modulos.Modulo] = modulos.por_chave(APP)
         if not mod or not mod.token or not texto or not texto.strip():
@@ -96,8 +117,9 @@ def salvar_em_segundo_plano(conta, categoria: str, pedido: str, texto: str, modo
             log.info("Prompt não salvo: a Conta Solo não está conectada ao Solo Prompts (conecte na aba Bots)")
             return False
         corpo = montar(categoria, pedido, texto, vinculo.usuario_id, modo)
+        render = _pedido_render(conta, categoria, canal)
     except Exception:
         log.exception("Falha ao preparar o envio ao Solo Prompts")
         return False
-    threading.Thread(target=_enviar, args=(mod, corpo), daemon=True, name="acervo-prompts").start()
+    threading.Thread(target=_enviar, args=(mod, corpo, render), daemon=True, name="acervo-prompts").start()
     return True

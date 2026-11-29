@@ -67,7 +67,7 @@ def test_roteador_entrega_e_salva_a_versao_comfy(monkeypatch):
     monkeypatch.setattr(acervo_prompts, "salvar_em_segundo_plano", lambda conta, cat, pedido, texto, **k: salvos.append((cat, texto, k)))
     r = roteador._prompt_responder(None, _conta(True), "telegram", "bar", "pose")
     assert r.mensagens[-1]["texto"] == BOM and r.mensagens[-1]["prompt"] is True
-    assert salvos == [("pose", BOM, {"modo": "comfy"})]
+    assert salvos == [("pose", BOM, {"modo": "comfy", "canal": "telegram"})]
 
 
 def test_roteador_sem_conversao_avisa_e_salva_normal(monkeypatch):
@@ -78,7 +78,7 @@ def test_roteador_sem_conversao_avisa_e_salva_normal(monkeypatch):
     salvos = []
     monkeypatch.setattr(acervo_prompts, "salvar_em_segundo_plano", lambda conta, cat, pedido, texto, **k: salvos.append((texto, k)))
     r = roteador._prompt_responder(None, _conta(True), "telegram", "bar", "realismo")
-    assert "ComfyUI" in r.mensagens[0]["texto"] and r.mensagens[-1]["texto"] == "PROMPT NORMAL" and salvos == [("PROMPT NORMAL", {})]
+    assert "ComfyUI" in r.mensagens[0]["texto"] and r.mensagens[-1]["texto"] == "PROMPT NORMAL" and salvos == [("PROMPT NORMAL", {"canal": "telegram"})]
 
 
 def test_posehotex_e_mystic_nao_sao_convertidos(monkeypatch):
@@ -114,4 +114,4 @@ def test_bella_exe_prompt_em_comfy(monkeypatch):
     salvos = []
     monkeypatch.setattr(acervo_prompts, "salvar_em_segundo_plano", lambda conta, cat, pedido, texto, **k: salvos.append((texto, k)))
     r = bella.conversa(bella.PedidoConversa(texto="crie um prompt de bar", modo="safada"), "k", None)
-    assert r["texto"] == pb.MARCA_PROMPT + "\n" + BOM and salvos == [(BOM, {"modo": "comfy"})]
+    assert r["texto"] == pb.MARCA_PROMPT + "\n" + BOM and salvos == [(BOM, {"modo": "comfy", "canal": "bella"})]

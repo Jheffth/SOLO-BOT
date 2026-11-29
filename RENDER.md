@@ -1,6 +1,7 @@
 # Plano — Solo Render: foto automática do /promptmodelo pelo ComfyUI
 
-Status: planejamento (28/11/2026). Nada implementado ainda.
+Status: **Fase 1 implementada (29/11/2026)** — fila no Solo Bot, `/autorender`, `/render`, rotas do agente e testes.
+Próximo: Fase 2 (agente no PC).
 Relacionado: [ESTUDIO.md](ESTUDIO.md) (Fase 5 — Solo Render). Este plano adianta essa fase para um caso só: o `/promptmodelo`.
 
 ## Objetivo
@@ -39,8 +40,8 @@ Solo Bot (VPS) ── cria prompt ──► Solo Prompts  (POST /interno/bot/pro
         │ grava pedido na tabela render_pedidos (status=pendente)
         ▲                                   ▲
         │ HTTPS (só saída do PC)            │ POST /interno/bot/prompts/{id}/imagem
-        │ /interno/render/proximo           │ (o Solo Bot repassa)
-        │ /interno/render/{id}/concluir ────┘
+        │ /api/render/proximo               │ (o Solo Bot repassa)
+        │ /api/render/{id}/concluir ────────┘
 Agente Solo Render (PC Uzumaki)
         │ 127.0.0.1:8188
         ▼
@@ -85,24 +86,26 @@ Arquivos em `tools/solo_render/workflows/modelo/` (`workflow.json`, `workflow_ap
 - Se `criado == false` (prompt repetido) e ele já tem foto, não enfileira.
 - Nada disso pode atrasar ou derrubar a resposta da Bella (continua em segundo plano, como hoje).
 
-**Rotas internas do agente** (`routers/render.py`, header `X-Render-Token` = `RENDER_TOKEN` do `.env`):
+**Rotas do agente** (`routers/solo_render.py`, em `/api/render/*` porque o Caddy já publica `/api` — `/interno` é só rede interna; cabeçalho `X-Render-Token` = `RENDER_TOKEN` do `.env`):
 
 | Rota | O que faz |
 |---|---|
-| `POST /interno/render/proximo` | entrega o pedido pendente mais antigo (ou um `rodando` com prazo vencido), marca `rodando`, `reservado_ate=+15min`; `204` se não há nada |
-| `POST /interno/render/{id}/progresso` | renova o prazo e guarda o progresso (0–100) |
-| `POST /interno/render/{id}/concluir` | recebe `{base64, mime, seed, segundos}` → repassa para o Solo Prompts → `pronto` → avisa no chat (opcional) |
-| `POST /interno/render/{id}/falhar` | guarda o erro; até 3 tentativas volta para `pendente`, depois `erro` |
-| `GET /interno/render/saude` | o agente confere se token e URL estão certos |
+| `POST /api/render/proximo` | entrega o pedido pendente mais antigo (ou um `rodando` com prazo vencido), marca `rodando`, `reservado_ate=+15min`; `204` se não há nada |
+| `POST /api/render/{id}/progresso` | renova o prazo e guarda o progresso (0–100) |
+| `POST /api/render/{id}/concluir` | recebe `{base64, mime, seed, segundos}` → repassa para o Solo Prompts → `pronto` → avisa no chat com a foto. `502` = Solo Prompts falhou: o pedido continua `rodando` e o agente reenvia a cópia que guardou; `422` = arquivo não é imagem |
+| `POST /api/render/{id}/falhar` | guarda o erro; até 3 tentativas volta para `pendente`, depois `erro` |
+| `GET /api/render/saude` | o agente confere se token e URL estão certos |
 
 **Aviso no chat (opcional, decisão abaixo):** ao concluir, manda pelo canal/origem do pedido:
 "📸 A foto de *<título>* ficou pronta e já está no Solo Prompts." com a imagem em `midia`.
 
 **Comandos de apoio:** `/render` mostra a fila (pendentes, rodando, últimos erros); `/render cancelar <n>`.
 
-**Testes** (`tests/test_render.py`): fila (reserva, prazo vencido, 3 tentativas), token errado, gancho só no `/promptmodelo`,
-só com `render_auto`, conversão para ComfyUI quando o prompt veio normal, repasse ao Solo Prompts simulado, falha do
-Solo Prompts não perde a foto (fica `pronto_pendente_envio` e tenta de novo).
+**Testes** (`tests/test_render.py`, 17 testes): `/autorender` só do Arquiteto, gancho só no `/promptmodelo` com
+`render_auto` e prompt novo (`criado`), recusa de termos de menor, separação do `Negative prompt:`, token (403/503),
+fluxo completo até a foto no Solo Prompts e no chat de origem (Bella.exe avisa no WhatsApp), Solo Prompts fora do ar
+(502, pedido continua `rodando`), imagem falsa (422), 3 falhas viram `erro` com aviso, reserva vencida volta à fila,
+pedido com mais de 7 dias é descartado, `/render` e `/render cancelar`.
 
 ### 2. Agente Solo Render (PC Uzumaki)
 
@@ -121,7 +124,7 @@ tools/solo_render/
 
 Laço:
 1. ComfyUI no ar? (`GET /system_stats`). Se não, espera 30 s e tenta de novo (não pede trabalho com ComfyUI fora).
-2. `POST /interno/render/proximo`. Nada → espera 10 s.
+2. `POST /api/render/proximo`. Nada → espera 10 s.
 3. Carrega `workflow_api.json`, aplica positivo, negativo e seed aleatória nos nós do `manifesto.json`.
 4. `POST /prompt`; acompanha por `/history/{prompt_id}` a cada 2 s (WebSocket fica para a fusão com o Estúdio);
    manda `progresso` a cada minuto para renovar o prazo.
@@ -143,7 +146,7 @@ Funciona sem mudança. Melhoria opcional: campo `render_status` no prompt (`gera
 **Fase 0 — preparação (Jefferson)** · ver "Sua parte" abaixo.
 
 **Fase 1 — fila no Solo Bot**
-Tabela, `/autorender`, gancho no `acervo_prompts`, rotas `/interno/render/*`, `/render`, testes. Dá para testar
+Tabela, `/autorender`, gancho no `acervo_prompts`, rotas `/api/render/*`, `/render`, testes. Dá para testar
 inteiro com `curl` fingindo ser o agente, antes do PC entrar.
 
 **Fase 2 — agente no PC**
@@ -207,7 +210,14 @@ outros comandos (`/promptroupa`, `/posehot`) ganham workflow próprio só acresc
 5. **Conferir o Solo Prompts ligado** — já está, porque os prompts da Bella já aparecem lá. Só confirme que os do
    `/promptmodelo` aparecem.
 
-### Decisões que preciso de você
+### Decisões (fechadas em 29/11/2026)
+
+- **2. Aviso no chat:** sim — a foto chega no chat de onde veio o pedido quando ficar pronta.
+- **3. Fotos por prompt:** 1 (padrão; sem resposta, fica a sugestão). `quantidade` no manifesto permite subir depois.
+- **4. Quem usa:** só o Arquiteto no começo (padrão; sem resposta, fica a sugestão).
+- **5. Pedidos antigos:** descartar com mais de 7 dias, para não acumular.
+
+### Decisões que preciso de você (histórico)
 
 | # | Pergunta | Minha sugestão |
 |---|---|---|

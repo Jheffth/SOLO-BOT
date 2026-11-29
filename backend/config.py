@@ -113,6 +113,14 @@ ELEVENLABS_MODEL = _env("ELEVENLABS_MODEL")         # se definido, FIXA o modelo
 BIBLIOTECA_DIR = _env("BIBLIOTECA_DIR", "dados/biblioteca")  # controle de repetição dos prompts da Bella (volume)
 BELLA_AUDIO_DIR = _env("BELLA_AUDIO_DIR", "dados/bella-audios")  # cache persistente das saudações e dos Ecos
 
+# ── Solo Render (ComfyUI do PC) — ver RENDER.md ────────────────────
+# O agente do PC busca os pedidos em /api/render/* com o cabeçalho X-Render-Token.
+# Sem token, a fila não atende ninguém (as rotas respondem 503).
+RENDER_TOKEN = _env("RENDER_TOKEN")
+RENDER_RESERVA_MINUTOS = _inteiro("RENDER_RESERVA_MINUTOS", 15, 2, 240)   # sem notícia do agente nesse prazo, volta à fila
+RENDER_TENTATIVAS = _inteiro("RENDER_TENTATIVAS", 3, 1, 10)
+RENDER_VALIDADE_DIAS = _inteiro("RENDER_VALIDADE_DIAS", 7, 1, 60)         # pedido mais velho que isso é descartado
+
 # ── Sistemas conectados ───────────────────────────────────────────
 #
 # Cada sistema é UM bloco. Um sistema novo é um bloco novo aqui, nada mais.

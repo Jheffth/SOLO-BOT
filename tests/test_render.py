@@ -1,0 +1,288 @@
+"""Solo Render: a foto do /promptmodelo gerada no ComfyUI do PC (nucleo/fila_render.py, routers/solo_render.py)."""
+import base64
+from datetime import datetime, timedelta
+from types import SimpleNamespace
+
+import pytest
+
+import config
+import database
+from database import CanalVinculo, Conta, RenderPedido, SessionLocal
+from nucleo import acervo_prompts, fila_render, modulos
+
+TOKEN = "tok-render"
+FOTO = base64.b64encode(b"\xff\xd8\xff" + b"0" * 64).decode()
+MOD = modulos.Modulo(chave="prompts", nome="Solo Prompts", emoji="📚", cor="#fff", descricao="",
+                     url="http://solo-prompts_app:8000", token="t", painel="")
+
+
+@pytest.fixture(autouse=True)
+def _limpo(monkeypatch):
+    database.Base.metadata.drop_all(bind=database.engine)
+    database.Base.metadata.create_all(bind=database.engine)
+    monkeypatch.setattr(config, "RENDER_TOKEN", TOKEN)
+    monkeypatch.setattr(config, "RENDER_TENTATIVAS", 3)
+    monkeypatch.setattr(config, "RENDER_RESERVA_MINUTOS", 15)
+    monkeypatch.setattr(config, "RENDER_VALIDADE_DIAS", 7)
+    from nucleo import grok
+    monkeypatch.setattr(grok, "gerar", lambda *a, **k: None)
+
+
+@pytest.fixture()
+def solo_prompts(monkeypatch):
+    """O Solo Prompts de mentira: guarda as fotos recebidas."""
+    recebidas = []
+
+    def chamar(mod, rota, corpo):
+        if getattr(solo_prompts_falha, "ativo", False):
+            raise modulos.ErroModulo("Solo Prompts não respondeu.")
+        recebidas.append((rota, corpo))
+        return {"ok": True}
+    monkeypatch.setattr(modulos, "por_chave", lambda k: MOD if k == "prompts" else None)
+    monkeypatch.setattr(modulos, "chamar", chamar)
+    return recebidas
+
+
+class solo_prompts_falha:      # noqa: N801 — chave simples que o teste liga e desliga
+    ativo = False
+
+
+@pytest.fixture(autouse=True)
+def _falha_desligada():
+    solo_prompts_falha.ativo = False
+    yield
+    solo_prompts_falha.ativo = False
+
+
+def _conta(admin=True, render=True, canais=("telegram",)) -> int:
+    db = SessionLocal()
+    c = Conta(nome="Arquiteto", usuario=f"u{datetime.utcnow().timestamp()}", senha_hash="x", admin=admin, render_auto=render)
+    db.add(c)
+    db.commit()
+    for i, nome in enumerate(canais):
+        db.add(CanalVinculo(conta_id=c.id, canal=nome, origem=f"{nome}-{c.id}-{i}"))
+    db.commit()
+    cid = c.id
+    db.close()
+    return cid
+
+
+def _pedido(conta_id, texto="Mulher ruiva de biquíni na praia", canal="telegram", titulo="Ruiva na Praia", pid="p1"):
+    return fila_render.enfileirar(conta_id, "modelo", pid, "7", titulo, texto, canal=canal)
+
+
+def _status(pid):
+    db = SessionLocal()
+    try:
+        p = db.get(RenderPedido, pid)
+        return p.status, p.tentativas, p.erro
+    finally:
+        db.close()
+
+
+# ── Liga e desliga ──────────────────────────────────────────────────
+def test_autorender_so_do_arquiteto_e_alterna():
+    db = SessionLocal()
+    comum = db.get(Conta, _conta(admin=False, render=False))
+    assert "só do Arquiteto" in fila_render.alternar(db, comum, "ligar") and not comum.render_auto
+    arq = db.get(Conta, _conta(render=False))
+    assert "*ligada*" in fila_render.alternar(db, arq, "ligar") and arq.render_auto
+    assert "*ligada*" in fila_render.alternar(db, arq, "status") and arq.render_auto
+    assert "*desligada*" in fila_render.alternar(db, arq, "") and not arq.render_auto
+    assert "/autorender ligar" in fila_render.alternar(db, arq, "talvez") and not arq.render_auto
+    db.close()
+
+
+def test_aviso_quando_falta_o_token(monkeypatch):
+    monkeypatch.setattr(config, "RENDER_TOKEN", "")
+    db = SessionLocal()
+    arq = db.get(Conta, _conta(render=False))
+    assert "RENDER_TOKEN" in fila_render.alternar(db, arq, "ligar")
+    db.close()
+
+
+# ── Entrada na fila ─────────────────────────────────────────────────
+def test_separa_o_negative_prompt_do_formato_comfy():
+    assert fila_render.separar("adult woman, beach\n\nNegative prompt: blurry, lowres") == ("adult woman, beach", "blurry, lowres")
+    assert fila_render.separar("  Mulher ruiva na praia  ") == ("Mulher ruiva na praia", None)
+
+
+def test_so_enfileira_modelo_de_conta_ligada_e_prompt_novo():
+    ligada, desligada, comum = _conta(), _conta(render=False), _conta(admin=False)
+    assert _pedido(ligada)
+    assert _pedido(desligada) is None and _pedido(comum) is None
+    assert fila_render.enfileirar(ligada, "roupa", "p2", "7", "T", "texto") is None
+    assert fila_render.enfileirar(ligada, "modelo", "p3", "7", "T", "texto", criado=False) is None
+    assert fila_render.enfileirar(ligada, "modelo", "", "7", "T", "texto") is None
+
+
+def test_recusa_prompt_com_termo_de_menor():
+    assert fila_render.enfileirar(_conta(), "modelo", "p9", "7", "T", "a teen girl on the beach") is None
+
+
+def test_acervo_enfileira_depois_de_salvar_no_solo_prompts(monkeypatch):
+    class Fio:
+        def __init__(self, target, args=(), **k):
+            self.alvo, self.args = target, args
+
+        def start(self):
+            self.alvo(*self.args)
+    monkeypatch.setattr(acervo_prompts.threading, "Thread", Fio)
+    monkeypatch.setattr(modulos, "por_chave", lambda k: MOD)
+    monkeypatch.setattr(modulos, "chamar", lambda mod, rota, corpo: {"id": "abc", "titulo": "Ruiva", "criado": True})
+    cid = _conta()
+    conta = SimpleNamespace(id=cid, admin=True, render_auto=True, sistemas=[SimpleNamespace(app="prompts", usuario_id="7")])
+    assert acervo_prompts.salvar_em_segundo_plano(conta, "modelo", "ruiva", "Mulher ruiva", canal="whatsapp")
+    acervo_prompts.salvar_em_segundo_plano(conta, "pose", "x", "Pose qualquer", canal="whatsapp")
+    db = SessionLocal()
+    pedidos = db.query(RenderPedido).all()
+    assert [(p.prompt_solo_id, p.usuario_solo_id, p.titulo, p.canal, p.positivo) for p in pedidos] == \
+        [("abc", "7", "Ruiva", "whatsapp", "Mulher ruiva")]
+    db.close()
+
+
+def test_acervo_sem_id_ou_falha_nao_enfileira(monkeypatch):
+    class Fio:
+        def __init__(self, target, args=(), **k):
+            self.alvo, self.args = target, args
+
+        def start(self):
+            self.alvo(*self.args)
+    monkeypatch.setattr(acervo_prompts.threading, "Thread", Fio)
+    monkeypatch.setattr(modulos, "por_chave", lambda k: MOD)
+    conta = SimpleNamespace(id=_conta(), admin=True, render_auto=True, sistemas=[SimpleNamespace(app="prompts", usuario_id="7")])
+    monkeypatch.setattr(modulos, "chamar", lambda *a: {"ok": True})
+    acervo_prompts.salvar_em_segundo_plano(conta, "modelo", "x", "texto")
+
+    def falha(*a):
+        raise modulos.ErroModulo("422")
+    monkeypatch.setattr(modulos, "chamar", falha)
+    assert acervo_prompts.salvar_em_segundo_plano(conta, "modelo", "x", "texto") is True
+    db = SessionLocal()
+    assert db.query(RenderPedido).count() == 0
+    db.close()
+
+
+# ── Rotas do agente ─────────────────────────────────────────────────
+def _h(token=TOKEN):
+    return {"X-Render-Token": token}
+
+
+def test_token_obrigatorio(cliente, monkeypatch):
+    assert cliente.get("/api/render/saude").status_code == 403
+    assert cliente.post("/api/render/proximo", headers=_h("errado")).status_code == 403
+    monkeypatch.setattr(config, "RENDER_TOKEN", "")
+    assert cliente.post("/api/render/proximo", headers=_h()).status_code == 503
+
+
+def test_fluxo_completo_foto_vai_ao_solo_prompts_e_ao_chat(cliente, caixa, solo_prompts):
+    cid = _conta(canais=("telegram", "whatsapp"))
+    assert cliente.post("/api/render/proximo", headers=_h()).status_code == 204
+    pid = _pedido(cid, texto="adult woman, red hair\n\nNegative prompt: blurry", canal="telegram")
+    assert cliente.get("/api/render/saude", headers=_h()).json()["pendentes"] == 1
+
+    r = cliente.post("/api/render/proximo", headers=_h()).json()
+    assert r["id"] == pid and r["workflow"] == "modelo" and r["positivo"] == "adult woman, red hair"
+    assert r["negativo"] == "blurry" and r["prompt_id"] == "p1" and r["tentativa"] == 1
+    assert cliente.post("/api/render/proximo", headers=_h()).status_code == 204       # já reservado
+    assert cliente.post(f"/api/render/{pid}/progresso", headers=_h(), json={"progresso": 40}).status_code == 200
+
+    r = cliente.post(f"/api/render/{pid}/concluir", headers=_h(), json={"base64": FOTO, "mime": "image/jpeg", "seed": "123", "segundos": 123.5})
+    assert r.status_code == 200, r.text
+    assert solo_prompts == [("prompts/p1/imagem", {"usuario_id": "7", "base64": FOTO, "mime": "image/jpeg"})]
+    assert _status(pid)[0] == "pronto"
+    textos = [e for e in caixa if e[0] == "telegram"]
+    fotos = [e for e in caixa if e[0] == "midia-telegram"]
+    assert textos and "ficou pronta" in textos[0][2] and fotos and fotos[0][2][1] == "Ruiva na Praia"
+    assert not [e for e in caixa if e[0].endswith("whatsapp")]               # só no chat de onde veio
+    assert cliente.post(f"/api/render/{pid}/concluir", headers=_h(), json={"base64": FOTO, "mime": "image/jpeg"}).status_code == 409
+
+
+def test_pedido_da_bella_exe_avisa_no_whatsapp(cliente, caixa, solo_prompts):
+    pid = _pedido(_conta(canais=("telegram", "whatsapp")), canal="bella")
+    cliente.post("/api/render/proximo", headers=_h())
+    assert cliente.post(f"/api/render/{pid}/concluir", headers=_h(), json={"base64": FOTO, "mime": "image/jpeg"}).status_code == 200
+    assert [e for e in caixa if e[0] == "midia-whatsapp"] and not [e for e in caixa if e[0] == "midia-telegram"]
+
+
+def test_solo_prompts_fora_do_ar_mantem_o_pedido(cliente, caixa, solo_prompts):
+    pid = _pedido(_conta())
+    cliente.post("/api/render/proximo", headers=_h())
+    solo_prompts_falha.ativo = True
+    r = cliente.post(f"/api/render/{pid}/concluir", headers=_h(), json={"base64": FOTO, "mime": "image/jpeg"})
+    assert r.status_code == 502 and _status(pid)[0] == "rodando" and not caixa
+    solo_prompts_falha.ativo = False
+    assert cliente.post(f"/api/render/{pid}/concluir", headers=_h(), json={"base64": FOTO, "mime": "image/jpeg"}).status_code == 200
+
+
+def test_foto_invalida_e_recusada(cliente, solo_prompts):
+    pid = _pedido(_conta())
+    cliente.post("/api/render/proximo", headers=_h())
+    falsa = base64.b64encode(b"MZ executavel" * 4).decode()
+    assert cliente.post(f"/api/render/{pid}/concluir", headers=_h(), json={"base64": falsa, "mime": "image/jpeg"}).status_code == 422
+    assert not solo_prompts and _status(pid)[0] == "rodando"
+
+
+def test_erro_do_comfyui_volta_para_a_fila_ate_o_limite(cliente, caixa):
+    pid = _pedido(_conta())
+    for tentativa in (1, 2):
+        assert cliente.post("/api/render/proximo", headers=_h()).json()["id"] == pid
+        r = cliente.post(f"/api/render/{pid}/falhar", headers=_h(), json={"erro": "CUDA out of memory"}).json()
+        assert r == {"ok": True, "status": "pendente", "tentativas": tentativa}
+    cliente.post("/api/render/proximo", headers=_h())
+    assert cliente.post(f"/api/render/{pid}/falhar", headers=_h(), json={"erro": "CUDA out of memory"}).json()["status"] == "erro"
+    assert any("Não consegui gerar a foto" in e[2] for e in caixa if e[0] == "telegram")
+    assert cliente.post("/api/render/proximo", headers=_h()).status_code == 204
+
+
+def test_reserva_vencida_volta_para_o_agente(cliente):
+    pid = _pedido(_conta())
+    cliente.post("/api/render/proximo", headers=_h())
+    db = SessionLocal()
+    db.get(RenderPedido, pid).reservado_ate = datetime.utcnow() - timedelta(minutes=1)
+    db.commit()
+    db.close()
+    r = cliente.post("/api/render/proximo", headers=_h()).json()
+    assert r["id"] == pid and r["tentativa"] == 2
+
+
+def test_pedidos_velhos_sao_descartados(cliente):
+    pid = _pedido(_conta())
+    db = SessionLocal()
+    db.get(RenderPedido, pid).criado_em = datetime.utcnow() - timedelta(days=8)
+    db.commit()
+    db.close()
+    assert cliente.post("/api/render/proximo", headers=_h()).status_code == 204
+    assert _status(pid)[0] == "cancelado"
+
+
+# ── /render ─────────────────────────────────────────────────────────
+def test_comando_render_lista_e_cancela():
+    cid, outro = _conta(), _conta()
+    pid = _pedido(cid)
+    db = SessionLocal()
+    conta = db.get(Conta, cid)
+    texto = fila_render.comando(db, conta)
+    assert "Na fila (1)" in texto and f"#{pid}" in texto and "Ruiva na Praia" in texto
+    assert "Não achei" in fila_render.comando(db, db.get(Conta, outro), f"cancelar {pid}")
+    assert "cancelado" in fila_render.comando(db, conta, f"cancelar #{pid}")
+    assert "já terminou" in fila_render.comando(db, conta, f"cancelar {pid}")
+    assert "Nada na fila" in fila_render.comando(db, conta)
+    assert "só do Arquiteto" in fila_render.comando(db, db.get(Conta, _conta(admin=False)))
+    db.close()
+
+
+def test_comandos_passam_pelo_roteador():
+    from nucleo import roteador
+    cid = _conta(render=False)
+    db = SessionLocal()
+    origem = f"telegram-{cid}-0"
+    r = roteador.atender_texto(db, "telegram", origem, "/autorender ligar")
+    assert "*ligada*" in r.mensagens[0]["texto"] and db.get(Conta, cid).render_auto
+    r = roteador.atender_texto(db, "telegram", origem, "/render")
+    assert "Solo Render" in r.mensagens[0]["texto"]
+    ajuda = "\n".join(m["texto"] for m in roteador._ajuda_hub(db, db.get(Conta, cid)).mensagens)
+    assert "/autorender" in ajuda and "/render cancelar" in ajuda
+    comum = db.get(Conta, _conta(admin=False))
+    assert "/autorender" not in "\n".join(m["texto"] for m in roteador._ajuda_hub(db, comum).mensagens)
+    db.close()
