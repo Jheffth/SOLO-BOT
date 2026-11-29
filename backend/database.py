@@ -30,6 +30,7 @@ class Conta(Base):
     prompt_suave = Column(Boolean, default=False, nullable=True)   # "Sem sensualização": prompts de imagem neutros (Bella, WhatsApp, Telegram)
     prompt_comfy = Column(Boolean, default=False, nullable=True)   # Modo ComfyUI: prompts de imagem em inglês para o ComfyUI (/comfymode)
     render_auto = Column(Boolean, default=False, nullable=True)    # Solo Render: o /promptmodelo gera a foto no ComfyUI do PC (/autorender)
+    render_base_id = Column(Integer, nullable=True)               # Solo Render: a foto base (RenderPedido.id); 0 = limpa; vazio = a última pronta
     avisos_silencio_de = Column(String(5), nullable=True)    # "22:00" — ver nucleo/avisos.py
     avisos_silencio_ate = Column(String(5), nullable=True)   # "07:00"
     avisos_voz = Column(String(10), nullable=True)           # sistema (padrão) | sempre | nunca
@@ -237,6 +238,11 @@ class RenderPedido(Base):
     id = Column(Integer, primary_key=True)
     conta_id = Column(Integer, ForeignKey("contas.id", ondelete="CASCADE"), nullable=False, index=True)
     workflow = Column(String(40), nullable=False)               # pasta em tools/solo_render/workflows/
+    comando = Column(String(16), nullable=True, default="modelo")  # modelo | fotoedit | animafoto | base (foto enviada com /base)
+    tipo = Column(String(8), nullable=True, default="imagem")     # imagem | video: o que o workflow devolve
+    base_id = Column(Integer, nullable=True)                    # a foto base usada (outro RenderPedido), escolhida ao reservar
+    duracao = Column(Integer, nullable=True)                    # vídeo: segundos
+    arquivo = Column(String(200), nullable=True)                # resultado guardado em RENDER_DIR (relativo)
     prompt_solo_id = Column(String(64), nullable=False)         # id do prompt no Solo Prompts
     usuario_solo_id = Column(String(64), nullable=False)        # o usuário dono no Solo Prompts (vínculo `prompts`)
     titulo = Column(String(120), nullable=True)
@@ -376,6 +382,7 @@ def _migrar():
       · contas.prompt_suave — "Sem sensualização" nos prompts de imagem
       · contas.prompt_comfy — Modo ComfyUI nos prompts de imagem
       · contas.render_auto — Solo Render: foto automática do /promptmodelo
+      · contas.render_base_id e render_pedidos.{comando, tipo, base_id, duracao, arquivo} — sessão de edição
     """
     from sqlalchemy import inspect, text
     insp = inspect(engine)
@@ -398,6 +405,14 @@ def _migrar():
             if nome not in colunas:
                 con.execute(text(f"ALTER TABLE contas ADD COLUMN {nome} BOOLEAN DEFAULT "
                                  + ("FALSE" if engine.dialect.name == "postgresql" else "0")))
+        if "render_base_id" not in colunas:
+            con.execute(text("ALTER TABLE contas ADD COLUMN render_base_id INTEGER"))
+        if "render_pedidos" in insp.get_table_names():          # Solo Render: sessão de edição (/fotoedit, /animafoto)
+            rp = {c["name"] for c in insp.get_columns("render_pedidos")}
+            for nome, tipo in (("comando", "VARCHAR(16)"), ("tipo", "VARCHAR(8)"), ("base_id", "INTEGER"),
+                               ("duracao", "INTEGER"), ("arquivo", "VARCHAR(200)")):
+                if nome not in rp:
+                    con.execute(text(f"ALTER TABLE render_pedidos ADD COLUMN {nome} {tipo}"))
         if engine.dialect.name == "postgresql" and not colunas.get("email", {}).get("nullable", True):
             con.execute(text("ALTER TABLE contas ALTER COLUMN email DROP NOT NULL"))
         if "bella_estados" in insp.get_table_names():

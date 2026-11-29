@@ -9,13 +9,20 @@ Fluxo:
 
 O PC é quem busca o trabalho: o ComfyUI nunca fica exposto, e com o PC desligado os pedidos só esperam
 (até RENDER_VALIDADE_DIAS; depois são descartados para não acumular).
+
+Sessão de edição (como no Grok): a última FOTO pronta vira a base; /fotoedit edita a base (o resultado vira a nova
+base) e /animafoto anima a base. A base de cada pedido é escolhida quando o agente o pega, então edições mandadas em
+sequência se encadeiam. Os arquivos ficam em RENDER_DIR/<conta>/ (as RENDER_GUARDAR mais novas por conta).
 """
+import base64
 import logging
 import re
 import unicodedata
 from datetime import datetime, timedelta
+from pathlib import Path
 from typing import Optional, Tuple
 
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 import config
@@ -25,6 +32,8 @@ log = logging.getLogger("solobot.render")
 
 # Categoria do prompt → pasta do workflow em tools/solo_render/workflows/. Só o /promptmodelo, por enquanto.
 WORKFLOWS = {"modelo": "modelo"}
+# Comandos da sessão de edição → (workflow, o que ele devolve).
+EDICOES = {"fotoedit": ("edicao", "imagem"), "animafoto": ("video_mystic", "video")}
 SEPARADOR_NEGATIVO = "\n\nNegative prompt: "
 ESTADOS_ABERTOS = ("pendente", "rodando")
 
@@ -88,6 +97,16 @@ def _tem_termo_de_menor(texto: str) -> bool:
     return bool(comfy._MENORES.search(texto or ""))
 
 
+def _versao_comfy(texto: str) -> Optional[str]:
+    """A versão ComfyUI do prompt (positivo + Negative prompt), ou None: aí o render usa o texto original."""
+    try:
+        from nucleo import comfy
+        return comfy.versao(texto, "modelo")
+    except Exception:  # noqa: BLE001
+        log.exception("Falha ao converter o prompt para o ComfyUI; uso o original")
+        return None
+
+
 def enfileirar(conta_id: int, categoria: str, prompt_solo_id, usuario_solo_id, titulo: str, texto: str,
                canal: Optional[str] = None, criado: bool = True) -> Optional[int]:
     """Cria o pedido (abre a própria sessão: roda na thread do acervo). Devolve o id, ou None se não entrou.
@@ -101,6 +120,10 @@ def enfileirar(conta_id: int, categoria: str, prompt_solo_id, usuario_solo_id, t
         log.info("Render não enfileirado: prompt %s já existia no Solo Prompts", prompt_solo_id)
         return None
     positivo, negativo = separar(texto)
+    if negativo is None:              # veio no formato normal: o render usa a versão ComfyUI (decisão de 29/11/2026)
+        convertido = _versao_comfy(texto)
+        if convertido:
+            positivo, negativo = separar(convertido)
     if _tem_termo_de_menor(positivo):
         log.warning("Render recusado: o prompt %s tem termos que sugerem menor de idade", prompt_solo_id)
         return None
@@ -154,6 +177,14 @@ def reservar(db: Session) -> Optional[RenderPedido]:
                 db.commit()
                 _avisar_erro(db, p)
                 continue
+        if p.comando in EDICOES and not p.base_id:      # a base é escolhida agora: encadeia edições seguidas
+            base = base_atual(db, db.get(Conta, p.conta_id))
+            if not base:
+                p.status, p.erro, p.reservado_ate = "erro", "não há foto base (gere uma foto ou mande uma com a legenda /base)", None
+                db.commit()
+                _avisar_erro(db, p)
+                continue
+            p.base_id = base.id
         p.status, p.progresso = "rodando", 0
         p.reservado_ate = agora + timedelta(minutes=config.RENDER_RESERVA_MINUTOS)
         db.commit()
@@ -180,31 +211,39 @@ def progresso(db: Session, pedido_id: int, valor: int) -> RenderPedido:
 
 
 def concluir(db: Session, pedido_id: int, b64: str, mime: str, seed=None, segundos=None) -> RenderPedido:
-    """Repassa a foto ao Solo Prompts e avisa no chat. Se o Solo Prompts falhar, o pedido continua 'rodando'
-    (prazo renovado) e o agente tenta de novo com a cópia que guardou."""
+    """Guarda o resultado, repassa ao Solo Prompts (só o /promptmodelo) e avisa no chat. Se o Solo Prompts falhar,
+    o pedido continua 'rodando' (prazo renovado) e o agente tenta de novo com a cópia que guardou."""
     from canais import midia as _midia
     from nucleo import modulos
     p = _do_agente(db, pedido_id)
-    foto = _midia.validar({"base64": b64, "mime": mime})
-    if not foto or foto["tipo"] != "imagem":
-        raise ErroRender("a foto não é uma imagem JPEG, PNG ou WebP válida")
-    mod = modulos.por_chave("prompts")
-    if not mod:
-        raise ErroRender("o módulo prompts não está configurado no Solo Bot")
-    try:
-        modulos.chamar(mod, f"prompts/{p.prompt_solo_id}/imagem",
-                       {"usuario_id": p.usuario_solo_id, "base64": foto["base64"], "mime": foto["mime"]})
-    except modulos.ErroModulo as erro:
-        p.reservado_ate = _agora() + timedelta(minutes=config.RENDER_RESERVA_MINUTOS)
-        db.commit()
-        raise ErroRender(f"o Solo Prompts não aceitou a foto agora: {erro}") from None
+    midia = _midia.validar({"base64": b64, "mime": mime})
+    esperado = p.tipo or "imagem"
+    if not midia or midia["tipo"] != esperado:
+        raise ErroRender("a mídia não é " + ("uma imagem JPEG, PNG ou WebP válida" if esperado == "imagem" else "um vídeo MP4 válido (até 50 MB)"))
+    if (p.comando or "modelo") == "modelo":
+        mod = modulos.por_chave("prompts")
+        if not mod:
+            raise ErroRender("o módulo prompts não está configurado no Solo Bot")
+        try:
+            modulos.chamar(mod, f"prompts/{p.prompt_solo_id}/imagem",
+                           {"usuario_id": p.usuario_solo_id, "base64": midia["base64"], "mime": midia["mime"]})
+        except modulos.ErroModulo as erro:
+            p.reservado_ate = _agora() + timedelta(minutes=config.RENDER_RESERVA_MINUTOS)
+            db.commit()
+            raise ErroRender(f"o Solo Prompts não aceitou a foto agora: {erro}") from None
     p.status, p.progresso, p.erro, p.reservado_ate = "pronto", 100, None, None
     p.seed = str(seed)[:30] if seed is not None else None
     p.segundos = int(segundos) if isinstance(segundos, (int, float)) else None
     p.concluido_em = _agora()
-    p.positivo, p.negativo = "", None          # o texto já mora no Solo Prompts; aqui não precisa mais
+    p.positivo, p.negativo = "", None          # o texto já mora no Solo Prompts (ou era só uma instrução curta)
+    _guardar(p, base64.b64decode(midia["base64"]), midia["mime"])
+    if esperado == "imagem" and p.arquivo:     # a foto pronta vira a base da sessão de edição
+        conta = db.get(Conta, p.conta_id)
+        if conta:
+            conta.render_base_id = p.id
     db.commit()
-    _avisar_pronto(db, p, foto)
+    limpar_arquivos(db, p.conta_id)
+    _avisar_pronto(db, p, midia)
     return p
 
 
@@ -249,14 +288,23 @@ def _entregar(db: Session, p: RenderPedido, texto: str, midia=None) -> bool:
         return False
 
 
-def _avisar_pronto(db: Session, p: RenderPedido, foto: dict) -> bool:
+def _avisar_pronto(db: Session, p: RenderPedido, midia: dict) -> bool:
     titulo = p.titulo or "seu prompt"
-    texto = f"📸 A foto de *{titulo}* ficou pronta e já é a capa do prompt no Solo Prompts."
-    return _entregar(db, p, texto, {**foto, "legenda": titulo[:100]})
+    if p.comando == "fotoedit":
+        texto = f"📸 Edição pronta: *{titulo}*. Ela é a nova foto base (`/base voltar` desfaz)."
+    elif p.comando == "animafoto":
+        texto = f"🎬 Vídeo pronto: *{titulo}*."
+    else:
+        texto = (f"📸 A foto de *{titulo}* ficou pronta e já é a capa do prompt no Solo Prompts. "
+                 "Ela é a foto base: edite com `/fotoedit` ou anime com `/animafoto`.")
+    return _entregar(db, p, texto, {**midia, "legenda": titulo[:100]})
 
 
 def _avisar_erro(db: Session, p: RenderPedido) -> bool:
     titulo = p.titulo or "seu prompt"
+    if p.comando in EDICOES:
+        oque = "a edição" if p.comando == "fotoedit" else "o vídeo"
+        return _entregar(db, p, f"⚠️ Não consegui fazer {oque} *{titulo}* no ComfyUI: {p.erro or 'erro desconhecido'}.")
     return _entregar(db, p, f"⚠️ Não consegui gerar a foto de *{titulo}* no ComfyUI: {p.erro or 'erro desconhecido'}. "
                             "O prompt continua salvo no Solo Prompts.")
 
@@ -265,11 +313,14 @@ def _avisar_erro(db: Session, p: RenderPedido) -> bool:
 _ROTULOS = {"pendente": "⏳ na fila", "rodando": "🎨 gerando", "pronto": "✅ pronta", "erro": "⚠️ erro", "cancelado": "🚫 cancelado"}
 
 
+_ICONES = {"fotoedit": "✏️ ", "animafoto": "🎬 "}
+
+
 def _linha(p: RenderPedido) -> str:
     extra = f" {p.progresso}%" if p.status == "rodando" and p.progresso else ""
     erro = f" — {p.erro}" if p.status in ("erro", "cancelado") and p.erro else ""
     quando = (p.criado_em + timedelta(hours=config.BELLA_FUSO_HORAS)).strftime("%d/%m %H:%M")
-    return f"`#{p.id}` {_ROTULOS.get(p.status, p.status)}{extra} · {p.titulo or 'sem título'} · {quando}{erro}"
+    return f"`#{p.id}` {_ICONES.get(p.comando, '')}{_ROTULOS.get(p.status, p.status)}{extra} · {p.titulo or 'sem título'} · {quando}{erro}"
 
 
 def comando(db: Session, conta: Conta, argumento: str = "") -> str:
@@ -291,7 +342,8 @@ def comando(db: Session, conta: Conta, argumento: str = "") -> str:
     descartar_antigos(db)
     abertos = (db.query(RenderPedido).filter(RenderPedido.conta_id == conta.id, RenderPedido.status.in_(ESTADOS_ABERTOS))
                .order_by(RenderPedido.criado_em).all())
-    recentes = (db.query(RenderPedido).filter(RenderPedido.conta_id == conta.id, ~RenderPedido.status.in_(ESTADOS_ABERTOS))
+    recentes = (db.query(RenderPedido).filter(RenderPedido.conta_id == conta.id, ~RenderPedido.status.in_(ESTADOS_ABERTOS),
+                                              RenderPedido.workflow != "upload")
                 .order_by(RenderPedido.id.desc()).limit(5).all())
     estado = "ligada" if conta.render_auto else "desligada (`/autorender ligar`)"
     linhas = [f"🎨 *Solo Render* — foto automática {estado}."]
@@ -305,3 +357,228 @@ def comando(db: Session, conta: Conta, argumento: str = "") -> str:
     if abertos:
         linhas.append("\nTire um da fila com `/render cancelar N`.")
     return "\n".join(linhas)
+
+
+# ── Sessão de edição: arquivos e foto base ──────────────────────────
+_EXT = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "video/mp4": "mp4"}
+
+
+def caminho(p: Optional[RenderPedido]) -> Optional[Path]:
+    """O arquivo guardado do pedido, se ainda existir."""
+    if not p or not p.arquivo:
+        return None
+    alvo = Path(config.RENDER_DIR) / p.arquivo
+    return alvo if alvo.is_file() else None
+
+
+def _guardar(p: RenderPedido, conteudo: bytes, mime: str) -> None:
+    try:
+        pasta = Path(config.RENDER_DIR) / str(p.conta_id)
+        pasta.mkdir(parents=True, exist_ok=True)
+        nome = f"{p.id}.{_EXT.get(mime, 'bin')}"
+        (pasta / nome).write_bytes(conteudo)
+        p.arquivo = f"{p.conta_id}/{nome}"
+    except OSError:
+        log.exception("Render #%s: não consegui guardar o resultado em %s", p.id, config.RENDER_DIR)
+
+
+def _foto_valida(p: Optional[RenderPedido], conta_id: int) -> bool:
+    return bool(p and p.conta_id == conta_id and p.status == "pronto" and (p.tipo or "imagem") == "imagem" and caminho(p))
+
+
+def base_atual(db: Session, conta: Optional[Conta]) -> Optional[RenderPedido]:
+    """A foto base: a escolhida (render_base_id), ou a última foto pronta da conta. render_base_id == 0: sem base."""
+    if not conta or conta.render_base_id == 0:
+        return None
+    if conta.render_base_id:
+        p = db.get(RenderPedido, conta.render_base_id)
+        if _foto_valida(p, conta.id):
+            return p
+    for p in (db.query(RenderPedido).filter(RenderPedido.conta_id == conta.id, RenderPedido.status == "pronto",
+                                           RenderPedido.arquivo.isnot(None))
+              .order_by(RenderPedido.id.desc()).limit(20)):
+        if _foto_valida(p, conta.id):
+            return p
+    return None
+
+
+def arquivo_da_base(db: Session, pedido_id: int) -> Path:
+    """Para o agente: o arquivo da foto base do pedido que ele está rodando."""
+    p = _do_agente(db, pedido_id)
+    alvo = caminho(db.get(RenderPedido, p.base_id)) if p.base_id else None
+    if not alvo:
+        raise ErroRender("este pedido não tem foto base disponível")
+    return alvo
+
+
+def limpar_arquivos(db: Session, conta_id: int) -> int:
+    """Mantém os RENDER_GUARDAR resultados mais novos da conta e nada mais velho que RENDER_VALIDADE_DIAS.
+    A base atual nunca é apagada."""
+    conta = db.get(Conta, conta_id)
+    base = base_atual(db, conta)
+    limite = _agora() - timedelta(days=config.RENDER_VALIDADE_DIAS)
+    guardados = (db.query(RenderPedido).filter(RenderPedido.conta_id == conta_id, RenderPedido.arquivo.isnot(None))
+                 .order_by(RenderPedido.id.desc()).all())
+    apagados = 0
+    for n, p in enumerate(guardados):
+        if base and p.id == base.id:
+            continue
+        if n >= config.RENDER_GUARDAR or (p.concluido_em or p.criado_em) < limite:
+            alvo = Path(config.RENDER_DIR) / p.arquivo
+            try:
+                alvo.unlink(missing_ok=True)
+            except OSError:
+                log.warning("Render: não consegui apagar %s", alvo)
+                continue
+            p.arquivo = None
+            apagados += 1
+    if apagados:
+        db.commit()
+    return apagados
+
+
+def _como_midia(p: RenderPedido) -> Optional[dict]:
+    alvo = caminho(p)
+    if not alvo:
+        return None
+    ext = alvo.suffix.lstrip(".").lower()
+    mime = {v: k for k, v in _EXT.items()}.get(ext, "image/jpeg")
+    return {"base64": base64.b64encode(alvo.read_bytes()).decode("ascii"), "mime": mime,
+            "tipo": "video" if mime == "video/mp4" else "imagem", "legenda": (p.titulo or "")[:100], "spoiler": False}
+
+
+def comando_base(db: Session, conta: Conta, argumento: str = "") -> Tuple[str, Optional[dict]]:
+    """/base · /base voltar · /base limpar. Devolve (texto, mídia da base ou None)."""
+    if not conta.admin:
+        return "🔒 A sessão de edição do ComfyUI é só do Arquiteto, por enquanto.", None
+    arg = _sem_acento((argumento or "").strip().lower())
+    if arg in ("limpar", "limpa", "tirar", "nenhuma"):
+        conta.render_base_id = 0
+        db.commit()
+        return "🧹 Foto base limpa. A próxima foto pronta (ou uma enviada com a legenda `/base`) vira a base.", None
+    atual = base_atual(db, conta)
+    if arg in ("voltar", "volta", "desfazer", "anterior"):
+        if not atual:
+            return "Não há foto base para voltar.", None
+        anterior = None
+        for p in (db.query(RenderPedido).filter(RenderPedido.conta_id == conta.id, RenderPedido.id < atual.id,
+                                               RenderPedido.status == "pronto", RenderPedido.arquivo.isnot(None))
+                  .order_by(RenderPedido.id.desc()).limit(20)):
+            if _foto_valida(p, conta.id):
+                anterior = p
+                break
+        if not anterior:
+            return "Esta já é a foto mais antiga guardada.", None
+        conta.render_base_id = anterior.id
+        db.commit()
+        return f"↩️ Voltei a base para `#{anterior.id}` · {anterior.titulo or 'sem título'}.", _como_midia(anterior)
+    if arg:
+        return "Use `/base` para ver, `/base voltar` para desfazer a última edição ou `/base limpar`.", None
+    if not atual:
+        return ("Nenhuma foto base ainda. Gere uma com `/promptmodelo` (com `/autorender` ligado) "
+                "ou mande uma foto com a legenda `/base`."), None
+    return (f"🖼️ Foto base: `#{atual.id}` · {atual.titulo or 'sem título'}.\n"
+            "`/fotoedit ...` edita · `/animafoto ...` anima · `/base voltar` desfaz."), _como_midia(atual)
+
+
+def base_de_upload(db: Session, conta: Conta, conteudo: bytes, mime: str) -> str:
+    """Foto enviada com a legenda /base: vira a base da sessão de edição."""
+    if not conta.admin:
+        return "🔒 A sessão de edição do ComfyUI é só do Arquiteto, por enquanto."
+    from canais import midia as _midia
+    foto = _midia.validar({"base64": base64.b64encode(conteudo).decode("ascii"), "mime": mime})
+    if not foto or foto["tipo"] != "imagem":
+        return "🖼️ A foto base precisa ser JPG, PNG ou WebP."
+    p = RenderPedido(conta_id=conta.id, workflow="upload", comando="base", tipo="imagem", prompt_solo_id="",
+                     usuario_solo_id="", titulo="foto enviada", positivo="", status="pronto", progresso=100,
+                     concluido_em=_agora())
+    db.add(p)
+    db.flush()
+    _guardar(p, conteudo, foto["mime"])
+    if not p.arquivo:
+        db.rollback()
+        return "⚠️ Não consegui guardar a foto no servidor."
+    conta.render_base_id = p.id
+    db.commit()
+    limpar_arquivos(db, conta.id)
+    return "🖼️ Pronto: esta é a foto base. Agora `/fotoedit ...` edita e `/animafoto ...` anima."
+
+
+# ── /fotoedit e /animafoto ──────────────────────────────────────────
+INSTRUCAO_EDICAO = """You convert a short photo-editing request, written in Portuguese, into one English instruction for an
+image-editing model (Qwen Image Edit). The model receives the current photo and your instruction.
+Rules: keep exactly the same content and the same level of nudity or explicitness the user asked for; do not add,
+soften, censor or embellish anything; keep it short and direct (one to three sentences, imperative, e.g. "Make her sit
+on the kitchen counter, ..."); say what changes and, when useful, "keep everything else the same". Adults only.
+Answer only with the instruction, no quotes, no comments."""
+
+INSTRUCAO_VIDEO = """You convert a short animation request, written in Portuguese, into one English prompt for an
+image-to-video model (MiniMax). The video starts from the current photo.
+Rules: keep exactly the same content and the same level of nudity or explicitness the user asked for; do not add,
+soften, censor or embellish anything; describe the motion of the woman (and of anyone else in the scene) in order,
+in the present tense, in one short paragraph; if the user says the camera does not move, write "static camera".
+Adults only. Answer only with the prompt, no quotes, no comments."""
+
+_DURACAO = re.compile(r"^\s*(\d{1,2})\s*(?:s|seg|segs|segundos?)\b[\s,:;\-–]*", re.I)
+
+
+def traduzir(texto: str, comando: str, espera: float = 20) -> Optional[str]:
+    """A instrução em inglês, ou None (aí vai o texto como veio)."""
+    try:
+        from nucleo import grok
+        saida = grok.gerar(INSTRUCAO_VIDEO if comando == "animafoto" else INSTRUCAO_EDICAO, texto[:1500],
+                           max_tokens=600, temperatura=.2, timeout=espera)
+    except Exception:  # noqa: BLE001
+        log.exception("Falha ao converter a instrução do /%s", comando)
+        return None
+    saida = re.sub(r"^```[a-z]*\s*|\s*```$", "", (saida or "").strip()).strip().strip('"“”').strip()
+    if not saida or len(saida) > 2000 or saida.upper().startswith("RECUSA"):
+        return None
+    return saida
+
+
+def _ha_base_ou_foto_a_caminho(db: Session, conta: Conta) -> bool:
+    if base_atual(db, conta):
+        return True
+    return db.query(RenderPedido).filter(RenderPedido.conta_id == conta.id, RenderPedido.status.in_(ESTADOS_ABERTOS),
+                                         or_(RenderPedido.tipo.is_(None), RenderPedido.tipo != "video")).count() > 0
+
+
+def pedir(db: Session, conta: Conta, canal: Optional[str], comando: str, texto: str) -> str:
+    """/fotoedit <instrução> · /animafoto [8s] <instrução>. Põe o pedido na fila e responde na hora."""
+    if comando not in EDICOES:
+        return "Comando desconhecido."
+    if not conta.admin:
+        return "🔒 A sessão de edição do ComfyUI é só do Arquiteto, por enquanto."
+    texto = (texto or "").strip()
+    duracao = None
+    if comando == "animafoto":
+        m = _DURACAO.match(texto)
+        duracao = config.RENDER_VIDEO_PADRAO_S
+        if m:
+            duracao = max(2, min(config.RENDER_VIDEO_MAX_S, int(m.group(1))))
+            texto = texto[m.end():].strip()
+    if not texto:
+        return ("Diga o que mudar: `/fotoedit sentada no balcão`." if comando == "fotoedit"
+                else "Diga o que acontece: `/animafoto ela vira de costas, a câmera não se move` (6 s; `/animafoto 8s ...` para mais).")
+    cru = texto.startswith("!")
+    original = texto[1:].strip() if cru else texto
+    if _tem_termo_de_menor(original):
+        return "🚫 Não faço isso: o pedido tem termos que sugerem menor de idade."
+    if not _ha_base_ou_foto_a_caminho(db, conta):
+        return ("🖼️ Não há foto base. Gere uma com `/promptmodelo` (com `/autorender` ligado) "
+                "ou mande uma foto com a legenda `/base`.")
+    instrucao = original if cru else (traduzir(original, comando) or original)
+    if _tem_termo_de_menor(instrucao):
+        return "🚫 Não faço isso: o pedido tem termos que sugerem menor de idade."
+    workflow, tipo = EDICOES[comando]
+    p = RenderPedido(conta_id=conta.id, workflow=workflow, comando=comando, tipo=tipo, prompt_solo_id="",
+                     usuario_solo_id="", titulo=original[:120], positivo=instrucao, duracao=duracao,
+                     canal=(canal or None) and canal[:16])
+    db.add(p)
+    db.commit()
+    na_frente = db.query(RenderPedido).filter(RenderPedido.status.in_(ESTADOS_ABERTOS), RenderPedido.id < p.id).count()
+    fila = f" ({na_frente} na frente)" if na_frente else ""
+    if comando == "fotoedit":
+        return f"✏️ Edição `#{p.id}` na fila{fila}: a foto chega aqui quando o ComfyUI terminar."
+    return f"🎬 Vídeo `#{p.id}` de {duracao} s na fila{fila}: chega aqui quando o ComfyUI terminar."

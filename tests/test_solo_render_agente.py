@@ -218,6 +218,7 @@ def test_ponta_a_ponta(cliente, caixa, monkeypatch, tmp_path):
     from database import CanalVinculo, Conta, RenderPedido, SessionLocal
     from nucleo import fila_render, modulos
     monkeypatch.setattr(config, "RENDER_TOKEN", "tok")
+    monkeypatch.setattr(config, "RENDER_DIR", str(tmp_path / "render"))
     recebidas = []
     monkeypatch.setattr(modulos, "por_chave", lambda k: modulos.Modulo("prompts", "Solo Prompts", "", "", "", "http://p", "t", ""))
     monkeypatch.setattr(modulos, "chamar", lambda mod, rota, corpo: recebidas.append((rota, corpo["mime"])) or {"ok": True})

@@ -7,6 +7,7 @@ Fica em /api (o Caddy já publica) e exige o cabeçalho X-Render-Token igual ao 
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Response
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -17,8 +18,8 @@ from seguranca import iguais
 
 router = APIRouter(prefix="/api/render", tags=["solo render"])
 
-# Foto até ~20 MB (o limite de imagem do hub) em base64.
-_B64_MAX = ((20 * 1024 * 1024 + 2) // 3) * 4
+# Mídia até 50 MB (o limite de vídeo do hub) em base64; o tipo e o tamanho exatos são conferidos no núcleo.
+_B64_MAX = ((50 * 1024 * 1024 + 2) // 3) * 4
 
 
 def _agente(x_render_token: str = Header("")):
@@ -43,11 +44,24 @@ def proximo(db: Session = Depends(get_db)):
         return Response(status_code=204)
     return {"id": p.id, "workflow": p.workflow, "positivo": p.positivo, "negativo": p.negativo,
             "titulo": p.titulo, "prompt_id": p.prompt_solo_id, "tentativa": p.tentativas + 1,
+            "comando": p.comando or "modelo", "tipo": p.tipo or "imagem", "duracao": p.duracao,
+            "base": bool(p.base_id),
             "reservado_ate": p.reservado_ate.isoformat() + "Z", "reserva_minutos": config.RENDER_RESERVA_MINUTOS}
 
 
 def _conflito(erro: fila_render.ErroRender):
     return HTTPException(409, str(erro))
+
+
+@router.get("/{pedido_id}/base", dependencies=[Depends(_agente)])
+def base(pedido_id: int, db: Session = Depends(get_db)):
+    """A foto base do pedido (/fotoedit, /animafoto), para o agente enviar ao ComfyUI."""
+    try:
+        alvo = fila_render.arquivo_da_base(db, pedido_id)
+    except fila_render.ErroRender as e:
+        raise HTTPException(404, str(e))
+    mime = {".png": "image/png", ".webp": "image/webp"}.get(alvo.suffix.lower(), "image/jpeg")
+    return FileResponse(alvo, media_type=mime, filename=f"base_{pedido_id}{alvo.suffix}")
 
 
 class Progresso(BaseModel):
@@ -79,7 +93,7 @@ def concluir(pedido_id: int, corpo: Conclusao, db: Session = Depends(get_db)):
         texto = str(e)
         if texto.startswith("o Solo Prompts"):
             raise HTTPException(502, texto)
-        if texto.startswith("a foto"):
+        if texto.startswith("a mídia"):
             raise HTTPException(422, texto)
         raise _conflito(e)
     return {"ok": True}

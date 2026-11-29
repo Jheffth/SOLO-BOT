@@ -120,6 +120,10 @@ RENDER_TOKEN = _env("RENDER_TOKEN")
 RENDER_RESERVA_MINUTOS = _inteiro("RENDER_RESERVA_MINUTOS", 15, 2, 240)   # sem notícia do agente nesse prazo, volta à fila
 RENDER_TENTATIVAS = _inteiro("RENDER_TENTATIVAS", 3, 1, 10)
 RENDER_VALIDADE_DIAS = _inteiro("RENDER_VALIDADE_DIAS", 7, 1, 60)         # pedido mais velho que isso é descartado
+RENDER_DIR = _env("RENDER_DIR", "dados/render")                          # fotos e vídeos prontos (base da sessão de edição)
+RENDER_GUARDAR = _inteiro("RENDER_GUARDAR", 10, 2, 100)                  # resultados guardados por conta
+RENDER_VIDEO_PADRAO_S = _inteiro("RENDER_VIDEO_PADRAO_S", 6, 2, 30)      # /animafoto sem duração
+RENDER_VIDEO_MAX_S = _inteiro("RENDER_VIDEO_MAX_S", 15, 2, 60)
 
 # ── Sistemas conectados ───────────────────────────────────────────
 #

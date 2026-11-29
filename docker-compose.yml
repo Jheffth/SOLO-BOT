@@ -23,6 +23,7 @@ services:
     volumes:
       - bella-audios:/app/dados/bella-audios
       - bella-biblioteca:/app/dados/biblioteca
+      - render-fotos:/app/dados/render       # Solo Render: fotos e vídeos prontos (base do /fotoedit)
       - ./galeria:/app/dados/galeria:ro      # as fotos e vídeos da Bella: suba os arquivos para a pasta galeria/ ao lado deste compose
     networks:
       - solo-network
@@ -34,3 +35,4 @@ networks:
 volumes:
   bella-audios:
   bella-biblioteca:
+  render-fotos:

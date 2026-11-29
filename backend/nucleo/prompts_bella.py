@@ -1484,6 +1484,9 @@ def criar(pedido, chave=None, categoria="realismo", referencia_anexa=None, suave
         base = INSTRUCAO_MODELO + (INSTRUCAO_REFERENCIA_MODELO if ref else "") + (INSTRUCAO_REFERENCIA_MODELO_TOTAL if tudo_ativo else "") + (instrucao_seletiva(elementos) if seletivo_ativo else "")
     else:
         base = INSTRUCAO + (INSTRUCAO_REFERENCIA if ref else "") + (EXTRA_CRIATIVO if criativo else "") + (instrucao_seletiva(elementos) if seletivo_ativo else "")
+    if not (roupa or pose or ficha or estilo):          # nudez adulta explícita liberada (fora do "Sem sensualização")
+        from nucleo import prompts_nudez
+        base += prompts_nudez.regra(categoria, suave)
     if criatura and not (roupa or pose or ficha):
         base += INSTRUCAO_CRIATURA
     if suave:

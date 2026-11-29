@@ -169,6 +169,54 @@ Aviso com a foto no chat, status "gerando" no Solo Prompts, `/render` com fila, 
 O núcleo do agente (`comfy_cliente.py` + manifestos) passa a ser o mesmo usado pela aba Estúdio da Bella.exe;
 outros comandos (`/promptroupa`, `/posehot`) ganham workflow próprio só acrescentando uma pasta em `workflows/`.
 
+## Sessão de edição: /fotoedit e /animafoto (decidido em 29/11/2026)
+
+O fluxo do Grok dentro do Solo Bot: gerar uma foto, editar com instruções curtas, animar.
+
+```
+/promptmodelo ruiva na cozinha   →  foto 1  ─┐  vira a BASE
+/fotoedit sentada no balcão ...  →  foto 2  ─┤  edita a base; a foto 2 vira a nova base
+/fotoedit topless                →  foto 3  ─┤  edita a foto 2; a foto 3 vira a base
+/base voltar                     →  a base volta para a foto 2
+/animafoto vira de costas ...    →  vídeo   ─┘  anima a base (6 s); a base não muda
+```
+
+| Comando | O que faz | Workflow |
+|---|---|---|
+| `/fotoedit <instrução>` | edita a foto base | `edicao` (a partir de `qwen21_editar_imagem`) |
+| `/animafoto [8s] <instrução>` | anima a foto base; 6 s por padrão | `video_mystic` (a partir de `MiniMax H3 - imagem para video + Mystic XXX`) |
+| `/base` | mostra a foto base atual | — |
+| `/base voltar` | volta para a foto anterior (o servidor guarda as últimas 10) | — |
+| foto com a legenda `/base` | usa essa foto como base | — |
+| `/base limpar` | tira a base até a próxima foto pronta | — |
+
+**Decisões:**
+1. O texto de `/fotoedit` e `/animafoto` passa por uma conversão rápida para inglês, sem acrescentar nem suavizar nada
+   (`!` no começo manda o texto cru). Mais tarde a IA pode aprimorar a instrução, como no Modo ComfyUI; primeiro o simples.
+2. Edições e vídeos **não** vão para o Solo Prompts; só para o chat.
+3. Vídeo explícito pode ir pelo WhatsApp também.
+4. Mystic sempre ligado no `/animafoto`; se gerar explícito sem necessidade, ajustamos.
+5. Vídeo de 6 s por padrão (como o Grok); `/animafoto 8s ...` muda, até 15 s.
+6. O render do `/promptmodelo` usa sempre a versão ComfyUI do prompt (testado em 29/11: resolveu enquadramento, luz e
+   expressão); o Solo Prompts continua recebendo o texto como foi pedido. Se a conversão falhar, vale o texto original.
+
+**Regras da base:** a última **foto** pronta (do `/promptmodelo`, do `/fotoedit` ou enviada com `/base`) vira a base.
+A base de cada pedido é escolhida quando o PC pega o pedido, então edições mandadas em sequência se encadeiam.
+Sem base, o pedido vai para `erro` com aviso no chat. Arquivos ficam em `dados/render/<conta>/` (volume `render-fotos`):
+as 10 fotos mais novas de cada conta e nada com mais de 7 dias (a base atual nunca é apagada).
+
+**Contrato com o agente:** o `/api/render/proximo` passa a trazer `tipo` (`imagem` ou `video`), `comando`, `duracao`
+(segundos) e `base` (`true` quando há foto base); o agente baixa a base em `GET /api/render/{id}/base`, faz
+`POST /upload/image` no ComfyUI e grava o nome no campo `"tipo": "imagem"` do manifesto. Saída de vídeo: `.mp4` de até
+50 MB, sem conversão.
+
+**Fases desta etapa:**
+- **A — servidor:** decisão 6, base, `/fotoedit`, `/animafoto`, `/base`, arquivos, rota da base, vídeo na entrega, testes.
+- **B — agente do PC:** foto base no nó de imagem, saída em vídeo, limite de tempo por workflow, campo de duração.
+- **C — workflows `edicao` e `video_mystic`:** feitos pelo Claude Code numa conversa própria, a partir de prompts escritos aqui.
+- **D — Bella.exe:** hoje ela não mostra nem recebe as fotos e vídeos gerados. Ela passa a mostrar cada resultado na
+  conversa (foto e vídeo com player), a base atual e botões **Editar** e **Animar** debaixo de cada foto.
+
 ## Riscos e cuidados
 
 - **Idioma do prompt:** o workflow "modelo" (Qwen) aceita português. Um workflow futuro baseado em SDXL/Flux precisa

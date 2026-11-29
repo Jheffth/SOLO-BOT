@@ -322,8 +322,8 @@ def _ajuda_hub(db: Session, conta: Conta) -> Resposta:
         "▸ `/charactersheet2` — frente, lado e costas, informações e detalhes",
         "▸ `/estilo GTA V` — a foto anexa vira arte nesse estilo (mesma pessoa, roupa e pose)",
         "▸ `/comfymode` — Modo ComfyUI: prompts em inglês com negative prompt (`ligar`, `desligar`, `status`)",
-        *(["▸ `/autorender` — (Arquiteto) o `/promptmodelo` gera a foto no ComfyUI do PC e ela vira a capa no Solo Prompts",
-           "▸ `/render` — (Arquiteto) fila de fotos do ComfyUI · `/render cancelar N`"] if conta.admin else []),
+        *(["▸ `/autorender` — o `/promptmodelo` gera a foto no ComfyUI · `/render` fila (`cancelar N`)",
+           "▸ `/fotoedit ...` edita a foto base · `/animafoto [8s] ...` anima · `/base` (`voltar`, `limpar`; foto com legenda `/base`)"] if conta.admin else []),
         "    _A opção *Sem sensualização* (prompts neutros) fica no painel do Solo Bot._",
     ])
     bloco("🔊 VOZ DAS RESPOSTAS", [
@@ -671,6 +671,13 @@ def atender_texto(db: Session, canal: str, origem: str, texto: str,
     if cmd == "/render":
         from nucleo import fila_render
         return Resposta().diz(fila_render.comando(db, conta, resto))
+    if cmd in ("/fotoedit", "/animafoto"):
+        from nucleo import fila_render
+        return Resposta().diz(fila_render.pedir(db, conta, canal, cmd[1:], resto))
+    if cmd == "/base":
+        from nucleo import fila_render
+        texto_base, midia_base = fila_render.comando_base(db, conta, resto)
+        return Resposta().diz(texto_base, midia=midia_base)
     if cmd in ("/prompt", "/promptmodelo", "/promptroupa", "/posehot", "/posehotex", "/posemystic", "/promptcriativo", "/charactersheet", "/fichapersonagem", "/charactersheet2", "/fichapersonagem2", "/estilo", "/style"):
         padrao = {"/estilo": "estilo", "/style": "estilo", "/promptmodelo": "modelo", "/promptroupa": "roupa", "/posehot": "pose", "/posehotex": "posex", "/posemystic": "mystic", "/promptcriativo": "criativo",
                   "/charactersheet": "ficha", "/fichapersonagem": "ficha", "/charactersheet2": "ficha2", "/fichapersonagem2": "ficha2"}.get(cmd, "realismo")
@@ -1569,6 +1576,9 @@ def atender_imagem(db: Session, canal: str, origem: str, conteudo: bytes, mime: 
     conta = conta_de(db, canal, origem)
     if not conta:
         return _boas_vindas()
+    if re.match(r"^\s*/base\b", legenda or "", re.I):        # Solo Render: esta foto vira a base do /fotoedit
+        from nucleo import fila_render
+        return Resposta().diz(fila_render.base_de_upload(db, conta, conteudo, mime))
     from nucleo.imagens_entrada import tentar_treino
     treino = tentar_treino(db, conta, canal, legenda, conteudo, mime, enviado_em)
     if treino is not None:

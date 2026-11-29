@@ -17,10 +17,11 @@ MOD = modulos.Modulo(chave="prompts", nome="Solo Prompts", emoji="📚", cor="#f
 
 
 @pytest.fixture(autouse=True)
-def _limpo(monkeypatch):
+def _limpo(monkeypatch, tmp_path):
     database.Base.metadata.drop_all(bind=database.engine)
     database.Base.metadata.create_all(bind=database.engine)
     monkeypatch.setattr(config, "RENDER_TOKEN", TOKEN)
+    monkeypatch.setattr(config, "RENDER_DIR", str(tmp_path / "render"))
     monkeypatch.setattr(config, "RENDER_TENTATIVAS", 3)
     monkeypatch.setattr(config, "RENDER_RESERVA_MINUTOS", 15)
     monkeypatch.setattr(config, "RENDER_VALIDADE_DIAS", 7)
@@ -282,7 +283,169 @@ def test_comandos_passam_pelo_roteador():
     r = roteador.atender_texto(db, "telegram", origem, "/render")
     assert "Solo Render" in r.mensagens[0]["texto"]
     ajuda = "\n".join(m["texto"] for m in roteador._ajuda_hub(db, db.get(Conta, cid)).mensagens)
-    assert "/autorender" in ajuda and "/render cancelar" in ajuda
+    assert "/autorender" in ajuda and "cancelar N" in ajuda
     comum = db.get(Conta, _conta(admin=False))
     assert "/autorender" not in "\n".join(m["texto"] for m in roteador._ajuda_hub(db, comum).mensagens)
+    db.close()
+
+
+# ── Versão ComfyUI no render do /promptmodelo ───────────────────────
+def test_render_do_modelo_usa_a_versao_comfy(monkeypatch):
+    from nucleo import comfy
+    monkeypatch.setattr(comfy, "versao", lambda texto, cat: "photorealistic adult woman, kitchen\n\nNegative prompt: blurry")
+    pid = _pedido(_conta(), texto="Mulher ruiva na cozinha, Spicy mode")
+    db = SessionLocal()
+    p = db.get(RenderPedido, pid)
+    assert (p.positivo, p.negativo) == ("photorealistic adult woman, kitchen", "blurry")
+    monkeypatch.setattr(comfy, "versao", lambda texto, cat: None)              # conversão falhou: vale o original
+    p2 = db.get(RenderPedido, _pedido(_conta(), texto="Mulher ruiva", pid="p2"))
+    assert (p2.positivo, p2.negativo) == ("Mulher ruiva", None)
+    db.close()
+
+
+# ── Sessão de edição ────────────────────────────────────────────────
+MP4 = base64.b64encode(b"\x00\x00\x00\x18ftypmp42" + b"0" * 64).decode()
+
+
+def _pronto(cliente, pid, b64=FOTO, mime="image/jpeg"):
+    r = cliente.post("/api/render/proximo", headers=_h()).json()
+    assert r["id"] == pid, r
+    assert cliente.post(f"/api/render/{pid}/concluir", headers=_h(), json={"base64": b64, "mime": mime}).status_code == 200
+    return r
+
+
+def _db_conta(cid):
+    db = SessionLocal()
+    return db, db.get(Conta, cid)
+
+
+def test_foto_pronta_vira_base_e_fica_guardada(cliente, solo_prompts):
+    cid = _conta()
+    pid = _pedido(cid)
+    _pronto(cliente, pid)
+    db, conta = _db_conta(cid)
+    base = fila_render.base_atual(db, conta)
+    assert base.id == pid and fila_render.caminho(base).read_bytes()[:3] == b"\xff\xd8\xff" and conta.render_base_id == pid
+    texto, midia = fila_render.comando_base(db, conta)
+    assert f"#{pid}" in texto and midia["mime"] == "image/jpeg"
+    db.close()
+
+
+def test_fotoedit_sem_base_e_sem_foto_a_caminho():
+    db, conta = _db_conta(_conta())
+    assert "Não há foto base" in fila_render.pedir(db, conta, "telegram", "fotoedit", "sentada no balcão")
+    assert db.query(RenderPedido).count() == 0
+    db.close()
+
+
+def test_fotoedit_converte_para_ingles_e_encadeia(cliente, caixa, solo_prompts, monkeypatch):
+    traducoes = []
+    monkeypatch.setattr(fila_render, "traduzir", lambda texto, cmd: traducoes.append((texto, cmd)) or f"EN:{texto}")
+    cid = _conta()
+    modelo = _pedido(cid)
+    db, conta = _db_conta(cid)
+    r1 = fila_render.pedir(db, conta, "telegram", "fotoedit", "sentada no balcão")     # base ainda a caminho: aceita
+    r2 = fila_render.pedir(db, conta, "telegram", "fotoedit", "!make her smile")      # ! = texto cru
+    assert "na fila" in r1 and "na frente" in r2
+    e1, e2 = db.query(RenderPedido).filter(RenderPedido.comando == "fotoedit").order_by(RenderPedido.id).all()
+    assert (e1.positivo, e1.titulo, e1.workflow, e1.tipo) == ("EN:sentada no balcão", "sentada no balcão", "edicao", "imagem")
+    assert e2.positivo == "make her smile" and traducoes == [("sentada no balcão", "fotoedit")]
+    db.close()
+
+    _pronto(cliente, modelo)
+    r = _pronto(cliente, e1.id)
+    assert r["comando"] == "fotoedit" and r["base"] is True
+    db = SessionLocal()
+    assert db.get(RenderPedido, e1.id).base_id == modelo
+    assert cliente.get(f"/api/render/{e1.id}/base", headers=_h()).status_code == 404   # já concluído
+    r = cliente.post("/api/render/proximo", headers=_h()).json()
+    assert r["id"] == e2.id and db.get(RenderPedido, e2.id).base_id == e1.id          # encadeou na edição anterior
+    baixada = cliente.get(f"/api/render/{e2.id}/base", headers=_h())
+    assert baixada.status_code == 200 and baixada.content[:3] == b"\xff\xd8\xff"
+    assert len(solo_prompts) == 1                                                    # edição não vai ao Solo Prompts
+    assert any("Edição pronta" in e[2] for e in caixa if e[0] == "telegram")
+    db.close()
+
+
+def test_sem_base_na_hora_de_rodar_vira_erro(cliente, caixa):
+    cid = _conta()
+    db, conta = _db_conta(cid)
+    db.add(RenderPedido(conta_id=cid, workflow="edicao", comando="fotoedit", tipo="imagem", prompt_solo_id="",
+                        usuario_solo_id="", titulo="x", positivo="x", canal="telegram"))
+    db.commit()
+    db.close()
+    assert cliente.post("/api/render/proximo", headers=_h()).status_code == 204
+    assert any("Não consegui fazer a edição" in e[2] for e in caixa if e[0] == "telegram")
+
+
+def test_animafoto_duracao_video_e_entrega(cliente, caixa, solo_prompts, monkeypatch):
+    monkeypatch.setattr(fila_render, "traduzir", lambda texto, cmd: "she turns around, static camera")
+    cid = _conta(canais=("whatsapp",))
+    modelo = _pedido(cid, canal="whatsapp")
+    _pronto(cliente, modelo)
+    db, conta = _db_conta(cid)
+    assert "de 6 s" in fila_render.pedir(db, conta, "whatsapp", "animafoto", "ela vira de costas")
+    assert "de 8 s" in fila_render.pedir(db, conta, "whatsapp", "animafoto", "8s ela rebola")
+    assert "de 15 s" in fila_render.pedir(db, conta, "whatsapp", "animafoto", "40 segundos ela dança")
+    assert "Diga o que acontece" in fila_render.pedir(db, conta, "whatsapp", "animafoto", "8s")
+    v = db.query(RenderPedido).filter(RenderPedido.comando == "animafoto").order_by(RenderPedido.id).first()
+    db.close()
+    r = cliente.post("/api/render/proximo", headers=_h()).json()
+    assert (r["id"], r["tipo"], r["duracao"], r["workflow"], r["base"]) == (v.id, "video", 6, "video_mystic", True)
+    foto = cliente.post(f"/api/render/{v.id}/concluir", headers=_h(), json={"base64": FOTO, "mime": "image/jpeg"})
+    assert foto.status_code == 422                                     # pedido de vídeo não aceita foto
+    assert cliente.post(f"/api/render/{v.id}/concluir", headers=_h(), json={"base64": MP4, "mime": "video/mp4"}).status_code == 200
+    db, conta = _db_conta(cid)
+    assert fila_render.base_atual(db, conta).id == modelo             # vídeo não muda a base
+    assert fila_render.caminho(db.get(RenderPedido, v.id)).suffix == ".mp4"
+    db.close()
+    videos = [e for e in caixa if e[0] == "midia-whatsapp" and e[2]["mime"] == "video/mp4" and e[2]["legenda"] == "ela vira de costas"]
+    assert videos and len(solo_prompts) == 1
+
+
+def test_base_voltar_limpar_e_foto_enviada(cliente, solo_prompts):
+    from nucleo import roteador
+    cid = _conta()
+    p1 = _pedido(cid)
+    _pronto(cliente, p1)
+    db = SessionLocal()
+    r = roteador.atender_imagem(db, "telegram", f"telegram-{cid}-0", base64.b64decode(FOTO), "image/jpeg", legenda="/base")
+    assert "esta é a foto base" in r.mensagens[0]["texto"]
+    conta = db.get(Conta, cid)
+    enviada = fila_render.base_atual(db, conta)
+    assert enviada.comando == "base" and enviada.id != p1
+    texto, midia = fila_render.comando_base(db, conta, "voltar")
+    assert f"#{p1}" in texto and midia and fila_render.base_atual(db, conta).id == p1
+    assert "mais antiga" in fila_render.comando_base(db, conta, "voltar")[0]
+    assert "limpa" in fila_render.comando_base(db, conta, "limpar")[0] and fila_render.base_atual(db, conta) is None
+    assert "Nenhuma foto base" in fila_render.comando_base(db, conta)[0]
+    r = roteador.atender_texto(db, "telegram", f"telegram-{cid}-0", "/base")
+    assert "Nenhuma foto base" in r.mensagens[0]["texto"]
+    assert "voltar" in "\n".join(m["texto"] for m in roteador._ajuda_hub(db, conta).mensagens)
+    assert "só do Arquiteto" in fila_render.comando_base(db, db.get(Conta, _conta(admin=False)))[0]
+    db.close()
+
+
+def test_guarda_so_as_mais_novas_e_nunca_a_base(monkeypatch):
+    cid = _conta()
+    db, conta = _db_conta(cid)
+    ids = []
+    for _ in range(5):
+        fila_render.base_de_upload(db, conta, base64.b64decode(FOTO), "image/jpeg")
+        ids.append(conta.render_base_id)
+    conta.render_base_id = ids[0]                     # a base é a mais velha: precisa sobreviver
+    db.commit()
+    monkeypatch.setattr(config, "RENDER_GUARDAR", 3)
+    fila_render.limpar_arquivos(db, cid)
+    vivos = {p.id for p in db.query(RenderPedido).filter(RenderPedido.arquivo.isnot(None))}
+    assert vivos == {ids[0], ids[2], ids[3], ids[4]}
+    db.close()
+
+
+def test_fotoedit_recusa_termo_de_menor_e_nao_admin():
+    db = SessionLocal()
+    conta = db.get(Conta, _conta())
+    fila_render.base_de_upload(db, conta, base64.b64decode(FOTO), "image/jpeg")
+    assert "menor de idade" in fila_render.pedir(db, conta, "telegram", "fotoedit", "!make her look like a teen")
+    assert "só do Arquiteto" in fila_render.pedir(db, db.get(Conta, _conta(admin=False)), "telegram", "fotoedit", "x")
     db.close()
