@@ -57,8 +57,8 @@ def titulo_ia(texto: str) -> Optional[str]:
     return limpar_titulo(bruto)
 
 
-def montar(categoria: str, pedido: str, texto: str, usuario_id: str) -> dict:
-    return {
+def montar(categoria: str, pedido: str, texto: str, usuario_id: str, modo: str = "normal") -> dict:
+    corpo = {
         "usuario_id": str(usuario_id),
         "origem": "bella",
         "titulo": _titulo(categoria, pedido, texto)[:120],
@@ -66,6 +66,10 @@ def montar(categoria: str, pedido: str, texto: str, usuario_id: str) -> dict:
         "categoria": _CATEGORIAS.get(categoria, "outro"),
         "tags": ["bella", categoria][:15],
     }
+    if modo == "comfy":            # vai para a seção ComfyUI do Solo Prompts (o campo só é enviado nesse modo)
+        corpo["modo"] = "comfy"
+        corpo["tags"] = ["bella", categoria, "comfyui"]
+    return corpo
 
 
 def _enviar(mod, corpo: dict):
@@ -80,7 +84,7 @@ def _enviar(mod, corpo: dict):
         log.info("Prompt salvo no Solo Prompts: %s", corpo.get("titulo"))
 
 
-def salvar_em_segundo_plano(conta, categoria: str, pedido: str, texto: str) -> bool:
+def salvar_em_segundo_plano(conta, categoria: str, pedido: str, texto: str, modo: str = "normal") -> bool:
     """True se o envio foi disparado (conta ligada ao Solo Prompts e módulo configurado)."""
     try:
         mod: Optional[modulos.Modulo] = modulos.por_chave(APP)
@@ -91,7 +95,7 @@ def salvar_em_segundo_plano(conta, categoria: str, pedido: str, texto: str) -> b
         if not vinculo:
             log.info("Prompt não salvo: a Conta Solo não está conectada ao Solo Prompts (conecte na aba Bots)")
             return False
-        corpo = montar(categoria, pedido, texto, vinculo.usuario_id)
+        corpo = montar(categoria, pedido, texto, vinculo.usuario_id, modo)
     except Exception:
         log.exception("Falha ao preparar o envio ao Solo Prompts")
         return False

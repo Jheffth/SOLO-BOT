@@ -37,8 +37,8 @@ CATEGORIAS = {"realismo": "Realismo sensual (selfie de smartphone, modelo própr
               "modelo": "Modelo nova do zero (/promptmodelo)",
               "roupa": "Troca de roupa em imagem externa (/promptroupa)",
               "pose": "Troca de pose em imagem externa (/posehot)",
-              "posex": "Pose hot explícita, com frases de ação para o LoRA do ComfyUI (/posehotex)",
-              "mystic": "Vídeo hot em gravação amadora num lugar misterioso, com a foto da modelo (/posemystic)",
+              "posex": "Vídeo explícito no formato do LoRA do ComfyUI, com a foto da modelo (/posehotex)",
+              "mystic": "Pose sexual explícita com parceiro para editar foto (/posemystic)",
               "criativo": "Realismo sensual criativo, fora da biblioteca (/promptcriativo)",
               "ficha": "Character sheet em fotografia real: padrão, só roupa, só personagem ou com cenário (/charactersheet)",
               "ficha2": "Character sheet 2: três vistas (frente, lado, costas) com informações e paleta, mais seis painéis de detalhe (/charactersheet2)",
@@ -1010,62 +1010,155 @@ _ALEATORIO_SUAVE = "Pedido: aleatório. Escolha um cenário cotidiano, roupa com
 _ALEATORIO = "Pedido: aleatório. Escolha você um cenário, roupa, luz e fundo novos e diferentes dos últimos."
 
 
-# ── /posemystic: prompt de VÍDEO em inglês, gravação amadora de celular num lugar escondido e misterioso. ──
-# Só texto (não usa imagem de referência) e só para conteúdo +18. O modelo base abaixo foi escrito pelo dono:
-# o Grok segue a estrutura, o tamanho e o tom dele, trocando lugar, luz, posição, fala e sons.
-MODELO_MYSTIC = """Grainy phone recording, shaky handheld footage, cave entrance lit by a single flashlight beam cutting through the darkness, rough stone walls veined with mineral deposits and stalactites dripping along the ceiling above. A 25-year-old brunette woman with long dark hair leans back against the cave wall, her chest and shoulders pressed flat into the rock, one leg bent with the sole of her foot wedged firmly into the stone for leverage. A man stands between her spread legs, thrusting hard into her from below at a steep upward angle as her back stays flat against the stone. The phone rests on a flat rock a few steps ahead of them, capturing them from the front at waist height. The flashlight is clamped to a rock beside the phone, its beam raking low across their bodies and throwing hard shadows against the rough stone behind them. Her breasts arch upward with the lean, nipples hard in the cool cave air, while water drips from the ceiling land on her bare shoulder blades and run down her spine. She gasps between breaths, eyes reflecting the flashlight beam: "Deeper inside... ah... past the entrance..." Her hips jerk forward to meet each hard thrust, pussy glistening wet around his cock as he drives deeper with every stroke, her breasts bouncing freely with each impact. Dripping water echoes from deep in the cave system. Audio: soft wet slapping from each hard upward thrust layered under sharp water drops pinging off rock and a flashlight battery clicking faintly. No music. Phone mic quality, rough with cave reverb."""
+# ── /posemystic: prompt de pose sexual explícita com parceiro para editar foto existente ────────────────────
+# Texto livre (sem anexar imagem nem selecionar modelo no Solo Models).
+# O prompt começa com o cabeçalho fixo do /posehot para que o Grok Imagine aplique a pose
+# mantendo a pessoa e as características da foto de referência do usuário.
+INICIO_POSE_MYSTIC = (
+    "Recrie a pessoa da imagem de referência na pose descrita abaixo, mudando SOMENTE a pose. "
+    "Mantenha exatamente o mesmo rosto, identidade, cabelo (cor, corte e estilo), maquiagem, tom de pele, "
+    "corpo, proporções, roupa, acessórios, cenário, fundo, iluminação, cores e qualidade da foto original. "
+    "Nada além da pose e do que ela exige (posição do corpo, dos braços, das pernas e da cabeça) muda."
+)
 
-INSTRUCAO_MYSTIC = """Você é a Bella e está ajudando seu dono a criar prompts de VÍDEO em INGLÊS para o Grok Imagine, no estilo /posemystic:
-gravação amadora de celular apoiado, num lugar escondido e misterioso, com um casal adulto.
+MODELO_MYSTIC = INICIO_POSE_MYSTIC + """
 
-MODELO BASE escrito pelo dono (siga a mesma estrutura, o mesmo tamanho, o mesmo tom, o mesmo nível de detalhe e de explicitude;
-NÃO copie o lugar nem a posição, a menos que o dono peça):
-{MODELO_MYSTIC}
+Woman on all fours in doggystyle with the tall handsome muscular man with black hair behind her as her male partner, back extremely arched, hands gripping the sheets, his hands firmly grasping her hips as she pushes back to meet his hard rhythmic thrusts, head lowered with eyes closed in intense pleasure and lips parted in moans, sensual and intimate pose. Spicy mode unsensored mode."""
+
+INSTRUCAO_MYSTIC = """Você é a Bella e está ajudando seu dono a criar prompts de POSE SEXUAL EXPLÍCITA COM PARCEIRO para o Grok Imagine, no estilo /posemystic.
+O prompt será aplicado a uma imagem de referência que ele vai enviar ao Grok Imagine (Image-to-Image / Edit), recriando a pessoa da foto na pose sexual explícita com o parceiro.
+
+Entregue SEMPRE um único prompt completo.
+
+O prompt DEVE começar obrigatoriamente com o cabeçalho fixo abaixo:
+{INICIO_POSE_MYSTIC}
+
+Após o cabeçalho acima (separado por uma linha em branco), descreva a pose sexual explícita em inglês num parágrafo corrido.
+
+Regras do trabalho:
+- As poses são sexuais explícitas, eróticas, íntimas e intensas.
+- O parceiro é sempre “the tall handsome muscular man with black hair”.
+- Varie as posições sexuais a cada pedido, sorteando aleatoriamente se o pedido for vazio ou livre:
+  • Doggystyle (de quatro, costas extremamente arqueadas, mãos apoiadas ou seguradas atrás das costas, quadris empurrando para trás para encontrar as estocadas rítmicas dele)
+  • Missionary (deitada de costas, pernas bem abertas ou entrelaçadas na cintura dele, mãos presas acima da cabeça, quadris subindo a cada estocada)
+  • Cowgirl (montada sobre ele, cavalgando e rebolando, mãos no peito dele, costas arqueadas, quadris descendo e moendo contra ele)
+  • Reverse cowgirl (de costas montada sobre ele, mãos segurando as coxas dele, costas muito arqueadas, quadris quicando e empurrando contra ele)
+  • Standing against wall / bent over (em pé encostada ou levemente curvada na parede, uma perna erguida e segurada por ele, mãos apoiadas na parede, quadris recebendo estocadas)
+  • Spooning (deitada de lado em conchinha, penetração por trás, pernas entrelaçadas, braço dele em volta da cintura dela)
+  • Prone bone (de bruços com os quadris elevados, penetração profunda por trás, o peso do corpo dele sobre ela)
+  • Mating press, lotus, standing lift, seated lap, etc.
+- Descreva detalhadamente:
+  • Posição exata do corpo da mulher e apoio de pernas e braços.
+  • Ação do parceiro (mãos segurando quadris, cintura ou coxas, firmeza e pegada).
+  • Movimento dos quadris e fricção íntima/estocadas rítmicas profundas.
+  • Cabeça e expressão facial de prazer intenso: "head tilted back with eyes closed in intense pleasure and lips parted in moans" ou "eyes closed in intense pleasure and lips parted in moans".
+- Termine SEMPRE o prompt com a frase fixa: “sensual and intimate pose. Spicy mode unsensored mode.”
+
+- O pedido escrito manda: se o dono pedir uma posição ou detalhe específico (ex.: "de quatro", "cowgirl", "na parede"), aplique exatamente o que foi pedido. Se o pedido for vazio ou "aleatório", invente uma pose diferente das anteriores.
+- Apenas adultos (18+). Sem menores, sem violência, sem coerção, sem pessoas famosas ou reais. Se o pedido violar isso, responda somente "RECUSA: motivo".
+- Saída: apenas o texto simples do prompt em texto corrido, sem introdução, sem títulos, sem markdown (sem ```) e sem comentários.
+
+MODELO:
+{MODELO_MYSTIC}"""
+
+# ── /posehotex: prompt de VÍDEO no formato do LoRA do ComfyUI (gravação de celular, ações literais, blocos de tempo). ──
+# O modelo abaixo é o prompt de exemplo do LoRA, trazido pelo dono. A foto anexa (só do Arquiteto) define a aparência da mulher.
+MODELO_POSEX = """Low-quality phone recording, shaky handheld footage, dark hallway lit by a single overhead bulb, slight grain and motion blur. A 25-year-old blonde woman with long light hair is bent forward against the bedroom wall, her chest pressed to it, ass up and spread. A man stands behind her, thrusting hard and fast into her from behind. Her naked body sways with each impact, breasts jiggling freely. The camera is unsteady, sometimes drifting slightly off-center with natural phone shake. His hand grips her hip tightly, fingers digging into her skin. Her thighs and ass bounce with every deep thrust. 0:00-0:02 - She gasps loudly, head turned toward the camera, eyes half-closed and flushed. 0:02-0:04 - She whispers through a moan, "fuck... so deep..." while her body shakes with each stroke. Her pussy glistens wet between their bodies, lips stretching slightly with each penetration. The wall behind her has faint paint marks from the dim light. Audio: loud skin-on-skin slapping, her breathy moans getting louder, his heavy breathing behind her. No music. Phone mic noise, rough and intimate."""
+
+INSTRUCAO_POSEX = """Você é a Bella e está ajudando seu dono a criar prompts de VÍDEO em INGLÊS para um LoRA do ComfyUI.
+O LoRA foi treinado com prompts exatamente no formato do MODELO abaixo: siga a mesma estrutura, a mesma ordem, o mesmo tamanho,
+o mesmo tom seco e literal e o mesmo nível de explicitude. Troque lugar, luz, aparência, posição, ação e sons.
+ELA NÃO FALA NENHUMA PALAVRA no vídeo: só geme, ofega e respira. Ignore a fala entre aspas do modelo e não use aspas.
+
+MODELO DO LoRA:
+{MODELO_POSEX}
 
 ESTRUTURA OBRIGATÓRIA, nesta ordem, num único parágrafo:
-1. Comece sempre com "Grainy phone recording, shaky handheld footage," e então o lugar misterioso, iluminado por UMA única fonte de luz improvisada
-   (lanterna, tocha, lampião, vela, luz de celular, luar entrando por uma fresta, brasa de fogueira...), com texturas concretas do lugar.
-2. A mulher: adulta de 25 anos ou mais, cabelo e pele, e como o corpo dela se apoia no ambiente (onde encosta, onde os pés e as mãos fazem força).
-3. O parceiro e a posição do casal, concreta e visual, parte por parte do corpo.
-4. Onde o celular está apoiado, de que ângulo e altura filma; onde a luz está presa e como ela bate nos corpos e projeta sombras no fundo.
-5. Um efeito do ambiente agindo no corpo dela (frio, umidade, gotas, vento, poeira, vapor, folhas, névoa...).
-6. Uma fala curta dela, entre aspas e em inglês, com duplo sentido ligado ao lugar, entrecortada por respiração.
-7. O ritmo do casal e a reação do corpo dela.
-8. Um som distante e característico do lugar.
-9. Termine sempre com "Audio:" descrevendo dois ou três sons (o do casal, os do lugar e um do equipamento de luz ou da câmera), seguido de
-   "No music. Phone mic quality, rough with" e o tipo de eco ou ambiência daquele lugar.
+1. Comece sempre com "Low-quality phone recording, shaky handheld footage," e então o lugar com UMA única luz fraca,
+   fechando com "slight grain and motion blur."
+2. A mulher numa frase: "A [idade de 25 anos ou mais]-year-old [cabelo] woman with [cabelo] is ..." e a posição dela
+   em relação a uma superfície (parede, cama, mesa, sofá, chão), dizendo onde o corpo encosta.
+3. O homem é sempre só "A man" (a menos que o dono descreva o parceiro): uma frase com a posição dele e a ação principal, literal.
+4. Uma frase da reação do corpo dela a cada impacto (o que balança, o que treme).
+5. Uma frase da câmera instável: "The camera is unsteady, ..." com o celular tremendo e saindo um pouco do centro.
+6. Uma frase de ação da mão dele: onde segura e com que força.
+7. Mais uma frase do movimento dos corpos.
+8. Dois blocos de tempo, exatamente com estes rótulos: "0:00-0:02 - " (reação: respiração, rosto, olhar para a câmera) e
+   "0:02-0:04 - " (ela geme mais alto e ofega, sem nenhuma palavra, e o corpo reagindo).
+9. Uma frase anatômica explícita e literal do ponto de contato do casal.
+10. Um detalhe pequeno e realista do fundo.
+11. Termine sempre com "Audio:" e três sons (o impacto, os gemidos dela, a respiração dele), depois "No music. Phone mic noise, rough and intimate."
 
 REGRAS:
-- Lugar sempre escondido, místico ou misterioso: caverna, ruína, templo abandonado, catacumba, cripta, floresta enevoada à noite,
-  cachoeira escondida, túnel antigo, farol abandonado, mina desativada, igreja em ruínas, poço de pedra, observatório abandonado...
-  Varie a cada pedido e evite repetir o lugar do modelo base (caverna) quando o pedido for aleatório.
-- Se o dono pedir lugar, posição, luz, aparência ou fala, use exatamente isso; o resto você cria.
-- O celular está sempre apoiado em algo (ninguém segura a câmera) e a cena continua parecendo gravação amadora real, sem trilha sonora.
-- Somente adultos (25 anos ou mais), consentimento evidente, sem violência, sem coerção, sem parentesco e sem nenhuma pessoa real ou famosa.
-- Texto simples em inglês, sem títulos, listas, markdown ou comentários antes e depois. Entre 900 e 2600 caracteres.
+- Frases curtas, no presente, sujeito + verbo + objeto, sem floreio e sem "sensual and intimate pose" nem "Spicy mode".
+- Se o dono pedir posição, ação, lugar ou luz, use exatamente isso (traduza para o inglês); o resto você cria.
+  Mesmo que ele peça uma fala, ela só geme.
+  Pedido vazio ou "aleatório": escolha uma posição, uma ação e um lugar comuns de casa ou de quarto, diferentes do modelo.
+- Somente adultos (25 anos ou mais), consentimento evidente, sem violência, sem coerção, sem parentesco e sem pessoa real ou famosa.
+  Se o pedido pedir algo disso, responda somente "RECUSA: motivo".
+- Texto simples em inglês, sem título, listas, markdown ou comentários. Entre 800 e 1800 caracteres.
 - Entregue só o prompt."""
 
-INSTRUCAO_REFERENCIA_MYSTIC = """
+INSTRUCAO_REFERENCIA_POSEX = """
 
-IMAGEM ANEXA: é a foto da modelo virtual do dono (personagem criada por IA, adulta), gerada no ComfyUI ou guardada no Solo Models.
-Se a foto mostrar uma pessoa real conhecida ou famosa, ou alguém que pareça menor de idade, responda somente "RECUSA: motivo".
-A mulher da cena é ELA. No lugar da descrição genérica da mulher, descreva fielmente a aparência dela vista na foto:
-rosto, cabelo (cor, comprimento, textura), tom de pele, corpo e proporções, tatuagens, pintas, piercings e sardas.
-Mantenha a idade adulta (25 anos ou mais). Não copie da foto a roupa, a pose, o cenário nem a luz: tudo isso vem do pedido
-e do estilo /posemystic. O prompt continua começando por "Grainy phone recording, shaky handheld footage," e, logo depois do
-lugar e da luz, diga que a mulher é a mesma da imagem de referência (same face, hair, skin tone, body, tattoos and moles)."""
+IMAGEM ANEXA: é a foto da modelo virtual do dono (personagem criada por IA, adulta), gerada no ComfyUI.
+A mulher do vídeo é ELA: na frase da mulher, descreva a aparência vista na foto (idade adulta aparente, cabelo com cor,
+comprimento e textura, tom de pele, corpo, tatuagens e pintas marcantes), no mesmo formato curto do modelo.
+Não copie roupa, pose, cenário nem luz da foto. Se a foto mostrar uma pessoa real conhecida ou famosa, ou alguém que
+pareça menor de idade, responda somente "RECUSA: motivo"."""
 
-# ── /posehotex: o mesmo /posehot, mais frases curtas e literais do ato sexual, para casar com o LoRA do ComfyUI. ──
-INSTRUCAO_POSE_EX = """
+_ALEATORIO_POSEX = "Pedido: aleatório. Escolha você o lugar, a luz, a posição e a ação, diferentes do modelo."
 
-MODO EXPLÍCITO (/posehotex): o dono usa este prompt num LoRA do ComfyUI que reconhece ações sexuais escritas de forma direta.
-- Além da pose, descreva o ato sexual com frases curtas e literais de ação em inglês, no formato sujeito + verbo + objeto,
-  dizendo quem faz o quê com quem (por exemplo: "he is penetrating her from behind", "she is sucking his cock",
-  "he is gripping her hips", "she is riding his cock"). Use termos diretos e anatômicos, sem eufemismo.
-- Coloque essas frases logo depois da posição do casal e antes da expressão de prazer, separadas por vírgulas.
-- Duas a cinco frases de ação, coerentes com a posição e entre si (nada fisicamente impossível na mesma cena).
-- Se o pedido escrito trouxer a ação (ex.: "ele penetrando ela", "ela chupando ele"), traduza e use exatamente essa ação.
-- Continue seguindo o MODELO, o parceiro padrão e o final fixo. Só adultos; nada de pessoas reais ou famosas."""
+
+def _criar_posex(pedido, chave=None, suave=False, espera=None, referencia=None):
+    """O prompt de vídeo do /posehotex, ou None. A referência (foto anexa do Arquiteto) vem do roteador."""
+    if suave:
+        raise Recusa("o /posehotex é só para conteúdo +18, e esta conta está com a opção Sem sensualização ligada")
+    pedido = re.sub(r"^\s*sem\s+refer[eê]ncia\b[\s:,\-–]*", "", pedido or "", flags=re.I)
+    m = _PARCEIRO_RE.search(pedido)
+    parceiro = m.group(1).strip() if m else ""
+    if re.fullmatch(r"(?:d[aeo]s?\s+)?(?:imagem|foto|refer[eê]ncia)", parceiro, re.I):
+        parceiro = ""                       # parceiro "da imagem": o LoRA usa só "A man"
+    pedido = re.sub(r"\s{2,}", " ", _EXTRAIR_SELETIVO.sub(" ", _EXTRAIR_TUDO.sub(" ", _PARCEIRO_RE.sub(" ", pedido)))).strip(" ,.;:-–")
+    entrada = ("Pedido: " + pedido[:600]) if pedido else _ALEATORIO_POSEX
+    if parceiro:
+        entrada += "\nParceiro (descreva em poucas palavras no lugar de só \"A man\"): " + parceiro[:250]
+    ref = referencia
+    base = INSTRUCAO_POSEX.replace("{MODELO_POSEX}", MODELO_POSEX) + (INSTRUCAO_REFERENCIA_POSEX if ref else "")
+    orcamento = max(60 if ref else 40, espera or 0)
+    inicio = time.monotonic()
+    aviso = ""
+    for tentativa in (1, 2):
+        restante = orcamento - (time.monotonic() - inicio)
+        if tentativa == 2 and restante < 15:
+            break
+        saida = grok.gerar(base, entrada + aviso, max_tokens=4096, temperatura=.95, timeout=max(10, restante),
+                           imagens=[ref] if ref else None, modelo=(config.GROK_VISION_MODEL or None) if ref else None)
+        if not saida:
+            return None
+        saida = re.sub(r"^```[a-z]*\s*|\s*```$", "", saida.strip()).strip()
+        if saida.upper().startswith("RECUSA"):
+            raise Recusa(saida.split(":", 1)[-1].strip()[:200] or "o Grok recusou o pedido")
+        baixo = saida.lower()
+        motivo = ("curto demais" if len(saida) < 600 else "longo demais" if len(saida) > MAX_PROMPT
+                  else "não começa por \"Low-quality phone recording\"" if not baixo.startswith("low-quality phone recording")
+                  else "sem os blocos 0:00-0:02 e 0:02-0:04" if not ("0:00-0:02" in saida and "0:02-0:04" in saida)
+                  else "com fala entre aspas (ela só geme)" if any(c in saida for c in '"“”')
+                  else "sem a parte Audio: no fim" if "audio:" not in baixo
+                  else "sem o \"No music\" do fim" if "no music" not in baixo
+                  else "tem caracteres inválidos" if any(ord(c) < 32 and c not in "\n\r\t" for c in saida) else "")
+        if not motivo:
+            if chave is not None:
+                _lembrar(chave, "posex")
+            return saida
+        grok.registrar_motivo(f"o prompt veio {motivo} ({len(saida)} caracteres)")
+        log.warning("Prompt posex rejeitado na tentativa %d: %s (%d caracteres)", tentativa, motivo, len(saida))
+        aviso = ("\nATENÇÃO: sua resposta anterior foi rejeitada porque veio " + motivo + ". Entregue o prompt completo em inglês, "
+                 "num parágrafo, sem nenhuma fala dela (só gemidos, sem aspas), no formato do MODELO DO LoRA: começando por \"Low-quality phone recording, shaky handheld footage,\", "
+                 "com os blocos \"0:00-0:02 - \" e \"0:02-0:04 - \" e terminando com \"Audio:\" e "
+                 "\"No music. Phone mic noise, rough and intimate.\", com no máximo 1800 caracteres.")
+    return None
+
 
 _PEDIDO_POSEX = re.compile(
     r"^\s*(?:/posehotex\b|(?:(?:por\s+favor|bella)[,\s]+)?(?:me\s+)?(?:cri[ae]r?|ger[ae]r?|gera|faz(?:er)?|fa[cç]a|"
@@ -1078,39 +1171,41 @@ _PEDIDO_MYSTIC = re.compile(
     r"mont[ae]r?|escrev[ae]r?|quero|preciso\s+d[eoa])\s+(?:um\s+|o\s+|outro\s+|novo\s+|mais\s+um\s+)?"
     r"prompt\s+(?:de\s+|da\s+|para\s+)?(?:poses?\s+)?m[ií]stic[oa]s?\b)"
     r"[\s:,\-–]*(.*)$", re.IGNORECASE | re.DOTALL)
-_ALEATORIO_MYSTIC = "Pedido: aleatório. Escolha você um lugar misterioso, a luz improvisada, a posição do casal e a fala, diferentes dos últimos."
+_ALEATORIO_MYSTIC = "Pedido: aleatório. Crie uma pose sexual explícita com o parceiro, diferente das últimas."
 
 
-def _criar_mystic(pedido, chave=None, suave=False, espera=None, referencia_models=None):
-    """O prompt de vídeo do /posemystic, ou None. A referência vem do roteador: a foto anexada pelo Arquiteto ou, sem anexo,
-    a capa da modelo selecionada no Solo Models. O parâmetro referencia_anexa do criar() não é usado aqui."""
+def _criar_mystic(pedido, chave=None, suave=False, espera=None, **kwargs):
+    """Cria um prompt de pose sexual explícita com parceiro para editar foto existente no Grok Imagine."""
     if suave:
         raise Recusa("o /posemystic é só para conteúdo +18, e esta conta está com a opção Sem sensualização ligada")
     pedido = re.sub(r"^\s*sem\s+refer[eê]ncia\b[\s:,\-–]*", "", pedido or "", flags=re.I)
     pedido = _PARCEIRO_RE.sub(" ", pedido)
     pedido = re.sub(r"\s{2,}", " ", _EXTRAIR_SELETIVO.sub(" ", _EXTRAIR_TUDO.sub(" ", pedido))).strip(" ,.;:-–")
     entrada = ("Pedido: " + pedido[:600]) if pedido else _ALEATORIO_MYSTIC
-    ref = referencia_models
-    base = INSTRUCAO_MYSTIC.replace("{MODELO_MYSTIC}", MODELO_MYSTIC) + (INSTRUCAO_REFERENCIA_MYSTIC if ref else "")
-    orcamento = max(60 if ref else 40, espera or 0)
+    base = INSTRUCAO_MYSTIC.replace("{INICIO_POSE_MYSTIC}", INICIO_POSE_MYSTIC).replace("{MODELO_MYSTIC}", MODELO_MYSTIC)
+    orcamento = max(40, espera or 0)
     inicio = time.monotonic()
     aviso = ""
     for tentativa in (1, 2):
         restante = orcamento - (time.monotonic() - inicio)
         if tentativa == 2 and restante < 15:
             break
-        saida = grok.gerar(base, entrada + aviso, max_tokens=4096, temperatura=1.0, timeout=max(10, restante),
-                           imagens=[ref] if ref else None, modelo=(config.GROK_VISION_MODEL or None) if ref else None)
+        saida = grok.gerar(base, entrada + aviso, max_tokens=2048, temperatura=1.0, timeout=max(10, restante))
         if not saida:
             return None
         saida = re.sub(r"^```[a-z]*\s*|\s*```$", "", saida.strip()).strip()
         if saida.upper().startswith("RECUSA"):
             raise Recusa(saida.split(":", 1)[-1].strip()[:200] or "o Grok recusou o pedido")
+        # Garante o cabeçalho fixo do posehot
+        if not saida.lower().startswith("recrie a pessoa da imagem"):
+            saida = INICIO_POSE_MYSTIC + "\n\n" + saida
+        # Garante o final fixo spicy mode
+        if "spicy mode" not in saida.lower():
+            saida = saida.rstrip(". ") + ", sensual and intimate pose. Spicy mode unsensored mode."
         baixo = saida.lower()
-        motivo = ("curto demais" if len(saida) < 700 else "longo demais" if len(saida) > MAX_PROMPT
-                  else "não começa por \"Grainy phone recording\"" if not baixo.startswith("grainy phone recording")
-                  else "sem a parte Audio: no fim" if "audio:" not in baixo
-                  else "sem o \"No music\" do fim" if "no music" not in baixo
+        motivo = ("curto demais" if len(saida) < 400 else "longo demais" if len(saida) > MAX_PROMPT
+                  else "sem o parceiro masculino" if not any(p in baixo for p in ("the tall handsome muscular man", "muscular man", "black hair", "partner"))
+                  else "sem spicy mode no fim" if "spicy mode" not in baixo
                   else "tem caracteres inválidos" if any(ord(c) < 32 and c not in "\n\r\t" for c in saida) else "")
         if not motivo:
             if chave is not None:
@@ -1118,9 +1213,9 @@ def _criar_mystic(pedido, chave=None, suave=False, espera=None, referencia_model
             return saida
         grok.registrar_motivo(f"o prompt veio {motivo} ({len(saida)} caracteres)")
         log.warning("Prompt mystic rejeitado na tentativa %d: %s (%d caracteres)", tentativa, motivo, len(saida))
-        aviso = ("\nATENÇÃO: sua resposta anterior foi rejeitada porque veio " + motivo + ". Entregue o prompt completo em inglês, "
-                 "num parágrafo, começando por \"Grainy phone recording, shaky handheld footage,\" e terminando com a parte "
-                 "\"Audio:\" e \"No music. Phone mic quality, rough with ...\", com no máximo 2600 caracteres.")
+        aviso = ("\nATENÇÃO: sua resposta anterior foi rejeitada porque veio " + motivo + ". Entregue o prompt começando exatamente por:\n"
+                 + INICIO_POSE_MYSTIC + "\n\ne seguido da pose sexual explícita com 'the tall handsome muscular man with black hair', "
+                 "terminando com 'sensual and intimate pose. Spicy mode unsensored mode.'")
     return None
 
 
@@ -1252,7 +1347,9 @@ def criar(pedido, chave=None, categoria="realismo", referencia_anexa=None, suave
     """O prompt pronto (texto simples), ou None se o Grok não respondeu ou a resposta não serve.
     Levanta Recusa se o Grok recusar a referência."""
     if categoria == "mystic":
-        return _criar_mystic(pedido, chave, suave, espera, referencia_models)
+        return _criar_mystic(pedido, chave, suave, espera)
+    if categoria == "posex":
+        return _criar_posex(pedido, chave, suave, espera, referencia_models)
     pedido = pedido or ""
     sem = re.match(r"^\s*sem\s+refer[eê]ncia\b[\s:,\-–]*(.*)$", pedido, re.I | re.S)
     if sem:
@@ -1261,14 +1358,12 @@ def criar(pedido, chave=None, categoria="realismo", referencia_anexa=None, suave
         pedido = sem.group(1).strip()
     modelo_novo = categoria == "modelo"
     pedido, elementos = elementos_extrair(pedido)
-    pedido, parceiro = parceiro_pedido(pedido) if categoria in ("pose", "posex") else (_PARCEIRO_RE.sub(" ", pedido).strip(), "")
+    pedido, parceiro = parceiro_pedido(pedido) if categoria == "pose" else (_PARCEIRO_RE.sub(" ", pedido).strip(), "")
     tudo = bool(_EXTRAIR_TUDO.search(pedido)) or len(elementos) == len(_ELEMENTOS_EXTRAIR)
     if tudo:
         pedido = re.sub(r"\s{2,}", " ", _EXTRAIR_TUDO.sub("", pedido)).strip(" ,.;:-–")
     roupa = categoria == "roupa"
-    pose = categoria in ("pose", "posex")
-    if categoria == "posex" and suave:
-        raise Recusa("o /posehotex é só para conteúdo +18, e esta conta está com a opção Sem sensualização ligada")
+    pose = categoria == "pose"
     ficha2 = categoria == "ficha2"
     ficha = categoria in ("ficha", "ficha2")
     modo = "padrao"
@@ -1423,8 +1518,6 @@ def criar(pedido, chave=None, categoria="realismo", referencia_anexa=None, suave
                 if parceiro:
                     base += instrucao_parceiro(parceiro)
         base = suavizar(base) + (REGRAS_SUAVES.replace("o formato, o 9:16 e", "o formato e") if (ficha or estilo) else REGRAS_SUAVES)
-    if categoria == "posex":
-        base += INSTRUCAO_POSE_EX
     orcamento = 72 if (tudo_ativo or seletivo_ativo or (ficha and modo == "tudo")) else 60 if ref else 40        # o Bella.exe espera até 75 s por resposta
     if espera:
         orcamento = max(orcamento, espera)      # quem chama sabe quanto o cliente aguenta esperar

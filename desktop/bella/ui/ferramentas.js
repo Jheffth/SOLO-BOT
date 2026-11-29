@@ -224,7 +224,21 @@
     $("montar-sorte").onclick = surpresa;
     $("montar-extra").addEventListener("input", atualizarResumo);
     $("montar-busca").addEventListener("input", filtrar);
+    ligarComfy();
     montarGrupos(); atualizarResumo();
+  }
+
+  // "Versão ComfyUI": liga/desliga o modo da conta no servidor (o mesmo do /comfymode no WhatsApp e no Telegram).
+  function ligarComfy() {
+    const caixa = $("versao-comfy");
+    if (!caixa) return;
+    try { caixa.checked = localStorage.getItem("bella.comfy") === "1"; } catch (e) { }
+    caixa.addEventListener("change", () => {
+      const api = window.bellaApi;
+      if (!api || api.ocupada()) { caixa.checked = !caixa.checked; return aviso("Espere eu terminar o pedido anterior."); }
+      try { localStorage.setItem("bella.comfy", caixa.checked ? "1" : "0"); } catch (e) { }
+      api.comando("/comfymode " + (caixa.checked ? "ligar" : "desligar"), caixa.checked ? "🧩 Versão ComfyUI ligada" : "🧩 Versão ComfyUI desligada");
+    });
   }
   iniciar();
 })();

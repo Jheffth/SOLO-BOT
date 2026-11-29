@@ -346,8 +346,19 @@ def conversa(p: PedidoConversa, x_bella_chave: str = Header(""), db: Session = D
     _limitar(conta, _JANELAS_CONVERSA)
     if not p.texto.strip():
         raise HTTPException(422, "Escreva ou fale uma mensagem.")
-    from nucleo import bella_conversa, prompts_bella
+    from nucleo import bella_conversa, prompts_bella, comfy
     chave = f"bella:{conta.id}"
+    comando_comfy = re.match(r"^\s*/comfy(?:mode)?\b(.*)$", p.texto, re.I | re.S)
+    if comando_comfy:                     # a caixa "Versão ComfyUI" da Bella.exe manda este comando
+        resposta = comfy.alternar(db, conta, comando_comfy.group(1))
+        falado = "Modo ComfyUI ligado." if comfy.ligado(conta) else "Modo ComfyUI desligado."
+        saida = {"texto": resposta, "falar": falado, "opcoes": []}
+        mensagens = [{"texto": resposta, "falado": falado}]
+        if p.voz_separada:
+            saida["voz_id"] = _guardar_fala(conta, mensagens, falado, False)
+        else:
+            saida.update(_preparar_voz(mensagens, falado, False, True))
+        return saida
     pedida = prompts_bella.solicitacao(p.texto, chave)
     pedido, categoria = (pedida[1], pedida[0]) if pedida else (None, "realismo")
     referencia_anexa = None
@@ -385,6 +396,9 @@ def conversa(p: PedidoConversa, x_bella_chave: str = Header(""), db: Session = D
         try:
             extra = {"suave": True} if getattr(conta, "prompt_suave", False) else {}      # "Sem sensualização" da conta
             extra["espera"] = 135          # o Bella.exe espera até 145 s por um prompt
+            em_comfy = comfy.ligado(conta) and categoria in comfy.CATEGORIAS
+            if em_comfy:
+                extra["espera"] = 100      # sobra tempo para a conversão ComfyUI
             if referencia_anexa:
                 texto = prompts_bella.criar(pedido, chave, categoria, referencia_anexa=referencia_anexa, **extra)
             else:
@@ -399,10 +413,17 @@ def conversa(p: PedidoConversa, x_bella_chave: str = Header(""), db: Session = D
         from nucleo import grok
         motivo = grok.motivo()
         raise HTTPException(503, "O Grok não respondeu" + (f": {motivo}." if motivo else ". Confira a chave e o modelo de texto no servidor."))
+    modo = "normal"
+    if pedido is not None and em_comfy:
+        convertido = comfy.versao(texto, categoria, espera=35)
+        if convertido:
+            texto, modo = convertido, "comfy"
+        else:
+            falar = "Não consegui a versão ComfyUI agora; deixei o prompt no formato normal."
     mensagens = [{"texto": texto, "falado": falar}]
     if pedido is not None:
         from nucleo import acervo_prompts
-        acervo_prompts.salvar_em_segundo_plano(conta, categoria, pedido, texto)     # guarda no Solo Prompts, se a conta estiver ligada
+        acervo_prompts.salvar_em_segundo_plano(conta, categoria, pedido, texto, **({"modo": modo} if modo != "normal" else {}))     # guarda no Solo Prompts, se a conta estiver ligada
         texto = prompts_bella.MARCA_PROMPT + "\n" + texto       # a tela abre a caixa de copiar
     saida = {"texto": texto, "falar": falar, "opcoes": []}
     if p.voz_separada:

@@ -524,6 +524,7 @@
       anexar: url => { anexo = url; mostrarAnexo(url); toast("Quadro anexado como referência."); },
       fechar: () => lateral(false),
       enviar: t => { $("entrada").value = t; $("compositor").dispatchEvent(new Event("submit", { cancelable: true })); },
+      comando: (t, exibir) => enviar("enviar", { texto: t, exibir: exibir || t }),      // sem anexo e sem mexer na caixa de texto
       inserir: t => { $("entrada").value = t; $("entrada").focus(); }
     };
     $("criativo-tema").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); criarCriativo(); } });
