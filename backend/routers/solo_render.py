@@ -45,6 +45,7 @@ def proximo(db: Session = Depends(get_db)):
     return {"id": p.id, "workflow": p.workflow, "positivo": p.positivo, "negativo": p.negativo,
             "titulo": p.titulo, "prompt_id": p.prompt_solo_id, "tentativa": p.tentativas + 1,
             "comando": p.comando or "modelo", "tipo": p.tipo or "imagem", "duracao": p.duracao,
+            "video_total": p.video_total,
             "base": bool(p.base_id),
             "reservado_ate": p.reservado_ate.isoformat() + "Z", "reserva_minutos": config.RENDER_RESERVA_MINUTOS}
 
@@ -55,12 +56,12 @@ def _conflito(erro: fila_render.ErroRender):
 
 @router.get("/{pedido_id}/base", dependencies=[Depends(_agente)])
 def base(pedido_id: int, db: Session = Depends(get_db)):
-    """A foto base do pedido (/fotoedit, /animafoto), para o agente enviar ao ComfyUI."""
+    """A base do pedido: a foto (/fotoedit, /animafoto) ou o vídeo a continuar (/estender)."""
     try:
         alvo = fila_render.arquivo_da_base(db, pedido_id)
     except fila_render.ErroRender as e:
         raise HTTPException(404, str(e))
-    mime = {".png": "image/png", ".webp": "image/webp"}.get(alvo.suffix.lower(), "image/jpeg")
+    mime = {".png": "image/png", ".webp": "image/webp", ".mp4": "video/mp4"}.get(alvo.suffix.lower(), "image/jpeg")
     return FileResponse(alvo, media_type=mime, filename=f"base_{pedido_id}{alvo.suffix}")
 
 
@@ -82,13 +83,14 @@ class Conclusao(BaseModel):
     mime: str = Field(max_length=20)
     seed: Optional[str] = Field(default=None, max_length=30)
     segundos: Optional[float] = Field(default=None, ge=0, le=86400)
+    quadro_final: Optional[str] = Field(default=None, max_length=((8 * 1024 * 1024 + 2) // 3) * 4)   # vídeo: último quadro (JPEG)
 
 
 @router.post("/{pedido_id}/concluir", dependencies=[Depends(_agente)])
 def concluir(pedido_id: int, corpo: Conclusao, db: Session = Depends(get_db)):
     """Repassa a foto ao Solo Prompts. 502 = o Solo Prompts falhou: guarde a foto e tente de novo depois."""
     try:
-        fila_render.concluir(db, pedido_id, corpo.base64, corpo.mime, corpo.seed, corpo.segundos)
+        fila_render.concluir(db, pedido_id, corpo.base64, corpo.mime, corpo.seed, corpo.segundos, corpo.quadro_final)
     except fila_render.ErroRender as e:
         texto = str(e)
         if texto.startswith("o Solo Prompts"):

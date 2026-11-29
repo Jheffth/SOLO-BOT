@@ -121,9 +121,11 @@ class SoloBot:
     def progresso(self, pid: int, valor: int):
         return self._pedir("POST", f"/{pid}/progresso", {"progresso": int(valor)})
 
-    def concluir(self, pid: int, b64: str, mime: str, seed=None, segundos=None):
-        return self._pedir("POST", f"/{pid}/concluir",
-                           {"base64": b64, "mime": mime, "seed": None if seed is None else str(seed), "segundos": segundos})
+    def concluir(self, pid: int, b64: str, mime: str, seed=None, segundos=None, quadro_final=None):
+        corpo = {"base64": b64, "mime": mime, "seed": None if seed is None else str(seed), "segundos": segundos}
+        if quadro_final:
+            corpo["quadro_final"] = quadro_final
+        return self._pedir("POST", f"/{pid}/concluir", corpo)
 
     def falhar(self, pid: int, erro: str):
         return self._pedir("POST", f"/{pid}/falhar", {"erro": (erro or "erro sem descrição")[:2000]})
@@ -233,7 +235,15 @@ class Agente:
             wf = Workflow(Path(self.cfg["pasta_workflows"]) / pedido["workflow"])
             valores = {"positivo": pedido.get("positivo"), "negativo": pedido.get("negativo"),
                        "duracao": pedido.get("duracao")}
-            if wf.precisa_de_base():
+            estender = pedido.get("comando") in ("estender", "continuar")     # continuam o vídeo base
+            video_anterior = None
+            if estender:                     # o vídeo base vai inteiro; o último quadro dele é a imagem inicial
+                video_anterior = self._baixar_base(pid)
+                if video_anterior[4:8] != b"ftyp":
+                    raise ErroComfy("a base do /estender não é um vídeo .mp4")
+                import video_util
+                valores["imagem"] = self.comfy.enviar_imagem(video_util.ultimo_quadro(video_anterior), f"ultimo_{pid}.png")
+            elif wf.precisa_de_base():
                 valores["imagem"] = self._enviar_base(pid)
             pronto, usados = wf.montar(valores)
             prompt_id = self.comfy.enfileirar(pronto)
@@ -252,8 +262,13 @@ class Agente:
             limite = float(wf.manifesto.get("limite_s") or self.cfg["limite_geracao_s"])
             hist = self.comfy.esperar(prompt_id, limite, ao_progredir, relogio=self.relogio, dormir=self.dormir)
             original = self.comfy.baixar(wf.arquivo_de_saida(hist))
+            if estender:
+                import video_util
+                original = video_util.emendar(video_anterior, original)
+            quadro = None
             if wf.tipo_saida == "video":
                 midia, mime = video_para_envio(original), "video/mp4"
+                quadro = self._quadro_final(pid, original)
             else:
                 midia, mime = para_envio(original, wf.manifesto.get("envio") or {})
         except ErroAgente:
@@ -268,13 +283,33 @@ class Agente:
             return
         segundos = round(self.relogio() - inicio, 1)
         self._guardar(pid, pedido, original, usados, segundos)
-        self._enviar(pid, midia, mime, usados.get("seed"), segundos)
+        self._enviar(pid, midia, mime, usados.get("seed"), segundos, quadro)
+
+    @staticmethod
+    def _quadro_final(pid, video: bytes):
+        """O último quadro do vídeo em JPEG (base64), para a IA do /continuar ver onde o vídeo parou. None se não der."""
+        try:
+            import video_util
+            from PIL import Image
+            with Image.open(io.BytesIO(video_util.ultimo_quadro(video))) as img:
+                img = img.convert("RGB")
+                img.thumbnail((1024, 1024))
+                saida = io.BytesIO()
+                img.save(saida, "JPEG", quality=88)
+            return base64.b64encode(saida.getvalue()).decode("ascii")
+        except Exception:  # noqa: BLE001 — sem o quadro, o /continuar escreve só pela história
+            log.warning("Pedido #%s: não consegui tirar o último quadro do vídeo", pid, exc_info=True)
+            return None
+
+    def _baixar_base(self, pid: int) -> bytes:
+        st, conteudo = self.bot.baixar_base(pid)
+        if st != 200 or not conteudo:
+            raise ErroComfy(f"não consegui baixar a base do Solo Bot (HTTP {st})")
+        return conteudo
 
     def _enviar_base(self, pid: int) -> str:
         """Baixa a foto base do Solo Bot e sobe para o ComfyUI. Devolve o nome para o nó Load Image."""
-        st, conteudo = self.bot.baixar_base(pid)
-        if st != 200 or not conteudo:
-            raise ErroComfy(f"não consegui baixar a foto base do Solo Bot (HTTP {st})")
+        conteudo = self._baixar_base(pid)
         ext = ".png" if conteudo[:8] == b"\x89PNG\r\n\x1a\n" else ".webp" if conteudo[8:12] == b"WEBP" else ".jpg"
         return self.comfy.enviar_imagem(conteudo, f"base_{pid}{ext}")
 
@@ -293,11 +328,11 @@ class Agente:
         except OSError:
             log.exception("Pedido #%s: não consegui guardar a cópia local", pid)
 
-    def _enviar(self, pid, foto: bytes, mime: str, seed, segundos):
+    def _enviar(self, pid, foto: bytes, mime: str, seed, segundos, quadro=None):
         b64 = base64.b64encode(foto).decode("ascii")
         ultimo = None
         for tentativa in range(1, int(self.cfg["envio_tentativas"]) + 1):
-            st, corpo = self.bot.concluir(pid, b64, mime, seed, segundos)
+            st, corpo = self.bot.concluir(pid, b64, mime, seed, segundos, **({"quadro_final": quadro} if quadro else {}))
             if st == 200:
                 log.info("Pedido #%s pronto em %.0f s (%d KB enviados)", pid, segundos, len(foto) // 1024)
                 return True

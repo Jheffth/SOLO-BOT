@@ -449,3 +449,210 @@ def test_fotoedit_recusa_termo_de_menor_e_nao_admin():
     assert "menor de idade" in fila_render.pedir(db, conta, "telegram", "fotoedit", "!make her look like a teen")
     assert "só do Arquiteto" in fila_render.pedir(db, db.get(Conta, _conta(admin=False)), "telegram", "fotoedit", "x")
     db.close()
+
+
+# ── /estender ───────────────────────────────────────────────────────
+def test_estender_encadeia_soma_e_respeita_o_limite(cliente, caixa, solo_prompts, monkeypatch):
+    monkeypatch.setattr(fila_render, "traduzir", lambda texto, cmd: f"{cmd}:{texto}")
+    cid = _conta()
+    db, conta = _db_conta(cid)
+    assert "Não há vídeo para estender" in fila_render.pedir(db, conta, "telegram", "estender", "ela sorri")
+    db.close()
+    modelo = _pedido(cid)
+    _pronto(cliente, modelo)
+    db, conta = _db_conta(cid)
+    assert "Não há vídeo para estender" in fila_render.pedir(db, conta, "telegram", "estender", "ela sorri")
+    assert "de 3 s" in fila_render.pedir(db, conta, "telegram", "animafoto", "1s ela vira")      # mínimo 3 s
+    r1 = fila_render.pedir(db, conta, "telegram", "estender", "ela olha por cima do ombro")    # vídeo ainda a caminho
+    r2 = fila_render.pedir(db, conta, "telegram", "estender", "8s ela se aproxima")
+    assert "+6 s" in r1 and "+8 s" in r2
+    anima, e1, e2 = db.query(RenderPedido).filter(RenderPedido.tipo == "video").order_by(RenderPedido.id).all()
+    assert e1.positivo == "animafoto:ela olha por cima do ombro" and anima.video_total == 3
+    db.close()
+
+    _pronto(cliente, anima.id, MP4, "video/mp4")
+    r = _pronto(cliente, e1.id, MP4, "video/mp4")
+    assert (r["comando"], r["workflow"], r["base"], r["duracao"], r["video_total"]) == ("estender", "video_mystic", True, 6, 9)
+    db = SessionLocal()
+    assert db.get(RenderPedido, e1.id).base_id == anima.id
+    r = cliente.post("/api/render/proximo", headers=_h()).json()
+    assert r["id"] == e2.id and r["video_total"] == 17 and db.get(RenderPedido, e2.id).base_id == e1.id
+    baixado = cliente.get(f"/api/render/{e2.id}/base", headers=_h())
+    assert baixado.status_code == 200 and baixado.headers["content-type"] == "video/mp4" and baixado.content[4:8] == b"ftyp"
+    db.close()
+    textos = [e[2] for e in caixa if e[0] == "telegram"]
+    assert any("agora com 9 s" in t for t in textos)
+    db, conta = _db_conta(cid)
+    assert fila_render.base_atual(db, conta).id == modelo                    # vídeos não mexem na foto base
+
+    # limite de 70 s: no pedido (vídeo pronto) e na hora de rodar (vídeo ainda a caminho)
+    v = db.get(RenderPedido, e1.id)
+    v.video_total = 66
+    db.commit()
+    db.get(RenderPedido, e2.id).status = "cancelado"
+    db.commit()
+    assert "passaria do limite de 70 s" in fila_render.pedir(db, conta, "telegram", "estender", "ela dança")
+    db.add(RenderPedido(conta_id=cid, workflow="video_mystic", comando="estender", tipo="video", prompt_solo_id="",
+                        usuario_solo_id="", titulo="longo", positivo="x", duracao=8, canal="telegram"))
+    db.commit()
+    db.close()
+    assert cliente.post("/api/render/proximo", headers=_h()).status_code == 204
+    assert any("o limite é 70 s" in e[2] for e in caixa if e[0] == "telegram")
+
+
+def test_video_base_nao_e_apagado_na_limpeza(cliente, solo_prompts, monkeypatch):
+    cid = _conta()
+    db, conta = _db_conta(cid)
+    fila_render.base_de_upload(db, conta, base64.b64decode(FOTO), "image/jpeg")
+    monkeypatch.setattr(fila_render, "traduzir", lambda texto, cmd: texto)
+    fila_render.pedir(db, conta, "telegram", "animafoto", "ela vira")
+    v = db.query(RenderPedido).filter(RenderPedido.tipo == "video").one()
+    db.close()
+    _pronto(cliente, v.id, MP4, "video/mp4")
+    db, conta = _db_conta(cid)
+    for _ in range(4):
+        fila_render.base_de_upload(db, conta, base64.b64decode(FOTO), "image/jpeg")
+    monkeypatch.setattr(config, "RENDER_GUARDAR", 2)
+    fila_render.limpar_arquivos(db, cid)
+    assert fila_render.video_base_atual(db, conta).id == v.id
+    db.close()
+
+
+# ── /continuar ──────────────────────────────────────────────────────
+def test_continuar_monta_a_historia_e_a_ia_escreve(cliente, caixa, solo_prompts, monkeypatch):
+    from nucleo import grok
+    monkeypatch.setattr(fila_render, "traduzir", lambda texto, cmd: "EN " + texto)
+    cid = _conta()
+    modelo = _pedido(cid, texto="adult woman in a night kitchen\n\nNegative prompt: blurry")
+    _pronto(cliente, modelo)
+    db, conta = _db_conta(cid)
+    assert "Não há vídeo para continuar" in fila_render.pedir(db, conta, "telegram", "continuar", "")
+    fila_render.pedir(db, conta, "telegram", "animafoto", "ela vira de costas")
+    fila_render.pedir(db, conta, "telegram", "estender", "8s ela olha por cima do ombro")
+
+    itens = fila_render.historia(db, conta)
+    assert [i[0] for i in itens] == ["cena inicial (foto)", "trecho de 6 s", "trecho de 8 s"]
+    assert itens[0][2] == "adult woman in a night kitchen" and itens[2][2] == "EN ela olha por cima do ombro"
+
+    recebido = {}
+    monkeypatch.setattr(grok, "gerar", lambda instr, texto, **k: recebido.update(instr=instr, texto=texto)
+                        or "She slowly walks toward the camera, static camera")
+    r = fila_render.pedir(db, conta, "telegram", "continuar", "")
+    assert "Continuação" in r and "+6 s" in r and "She slowly walks toward the camera" in r
+    assert "STORY SO FAR" in recebido["texto"] and "EN ela olha por cima do ombro" in recebido["texto"]
+    assert "USER IDEA: none" in recebido["texto"] and "NEXT SEGMENT DURATION: 6 seconds" in recebido["texto"]
+    assert "continuity" in recebido["instr"]
+    fila_render.pedir(db, conta, "telegram", "continuar", "10s ela sorri para a câmera")
+    assert "USER IDEA (Portuguese): ela sorri para a câmera" in recebido["texto"] and "10 seconds" in recebido["texto"]
+    c1, c2 = db.query(RenderPedido).filter(RenderPedido.comando == "continuar").order_by(RenderPedido.id).all()
+    assert (c1.titulo, c1.workflow, c1.tipo, c1.duracao) == ("continuação automática", "video_mystic", "video", 6)
+    assert c2.titulo == "ela sorri para a câmera" and c2.duracao == 10
+    db.close()
+
+    ids = [cliente.post("/api/render/proximo", headers=_h()).json() for _ in range(1)]
+    assert ids[0]["comando"] == "animafoto"
+    for pid in [ids[0]["id"]]:
+        cliente.post(f"/api/render/{pid}/concluir", headers=_h(), json={"base64": MP4, "mime": "video/mp4"})
+    for _ in range(3):
+        r = cliente.post("/api/render/proximo", headers=_h()).json()
+        assert cliente.post(f"/api/render/{r['id']}/concluir", headers=_h(), json={"base64": MP4, "mime": "video/mp4"}).status_code == 200
+    db = SessionLocal()
+    c2 = db.get(RenderPedido, c2.id)
+    assert c2.status == "pronto" and c2.video_total == 6 + 8 + 6 + 10 and c2.positivo.startswith("She slowly")      # o prompt fica guardado para a história
+    assert any("Vídeo continuado, agora com 30 s" in e[2] for e in caixa if e[0] == "telegram")
+    db.close()
+
+
+def test_continuar_sem_ia_nao_enfileira(cliente, solo_prompts, monkeypatch):
+    from nucleo import grok
+    monkeypatch.setattr(fila_render, "traduzir", lambda texto, cmd: texto)
+    cid = _conta()
+    db, conta = _db_conta(cid)
+    fila_render.base_de_upload(db, conta, base64.b64decode(FOTO), "image/jpeg")
+    fila_render.pedir(db, conta, "telegram", "animafoto", "ela vira")
+    for falha in (lambda *a, **k: None, lambda *a, **k: "RECUSA", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("x"))):
+        monkeypatch.setattr(grok, "gerar", falha)
+        r = fila_render.pedir(db, conta, "telegram", "continuar", "")
+        assert "Não consegui criar a continuação" in r and "/estender" in r
+    assert db.query(RenderPedido).filter(RenderPedido.comando == "continuar").count() == 0
+    db.close()
+
+
+def test_continuar_comeca_historia_nova_a_cada_animafoto_e_respeita_limite(cliente, solo_prompts, monkeypatch):
+    monkeypatch.setattr(fila_render, "traduzir", lambda texto, cmd: texto)
+    cid = _conta()
+    db, conta = _db_conta(cid)
+    fila_render.base_de_upload(db, conta, base64.b64decode(FOTO), "image/jpeg")
+    fila_render.pedir(db, conta, "telegram", "animafoto", "primeiro vídeo")
+    fila_render.pedir(db, conta, "telegram", "estender", "primeira extensão")
+    fila_render.pedir(db, conta, "telegram", "animafoto", "segundo vídeo")
+    assert [i[2] for i in fila_render.historia(db, conta)] == ["segundo vídeo"]   # a foto enviada não tem texto
+    db.close()
+    for _ in range(3):
+        r = cliente.post("/api/render/proximo", headers=_h()).json()
+        cliente.post(f"/api/render/{r['id']}/concluir", headers=_h(), json={"base64": MP4, "mime": "video/mp4"})
+    db, conta = _db_conta(cid)
+    video = fila_render.video_base_atual(db, conta)
+    video.video_total = 66
+    db.commit()
+    assert "passaria do limite de 70 s" in fila_render.pedir(db, conta, "telegram", "continuar", "")
+    db.close()
+
+
+def test_continuar_pelo_roteador(monkeypatch):
+    from nucleo import roteador
+    cid = _conta()
+    db = SessionLocal()
+    r = roteador.atender_texto(db, "telegram", f"telegram-{cid}-0", "/continuar")
+    assert "Não há vídeo para continuar" in r.mensagens[0]["texto"]
+    assert "/continuar" in "\n".join(m["texto"] for m in roteador._ajuda_hub(db, db.get(Conta, cid)).mensagens)
+    db.close()
+
+
+def test_continuar_ve_o_ultimo_quadro_e_cai_para_so_historia(cliente, solo_prompts, monkeypatch):
+    from nucleo import grok
+    monkeypatch.setattr(fila_render, "traduzir", lambda texto, cmd: texto)
+    cid = _conta()
+    db, conta = _db_conta(cid)
+    fila_render.base_de_upload(db, conta, base64.b64decode(FOTO), "image/jpeg")
+    fila_render.pedir(db, conta, "telegram", "animafoto", "ela vira de costas")
+    db.close()
+    r = cliente.post("/api/render/proximo", headers=_h()).json()
+    assert cliente.post(f"/api/render/{r['id']}/concluir", headers=_h(),
+                        json={"base64": MP4, "mime": "video/mp4", "quadro_final": FOTO}).status_code == 200
+    db, conta = _db_conta(cid)
+    video = fila_render.video_base_atual(db, conta)
+    q = fila_render.quadro_final(video)
+    assert q and q.name == f"{video.id}_fim.jpg" and q.read_bytes()[:3] == b"\xff\xd8\xff"
+
+    chamadas = []
+
+    def gerar(instr, texto, imagens=None, **k):
+        chamadas.append((imagens, texto))
+        return "She turns back to the camera, static camera" if imagens else None
+    monkeypatch.setattr(grok, "gerar", gerar)
+    assert "She turns back" in fila_render.pedir(db, conta, "telegram", "continuar", "")
+    assert chamadas[0][0] == [("image/jpeg", FOTO)] and "LAST FRAME: attached image" in chamadas[0][1]
+
+    chamadas.clear()                                                 # com imagem falha → tenta só com a história
+    monkeypatch.setattr(grok, "gerar", lambda instr, texto, imagens=None, **k: chamadas.append((imagens, texto)) or
+                        (None if imagens else "She waves, static camera"))
+    db.query(RenderPedido).filter(RenderPedido.comando == "continuar").delete()
+    db.commit()
+    assert "She waves" in fila_render.pedir(db, conta, "telegram", "continuar", "")
+    assert chamadas[0][0] and chamadas[1][0] is None and "LAST FRAME" not in chamadas[1][1]
+
+    chamadas.clear()                                                 # trecho ainda na fila: o quadro não é o final
+    assert "She waves" in fila_render.pedir(db, conta, "telegram", "continuar", "")
+    assert [c[0] for c in chamadas] == [None]
+
+    p = db.get(RenderPedido, video.id)                              # a limpeza leva o quadro junto
+    monkeypatch.setattr(config, "RENDER_GUARDAR", 0)
+    conta.render_base_id = 0
+    db.query(RenderPedido).filter(RenderPedido.id != p.id).update({"arquivo": None})
+    db.commit()
+    p.status = "cancelado"                                            # deixa de ser o vídeo base
+    db.commit()
+    fila_render.limpar_arquivos(db, cid)
+    assert not q.exists()
+    db.close()

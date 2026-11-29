@@ -241,7 +241,8 @@ class RenderPedido(Base):
     comando = Column(String(16), nullable=True, default="modelo")  # modelo | fotoedit | animafoto | base (foto enviada com /base)
     tipo = Column(String(8), nullable=True, default="imagem")     # imagem | video: o que o workflow devolve
     base_id = Column(Integer, nullable=True)                    # a foto base usada (outro RenderPedido), escolhida ao reservar
-    duracao = Column(Integer, nullable=True)                    # vídeo: segundos
+    duracao = Column(Integer, nullable=True)                    # vídeo: segundos do clipe gerado
+    video_total = Column(Integer, nullable=True)                # vídeo: segundos do arquivo entregue (/estender soma ao anterior)
     arquivo = Column(String(200), nullable=True)                # resultado guardado em RENDER_DIR (relativo)
     prompt_solo_id = Column(String(64), nullable=False)         # id do prompt no Solo Prompts
     usuario_solo_id = Column(String(64), nullable=False)        # o usuário dono no Solo Prompts (vínculo `prompts`)
@@ -410,7 +411,7 @@ def _migrar():
         if "render_pedidos" in insp.get_table_names():          # Solo Render: sessão de edição (/fotoedit, /animafoto)
             rp = {c["name"] for c in insp.get_columns("render_pedidos")}
             for nome, tipo in (("comando", "VARCHAR(16)"), ("tipo", "VARCHAR(8)"), ("base_id", "INTEGER"),
-                               ("duracao", "INTEGER"), ("arquivo", "VARCHAR(200)")):
+                               ("duracao", "INTEGER"), ("arquivo", "VARCHAR(200)"), ("video_total", "INTEGER")):
                 if nome not in rp:
                     con.execute(text(f"ALTER TABLE render_pedidos ADD COLUMN {nome} {tipo}"))
         if engine.dialect.name == "postgresql" and not colunas.get("email", {}).get("nullable", True):

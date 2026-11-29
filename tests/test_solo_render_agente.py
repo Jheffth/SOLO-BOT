@@ -113,7 +113,7 @@ class BotFalso:
         self.chamadas.append(("progresso", pid, valor))
         return self.status_progresso, {}
 
-    def concluir(self, pid, b64, mime, seed=None, segundos=None):
+    def concluir(self, pid, b64, mime, seed=None, segundos=None, **k):
         self.chamadas.append(("concluir", pid, mime, base64.b64decode(b64)[:3]))
         st = self.respostas_concluir.pop(0) if len(self.respostas_concluir) > 1 else self.respostas_concluir[0]
         return st, {"detail": "x"} if st != 200 else {"ok": True}
@@ -402,8 +402,9 @@ class BotComBase(BotFalso):
         self.chamadas.append(("base", pid))
         return self.resposta_base
 
-    def concluir(self, pid, b64, mime, seed=None, segundos=None):
+    def concluir(self, pid, b64, mime, seed=None, segundos=None, **k):
         self.chamadas.append(("concluir", pid, mime, base64.b64decode(b64)[:8]))
+        self.quadro = k.get("quadro_final")
         return 200, {"ok": True}
 
 
@@ -456,7 +457,7 @@ def test_sem_base_no_solo_bot_vira_falha(tmp_path):
     comfy = ComfyDeEdicao()
     agente.Agente(_cfg(tmp_path, pasta_workflows=str(_workflows_de_edicao(tmp_path / "wf"))), bot, comfy,
                   dormir=lambda s: None).uma_volta()
-    assert bot.chamadas[-1][0] == "falhar" and "foto base" in bot.chamadas[-1][2] and not comfy.enfileirados
+    assert bot.chamadas[-1][0] == "falhar" and "baixar a base" in bot.chamadas[-1][2] and not comfy.enfileirados
 
 
 def test_video_grande_precisa_de_ffmpeg(monkeypatch):
@@ -570,3 +571,130 @@ def test_sessao_completa_ponta_a_ponta(cliente, caixa, monkeypatch, tmp_path):
     assert mimes == ["image/jpeg", "image/jpeg", "video/mp4"]
     assert fila_render.base_atual(db, db.get(Conta, cid)).id == edicao.id
     db.close()
+
+
+# ── /estender: último quadro + emenda ───────────────────────────────
+def _mp4(tmp_path, nome, segundos, fonte="testsrc", tom=440, taxa=48000, som=True):
+    import shutil
+    import subprocess
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        pytest.skip("sem ffmpeg nesta máquina")
+    pytest.importorskip("av")
+    alvo = tmp_path / f"{nome}.mp4"
+    cmd = [ffmpeg, "-y", "-loglevel", "error", "-f", "lavfi", "-i", (f"{fonte}size=512x896:rate=24" if fonte.endswith(":") else f"{fonte}=size=512x896:rate=24")]
+    if som:
+        cmd += ["-f", "lavfi", "-i", f"sine=frequency={tom}:sample_rate={taxa}", "-c:a", "aac", "-shortest"]
+    subprocess.run(cmd + ["-t", str(segundos), "-c:v", "libx264", "-pix_fmt", "yuv420p", str(alvo)], check=True)
+    return alvo.read_bytes()
+
+
+def _quadros_e_som(conteudo):
+    import av
+    with av.open(io.BytesIO(conteudo)) as c:
+        n = sum(1 for _ in c.decode(video=0))
+        som = c.streams.audio[0].duration * c.streams.audio[0].time_base if c.streams.audio else None
+    return n, (float(som) if som is not None else None)
+
+
+def test_emenda_tira_o_quadro_repetido_e_alinha_o_som(tmp_path):
+    import video_util
+    a = _mp4(tmp_path, "a", 3, taxa=44100)
+    b = _mp4(tmp_path, "b", 2, fonte="testsrc2", tom=880, taxa=48000)
+    mudo = _mp4(tmp_path, "m", 2, fonte="color=c=red:", som=False)
+    assert video_util.ultimo_quadro(a)[:4] == b"\x89PNG"
+    ab = video_util.emendar(a, b)
+    quadros, som = _quadros_e_som(ab)
+    assert quadros == 72 + 48 - 1 and abs(som - quadros / 24) < 0.03         # som termina junto com a imagem
+    assert _quadros_e_som(video_util.emendar(a, mudo))[0] == 72 + 47        # o novo sem som: completa com silêncio
+    assert _quadros_e_som(video_util.emendar(mudo, mudo))[1] is None        # nenhum com som: sai sem som
+    abb = video_util.emendar(ab, b)
+    assert _quadros_e_som(abb)[0] == 119 + 47
+
+
+def test_agente_estende_com_o_ultimo_quadro(tmp_path):
+    a = _mp4(tmp_path, "a", 3)
+    b = _mp4(tmp_path, "b", 2, fonte="testsrc2")
+
+    class ComfyVideo(ComfyDeEdicao):
+        def baixar(self, item):
+            return b
+
+    bot = BotComBase([dict(PEDIDO, workflow="video_mystic", comando="estender", tipo="video", base=True,
+                           positivo="she looks over her shoulder", duracao=6, video_total=9)], base=(200, a))
+    enviados = {}
+    bot.concluir = lambda pid, b64, mime, seed=None, segundos=None, **k: enviados.update(pid=pid, mime=mime, video=base64.b64decode(b64), **k) or (200, {})
+    comfy = ComfyVideo(video=True)
+    agente.Agente(_cfg(tmp_path, pasta_workflows=str(_workflows_de_edicao(tmp_path / "wf"))), bot, comfy,
+                  dormir=lambda s: None).uma_volta()
+    assert comfy.subidas == [("ultimo_5.png", b"\x89PN")]
+    assert comfy.enfileirados[0]["1"]["inputs"]["image"] == "solo_render/ultimo_5.png"
+    assert enviados["mime"] == "video/mp4" and _quadros_e_som(enviados["video"])[0] == 72 + 47
+    assert base64.b64decode(enviados["quadro_final"])[:3] == b"\xff\xd8\xff"            # o último quadro vai junto
+    assert list((tmp_path / "res").rglob("render_5.mp4"))
+
+
+def test_estender_com_base_que_nao_e_video(tmp_path):
+    bot = BotComBase([dict(PEDIDO, workflow="video_mystic", comando="estender", tipo="video", base=True)])
+    agente.Agente(_cfg(tmp_path, pasta_workflows=str(_workflows_de_edicao(tmp_path / "wf"))), bot, ComfyDeEdicao(video=True),
+                  dormir=lambda s: None).uma_volta()
+    assert bot.chamadas[-1][0] == "falhar" and "não é um vídeo" in bot.chamadas[-1][2]
+
+
+def test_estender_ponta_a_ponta(cliente, caixa, monkeypatch, tmp_path):
+    import config
+    from database import CanalVinculo, Conta, RenderPedido, SessionLocal
+    from nucleo import fila_render
+    a = _mp4(tmp_path, "a", 3)
+    b = _mp4(tmp_path, "b", 2, fonte="testsrc2")
+    monkeypatch.setattr(config, "RENDER_TOKEN", "tok")
+    monkeypatch.setattr(config, "RENDER_DIR", str(tmp_path / "render"))
+    monkeypatch.setattr(fila_render, "traduzir", lambda texto, cmd: "EN " + texto)
+    db = SessionLocal()
+    conta = Conta(nome="Arquiteto", usuario="arq-estender", senha_hash="x", admin=True)
+    db.add(conta)
+    db.commit()
+    db.add(CanalVinculo(conta_id=conta.id, canal="telegram", origem="tg-estender"))
+    db.commit()
+    cid = conta.id
+    fila_render.base_de_upload(db, db.get(Conta, cid), _png(), "image/png")
+    fila_render.pedir(db, db.get(Conta, cid), "telegram", "animafoto", "3s ela vira de costas")
+    fila_render.pedir(db, db.get(Conta, cid), "telegram", "estender", "ela olha por cima do ombro")
+    fila_render.pedir(db, db.get(Conta, cid), "telegram", "estender", "ela acena")
+
+    class ComfyClipes(ComfyDeEdicao):
+        def baixar(self, item):
+            return a if len(self.enfileirados) == 1 else b
+
+    comfy = ComfyClipes(video=True)
+    ag = agente.Agente(_cfg(tmp_path, pasta_workflows=str(_workflows_de_edicao(tmp_path / "wf"))),
+                       SoloBotDoTeste(cliente, "tok"), comfy, dormir=lambda s: None)
+    assert [ag.uma_volta() for _ in range(4)] == [0, 0, 0, 10]
+    db.expire_all()
+    anima, e1, e2 = db.query(RenderPedido).filter(RenderPedido.tipo == "video").order_by(RenderPedido.id).all()
+    assert [p.status for p in (anima, e1, e2)] == ["pronto"] * 3 and (e1.base_id, e2.base_id) == (anima.id, e1.id)
+    assert [p.video_total for p in (anima, e1, e2)] == [3, 9, 15]
+    final = fila_render.caminho(e2).read_bytes()
+    assert _quadros_e_som(final)[0] == 72 + 47 + 47                 # vídeo inteiro, sem quadros repetidos nas emendas
+    assert [s[0] for s in comfy.subidas][1:] == [f"ultimo_{e1.id}.png", f"ultimo_{e2.id}.png"]
+    assert any("agora com 15 s" in e[2] for e in caixa if e[0] == "telegram")
+    assert fila_render.quadro_final(e2) is not None                                     # guardado para o /continuar
+    db.close()
+
+
+def test_agente_continuar_emenda_igual_ao_estender(tmp_path):
+    a = _mp4(tmp_path, "a", 3)
+    b = _mp4(tmp_path, "b", 2, fonte="testsrc2")
+
+    class ComfyVideo(ComfyDeEdicao):
+        def baixar(self, item):
+            return b
+
+    bot = BotComBase([dict(PEDIDO, workflow="video_mystic", comando="continuar", tipo="video", base=True,
+                           positivo="She walks toward the camera", duracao=6)], base=(200, a))
+    enviados = {}
+    bot.concluir = lambda pid, b64, mime, seed=None, segundos=None, **k: enviados.update(video=base64.b64decode(b64), **k) or (200, {})
+    comfy = ComfyVideo(video=True)
+    agente.Agente(_cfg(tmp_path, pasta_workflows=str(_workflows_de_edicao(tmp_path / "wf"))), bot, comfy,
+                  dormir=lambda s: None).uma_volta()
+    assert comfy.subidas == [("ultimo_5.png", b"\x89PN")] and _quadros_e_som(enviados["video"])[0] == 72 + 47

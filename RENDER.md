@@ -218,8 +218,51 @@ as 10 fotos mais novas de cada conta e nada com mais de 7 dias (a base atual nun
   `fps`); saída `.mp4` de `gifs`/`videos`/`images`, recomprimida com ffmpeg acima de 48 MB; `limite_s` por workflow.
   Contrato completo do manifesto em `tools/solo_render/LEIA-ME.md`.
 - **C — workflows `edicao` e `video_mystic`:** feitos pelo Claude Code numa conversa própria, a partir de prompts escritos aqui.
+- **C — workflows (feito em 29/11/2026, pelo Claude Code):** `edicao` (Qwen-Image 2.1 Edit, ~2 min 50 s, saída
+  1152×2016) e `video_mystic` (MiniMax H3 + Mystic XXX v5 a 0.8, 512×896, 24 fps; 6 s ≈ 4 min, 8 s ≈ 5 min 40 s,
+  15 s ≈ 15 min; o vídeo sai com som). Detalhes no `INFO.md` de cada pasta.
+- **E — `/estender` (feito em 29/11/2026):** ver a seção abaixo.
 - **D — Bella.exe:** hoje ela não mostra nem recebe as fotos e vídeos gerados. Ela passa a mostrar cada resultado na
   conversa (foto e vídeo com player), a base atual e botões **Editar** e **Animar** debaixo de cada foto.
+
+## Extensor de vídeo: /estender (29/11/2026)
+
+```
+/animafoto ela vira de costas ...      →  vídeo A (6 s)                 ← vira o vídeo base
+/estender ela olha por cima do ombro   →  último quadro de A → clipe B (6 s) → entrega A + B (12 s)
+/estender 8s ela se aproxima           →  último quadro de A+B → clipe C → entrega A + B + C (20 s)
+```
+
+- **Vídeo base:** o último vídeo pronto da conta (separado da foto base; vídeos não mexem na foto base).
+- **Workflow:** o mesmo `video_mystic`; a imagem inicial é o último quadro do vídeo base.
+- **Agente:** baixa o vídeo base (`GET /api/render/{id}/base`), tira o último quadro com o PyAV (já vem no venv do
+  ComfyUI), roda o clipe e emenda vídeo base + clipe (imagem e som), sem o 1º quadro do clipe, que repete o último do
+  anterior. O som acompanha a imagem: cortado ou completado com silêncio no fim de cada trecho.
+- **Entrega:** o vídeo inteiro, com a duração total na mensagem; o resultado vira o novo vídeo base.
+- **Limites:** cada trecho de 3 a 15 s (6 s padrão; `/estender 8s ...`); total de até 70 s
+  (`RENDER_VIDEO_TOTAL_MAX_S`), conferido no pedido e de novo quando o PC pega o pedido.
+- **Limitação conhecida:** cada trecho parte de um só quadro, então o ritmo do movimento pode mudar na emenda. O modelo
+  `fl2va` aceita primeiro e último quadro: dá para melhorar depois.
+
+## /continuar: a IA escreve a continuação (29/11/2026)
+
+Mesmo motor do `/estender` (vídeo base, `video_mystic`, último quadro, emenda, limite de 70 s); muda quem escreve o
+prompt. `/continuar` sozinho deixa a IA escolher a próxima ação; `/continuar ela se aproxima` dá a direção;
+`/continuar 8s ...` muda a duração. A resposta mostra o prompt criado.
+
+- **IA:** a de texto ativa no `/ia` (DeepSeek, o padrão; o `deepseek-flash` lê imagem desde 10/09/2026). Ela recebe a
+  **história** (a cena da foto base do `/animafoto` e os prompts de cada trecho, em ordem — `fila_render.historia`;
+  o servidor agora guarda o prompt de cada pedido depois de pronto) **e o último quadro** do vídeo base. Se a imagem
+  e a história discordarem, vale a imagem.
+- **Último quadro:** o agente manda junto de cada vídeo (`quadro_final`, JPEG até 1024 px) e o servidor guarda como
+  `<id>_fim.jpg` ao lado do `.mp4` (apagado junto na limpeza). Sem quadro (vídeo ainda na fila, ou anterior a esta
+  versão), ou se a chamada com imagem falhar, a IA escreve só pela história.
+- **Regras da instrução:** continuidade em primeiro lugar (mesma mulher, roupa, lugar, luz e enquadramento; parte da pose
+  em que o trecho anterior terminou), ação nova sem repetir, mesmo tom e mesmo nível de explicitude, sem suavizar nem
+  escalar além da ideia do usuário, câmera fixa se a história usava.
+- **Corrente:** começa no último `/animafoto` e inclui cada `/estender` e `/continuar` depois dele (prontos ou na fila);
+  um `/animafoto` novo começa outra história. Dá para misturar `/estender` e `/continuar` na mesma corrente.
+- **Falha da IA** (sem resposta, recusa ou erro): nada entra na fila; o chat sugere `/estender <o que acontece>`.
 
 ## Riscos e cuidados
 

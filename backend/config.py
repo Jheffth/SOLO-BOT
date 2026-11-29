@@ -124,6 +124,8 @@ RENDER_DIR = _env("RENDER_DIR", "dados/render")                          # fotos
 RENDER_GUARDAR = _inteiro("RENDER_GUARDAR", 10, 2, 100)                  # resultados guardados por conta
 RENDER_VIDEO_PADRAO_S = _inteiro("RENDER_VIDEO_PADRAO_S", 6, 2, 30)      # /animafoto sem duração
 RENDER_VIDEO_MAX_S = _inteiro("RENDER_VIDEO_MAX_S", 15, 2, 60)
+RENDER_VIDEO_MIN_S = _inteiro("RENDER_VIDEO_MIN_S", 3, 1, 30)           # o MiniMax começa em ~3 s
+RENDER_VIDEO_TOTAL_MAX_S = _inteiro("RENDER_VIDEO_TOTAL_MAX_S", 70, 10, 600)  # /estender para aqui
 
 # ── Sistemas conectados ───────────────────────────────────────────
 #

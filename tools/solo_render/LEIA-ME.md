@@ -46,6 +46,12 @@ Com `comfy_iniciar` preenchido no `config.json`, o agente abre o ComfyUI sozinho
   e depois manda o aviso no chat.
 - Solo Prompts fora do ar na hora da entrega: tenta 5 vezes, com 30 s entre elas; a cópia fica no PC de qualquer jeito.
 
+## /estender
+
+Pedidos `estender` usam o workflow `video_mystic`: o agente baixa o vídeo base, tira o último quadro, usa como foto
+de entrada e emenda o vídeo base com o clipe novo (`video_util.py`, com o PyAV que o ComfyUI já instala). Rodando com
+outro Python sem o pacote `av`, o pedido falha com aviso no chat.
+
 ## Workflow novo (contrato do manifesto)
 
 Cada workflow é uma pasta `workflows\<nome>\` com dois arquivos:

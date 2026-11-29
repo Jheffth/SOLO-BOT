@@ -33,7 +33,10 @@ log = logging.getLogger("solobot.render")
 # Categoria do prompt → pasta do workflow em tools/solo_render/workflows/. Só o /promptmodelo, por enquanto.
 WORKFLOWS = {"modelo": "modelo"}
 # Comandos da sessão de edição → (workflow, o que ele devolve).
-EDICOES = {"fotoedit": ("edicao", "imagem"), "animafoto": ("video_mystic", "video")}
+EDICOES = {"fotoedit": ("edicao", "imagem"), "animafoto": ("video_mystic", "video"),
+           "estender": ("video_mystic", "video"),     # /estender: último quadro do vídeo base → clipe novo → emendado
+           "continuar": ("video_mystic", "video")}    # /continuar: igual, mas a IA escreve o prompt pela história
+CONTINUACOES = ("estender", "continuar")              # continuam o vídeo base (o agente emenda)
 SEPARADOR_NEGATIVO = "\n\nNegative prompt: "
 ESTADOS_ABERTOS = ("pendente", "rodando")
 
@@ -79,7 +82,8 @@ def alternar(db: Session, conta: Conta, argumento: str = "") -> str:
         return "🎨 Foto automática *desligada*: o `/promptmodelo` volta a salvar só o texto no Solo Prompts."
     aviso = "" if config.RENDER_TOKEN else "\n⚠️ Falta `RENDER_TOKEN` no .env do servidor: os pedidos ficam na fila até ele existir."
     return ("🎨 Foto automática *ligada*: cada `/promptmodelo` salvo no Solo Prompts vai para o ComfyUI do PC, "
-            "e a foto pronta vira a capa do prompt e chega aqui no chat. Veja a fila com `/render`." + aviso)
+            "e a foto pronta vira a capa do prompt, chega aqui no chat e vira a foto base do `/fotoedit` e do "
+            "`/animafoto`. Veja a fila com `/render`." + aviso)
 
 
 # ── Entrada na fila ─────────────────────────────────────────────────
@@ -178,9 +182,21 @@ def reservar(db: Session) -> Optional[RenderPedido]:
                 _avisar_erro(db, p)
                 continue
         if p.comando in EDICOES and not p.base_id:      # a base é escolhida agora: encadeia edições seguidas
-            base = base_atual(db, db.get(Conta, p.conta_id))
+            conta = db.get(Conta, p.conta_id)
+            base = video_base_atual(db, conta) if p.comando in CONTINUACOES else base_atual(db, conta)
+            erro = None
             if not base:
-                p.status, p.erro, p.reservado_ate = "erro", "não há foto base (gere uma foto ou mande uma com a legenda /base)", None
+                erro = ("não há vídeo para continuar (gere um com /animafoto)" if p.comando in CONTINUACOES
+                        else "não há foto base (gere uma foto ou mande uma com a legenda /base)")
+            elif p.comando in CONTINUACOES:
+                total = _total(base) + (p.duracao or 0)
+                if total > config.RENDER_VIDEO_TOTAL_MAX_S:
+                    erro = (f"o vídeo ficaria com {total} s; o limite é {config.RENDER_VIDEO_TOTAL_MAX_S} s "
+                            "(comece outro com /animafoto)")
+                else:
+                    p.video_total = total
+            if erro:
+                p.status, p.erro, p.reservado_ate = "erro", erro, None
                 db.commit()
                 _avisar_erro(db, p)
                 continue
@@ -210,7 +226,7 @@ def progresso(db: Session, pedido_id: int, valor: int) -> RenderPedido:
     return p
 
 
-def concluir(db: Session, pedido_id: int, b64: str, mime: str, seed=None, segundos=None) -> RenderPedido:
+def concluir(db: Session, pedido_id: int, b64: str, mime: str, seed=None, segundos=None, quadro_final=None) -> RenderPedido:
     """Guarda o resultado, repassa ao Solo Prompts (só o /promptmodelo) e avisa no chat. Se o Solo Prompts falhar,
     o pedido continua 'rodando' (prazo renovado) e o agente tenta de novo com a cópia que guardou."""
     from canais import midia as _midia
@@ -235,8 +251,11 @@ def concluir(db: Session, pedido_id: int, b64: str, mime: str, seed=None, segund
     p.seed = str(seed)[:30] if seed is not None else None
     p.segundos = int(segundos) if isinstance(segundos, (int, float)) else None
     p.concluido_em = _agora()
-    p.positivo, p.negativo = "", None          # o texto já mora no Solo Prompts (ou era só uma instrução curta)
+    # o texto fica: é a "história" que o /continuar manda para a IA (e o negativo já não serve para nada)
+    p.negativo = None
     _guardar(p, base64.b64decode(midia["base64"]), midia["mime"])
+    if esperado == "video" and quadro_final and p.arquivo:     # o último quadro, para a IA do /continuar ver
+        _guardar_quadro(p, quadro_final)
     if esperado == "imagem" and p.arquivo:     # a foto pronta vira a base da sessão de edição
         conta = db.get(Conta, p.conta_id)
         if conta:
@@ -293,7 +312,9 @@ def _avisar_pronto(db: Session, p: RenderPedido, midia: dict) -> bool:
     if p.comando == "fotoedit":
         texto = f"📸 Edição pronta: *{titulo}*. Ela é a nova foto base (`/base voltar` desfaz)."
     elif p.comando == "animafoto":
-        texto = f"🎬 Vídeo pronto: *{titulo}*."
+        texto = f"🎬 Vídeo pronto ({_total(p)} s): *{titulo}*. Continue com `/estender ...`."
+    elif p.comando in CONTINUACOES:
+        texto = f"🎬 Vídeo continuado, agora com {_total(p)} s: *{titulo}*. Siga com `/continuar` ou `/estender ...`."
     else:
         texto = (f"📸 A foto de *{titulo}* ficou pronta e já é a capa do prompt no Solo Prompts. "
                  "Ela é a foto base: edite com `/fotoedit` ou anime com `/animafoto`.")
@@ -303,7 +324,7 @@ def _avisar_pronto(db: Session, p: RenderPedido, midia: dict) -> bool:
 def _avisar_erro(db: Session, p: RenderPedido) -> bool:
     titulo = p.titulo or "seu prompt"
     if p.comando in EDICOES:
-        oque = "a edição" if p.comando == "fotoedit" else "o vídeo"
+        oque = {"fotoedit": "a edição", "estender": "a extensão do vídeo", "continuar": "a continuação do vídeo"}.get(p.comando, "o vídeo")
         return _entregar(db, p, f"⚠️ Não consegui fazer {oque} *{titulo}* no ComfyUI: {p.erro or 'erro desconhecido'}.")
     return _entregar(db, p, f"⚠️ Não consegui gerar a foto de *{titulo}* no ComfyUI: {p.erro or 'erro desconhecido'}. "
                             "O prompt continua salvo no Solo Prompts.")
@@ -313,7 +334,7 @@ def _avisar_erro(db: Session, p: RenderPedido) -> bool:
 _ROTULOS = {"pendente": "⏳ na fila", "rodando": "🎨 gerando", "pronto": "✅ pronta", "erro": "⚠️ erro", "cancelado": "🚫 cancelado"}
 
 
-_ICONES = {"fotoedit": "✏️ ", "animafoto": "🎬 "}
+_ICONES = {"fotoedit": "✏️ ", "animafoto": "🎬 ", "estender": "⏩ ", "continuar": "🤖 "}
 
 
 def _linha(p: RenderPedido) -> str:
@@ -382,6 +403,28 @@ def _guardar(p: RenderPedido, conteudo: bytes, mime: str) -> None:
         log.exception("Render #%s: não consegui guardar o resultado em %s", p.id, config.RENDER_DIR)
 
 
+def _guardar_quadro(p: RenderPedido, b64: str) -> None:
+    from canais import midia as _midia
+    foto = _midia.validar({"base64": b64, "mime": "image/jpeg"})
+    if not foto or foto["tipo"] != "imagem":
+        log.warning("Render #%s: o último quadro enviado não é um JPEG válido; ignorado", p.id)
+        return
+    try:
+        alvo = Path(config.RENDER_DIR) / p.arquivo
+        alvo.with_name(alvo.stem + "_fim.jpg").write_bytes(base64.b64decode(foto["base64"]))
+    except OSError:
+        log.exception("Render #%s: não consegui guardar o último quadro", p.id)
+
+
+def quadro_final(p: Optional[RenderPedido]) -> Optional[Path]:
+    """O último quadro guardado do vídeo (vídeos entregues pelo agente desde 29/11/2026)."""
+    alvo = caminho(p)
+    if not alvo:
+        return None
+    q = alvo.with_name(alvo.stem + "_fim.jpg")
+    return q if q.is_file() else None
+
+
 def _foto_valida(p: Optional[RenderPedido], conta_id: int) -> bool:
     return bool(p and p.conta_id == conta_id and p.status == "pronto" and (p.tipo or "imagem") == "imagem" and caminho(p))
 
@@ -402,8 +445,25 @@ def base_atual(db: Session, conta: Optional[Conta]) -> Optional[RenderPedido]:
     return None
 
 
+def _total(p: Optional[RenderPedido]) -> int:
+    """Segundos do vídeo entregue."""
+    return int((p.video_total or p.duracao or 0) if p else 0)
+
+
+def video_base_atual(db: Session, conta: Optional[Conta]) -> Optional[RenderPedido]:
+    """O vídeo que o /estender continua: o último vídeo pronto da conta que ainda tem arquivo."""
+    if not conta:
+        return None
+    for p in (db.query(RenderPedido).filter(RenderPedido.conta_id == conta.id, RenderPedido.status == "pronto",
+                                           RenderPedido.tipo == "video", RenderPedido.arquivo.isnot(None))
+              .order_by(RenderPedido.id.desc()).limit(10)):
+        if caminho(p):
+            return p
+    return None
+
+
 def arquivo_da_base(db: Session, pedido_id: int) -> Path:
-    """Para o agente: o arquivo da foto base do pedido que ele está rodando."""
+    """Para o agente: o arquivo da base do pedido que ele está rodando (foto, ou vídeo no /estender)."""
     p = _do_agente(db, pedido_id)
     alvo = caminho(db.get(RenderPedido, p.base_id)) if p.base_id else None
     if not alvo:
@@ -415,18 +475,19 @@ def limpar_arquivos(db: Session, conta_id: int) -> int:
     """Mantém os RENDER_GUARDAR resultados mais novos da conta e nada mais velho que RENDER_VALIDADE_DIAS.
     A base atual nunca é apagada."""
     conta = db.get(Conta, conta_id)
-    base = base_atual(db, conta)
+    protegidos = {p.id for p in (base_atual(db, conta), video_base_atual(db, conta)) if p}
     limite = _agora() - timedelta(days=config.RENDER_VALIDADE_DIAS)
     guardados = (db.query(RenderPedido).filter(RenderPedido.conta_id == conta_id, RenderPedido.arquivo.isnot(None))
                  .order_by(RenderPedido.id.desc()).all())
     apagados = 0
     for n, p in enumerate(guardados):
-        if base and p.id == base.id:
+        if p.id in protegidos:
             continue
         if n >= config.RENDER_GUARDAR or (p.concluido_em or p.criado_em) < limite:
             alvo = Path(config.RENDER_DIR) / p.arquivo
             try:
                 alvo.unlink(missing_ok=True)
+                alvo.with_name(alvo.stem + "_fim.jpg").unlink(missing_ok=True)
             except OSError:
                 log.warning("Render: não consegui apagar %s", alvo)
                 continue
@@ -545,40 +606,164 @@ def _ha_base_ou_foto_a_caminho(db: Session, conta: Conta) -> bool:
 
 
 def pedir(db: Session, conta: Conta, canal: Optional[str], comando: str, texto: str) -> str:
-    """/fotoedit <instrução> · /animafoto [8s] <instrução>. Põe o pedido na fila e responde na hora."""
+    """/fotoedit <instrução> · /animafoto [8s] <instrução> · /estender [8s] <instrução>. Põe na fila e responde na hora."""
     if comando not in EDICOES:
         return "Comando desconhecido."
     if not conta.admin:
         return "🔒 A sessão de edição do ComfyUI é só do Arquiteto, por enquanto."
     texto = (texto or "").strip()
     duracao = None
-    if comando == "animafoto":
+    if comando in ("animafoto",) + CONTINUACOES:
         m = _DURACAO.match(texto)
         duracao = config.RENDER_VIDEO_PADRAO_S
         if m:
-            duracao = max(2, min(config.RENDER_VIDEO_MAX_S, int(m.group(1))))
+            duracao = max(config.RENDER_VIDEO_MIN_S, min(config.RENDER_VIDEO_MAX_S, int(m.group(1))))
             texto = texto[m.end():].strip()
+    if comando == "continuar":
+        return _continuar(db, conta, canal, texto, duracao)
     if not texto:
-        return ("Diga o que mudar: `/fotoedit sentada no balcão`." if comando == "fotoedit"
-                else "Diga o que acontece: `/animafoto ela vira de costas, a câmera não se move` (6 s; `/animafoto 8s ...` para mais).")
+        return {"fotoedit": "Diga o que mudar: `/fotoedit sentada no balcão`.",
+                "animafoto": "Diga o que acontece: `/animafoto ela vira de costas, a câmera não se move` (6 s; `/animafoto 8s ...` para mais).",
+                "estender": "Diga o que acontece depois: `/estender ela olha por cima do ombro` (6 s; `/estender 8s ...` para mais).",
+                }[comando]
     cru = texto.startswith("!")
     original = texto[1:].strip() if cru else texto
     if _tem_termo_de_menor(original):
         return "🚫 Não faço isso: o pedido tem termos que sugerem menor de idade."
-    if not _ha_base_ou_foto_a_caminho(db, conta):
+    if comando == "estender":
+        video = video_base_atual(db, conta)
+        a_caminho = _video_a_caminho(db, conta)
+        if not video and not a_caminho:
+            return "🎬 Não há vídeo para estender. Gere um com `/animafoto ...`."
+        if video and not a_caminho and _total(video) + duracao > config.RENDER_VIDEO_TOTAL_MAX_S:
+            return (f"🎬 O vídeo tem {_total(video)} s; com mais {duracao} s passaria do limite de "
+                    f"{config.RENDER_VIDEO_TOTAL_MAX_S} s. Comece outro com `/animafoto ...`.")
+    elif not _ha_base_ou_foto_a_caminho(db, conta):
         return ("🖼️ Não há foto base. Gere uma com `/promptmodelo` (com `/autorender` ligado) "
                 "ou mande uma foto com a legenda `/base`.")
-    instrucao = original if cru else (traduzir(original, comando) or original)
+    instrucao = original if cru else (traduzir(original, "animafoto" if comando == "estender" else comando) or original)
     if _tem_termo_de_menor(instrucao):
         return "🚫 Não faço isso: o pedido tem termos que sugerem menor de idade."
     workflow, tipo = EDICOES[comando]
     p = RenderPedido(conta_id=conta.id, workflow=workflow, comando=comando, tipo=tipo, prompt_solo_id="",
                      usuario_solo_id="", titulo=original[:120], positivo=instrucao, duracao=duracao,
-                     canal=(canal or None) and canal[:16])
+                     video_total=duracao if comando == "animafoto" else None, canal=(canal or None) and canal[:16])
     db.add(p)
     db.commit()
     na_frente = db.query(RenderPedido).filter(RenderPedido.status.in_(ESTADOS_ABERTOS), RenderPedido.id < p.id).count()
     fila = f" ({na_frente} na frente)" if na_frente else ""
     if comando == "fotoedit":
         return f"✏️ Edição `#{p.id}` na fila{fila}: a foto chega aqui quando o ComfyUI terminar."
+    if comando == "estender":
+        return f"⏩ Extensão `#{p.id}` de +{duracao} s na fila{fila}: o vídeo inteiro chega aqui quando o ComfyUI terminar."
     return f"🎬 Vídeo `#{p.id}` de {duracao} s na fila{fila}: chega aqui quando o ComfyUI terminar."
+
+
+def _video_a_caminho(db: Session, conta: Conta) -> bool:
+    return db.query(RenderPedido).filter(RenderPedido.conta_id == conta.id, RenderPedido.status.in_(ESTADOS_ABERTOS),
+                                         RenderPedido.tipo == "video").count() > 0
+
+
+# ── /continuar: a IA escreve a continuação pela história do vídeo ────
+INSTRUCAO_CONTINUAR = """You write the next segment of an image-to-video sequence (MiniMax). The new segment starts
+exactly on the last frame of the video made so far. You receive the story so far: the description of the starting
+scene and the prompts of each segment already generated, in order, and sometimes a short idea from the user, written in
+Portuguese, for what should happen next.
+When you also receive an IMAGE, it is the LAST FRAME of the video so far: treat it as the ground truth for the
+current pose, position, outfit, place, light and framing, and start the new segment exactly from it; if the image and
+the story disagree, the image wins.
+Write ONE English prompt for the next segment, of the given duration:
+- continuity first: same woman, same outfit or state of undress, same place, same light and same camera framing as at
+  the end of the previous segment; start from the pose where the last segment ended;
+- describe a natural next action (or the user's idea, if given) in order, in the present tense, in one short paragraph,
+  sized for the duration; do not repeat the previous segment;
+- keep the same tone and the same level of nudity or explicitness as the story; do not soften or censor it, and do not
+  escalate beyond what the user's idea asks for;
+- keep "static camera" if the previous segments used it. Adults only.
+Answer only with the prompt, no quotes, no comments. If you cannot do it, answer only RECUSA."""
+
+_CAMPOS_HISTORIA = 1500
+
+
+def historia(db: Session, conta: Conta) -> list:
+    """A corrente de vídeo atual, do começo ao fim: [(papel, titulo, prompt)]. Começa no último /animafoto que não
+    falhou, com a cena da foto base dele, e segue com cada /estender e /continuar (prontos ou ainda na fila)."""
+    validos = ("pronto",) + ESTADOS_ABERTOS
+    inicio = (db.query(RenderPedido).filter(RenderPedido.conta_id == conta.id, RenderPedido.comando == "animafoto",
+                                           RenderPedido.status.in_(validos))
+              .order_by(RenderPedido.id.desc()).first())
+    if not inicio:
+        return []
+    itens = []
+    cena = db.get(RenderPedido, inicio.base_id) if inicio.base_id else base_atual(db, conta)
+    if cena and (cena.positivo or "").strip():
+        itens.append(("cena inicial (foto)", cena.titulo or "", cena.positivo[:_CAMPOS_HISTORIA]))
+    trechos = (db.query(RenderPedido).filter(RenderPedido.conta_id == conta.id, RenderPedido.id >= inicio.id,
+                                            RenderPedido.comando.in_(("animafoto",) + CONTINUACOES),
+                                            RenderPedido.status.in_(validos))
+               .order_by(RenderPedido.id).all())
+    for p in trechos:
+        if p.comando == "animafoto" and p.id != inicio.id:
+            break
+        itens.append((f"trecho de {p.duracao or '?'} s", p.titulo or "", (p.positivo or "")[:_CAMPOS_HISTORIA]))
+    return itens
+
+
+def criar_continuacao(itens: list, ideia: str, duracao: int, espera: float = 30, quadro: Optional[bytes] = None) -> Optional[str]:
+    """O prompt do próximo trecho, escrito pela IA de texto ativa (DeepSeek por padrão), vendo o último quadro quando
+    houver. Se a chamada com imagem falhar, tenta só com a história. None se não deu."""
+    linhas = ["STORY SO FAR:"]
+    for n, (papel, titulo, prompt) in enumerate(itens, 1):
+        linhas.append(f"{n}. [{papel}] {prompt}" + (f"  (user's words: {titulo})" if titulo and titulo != prompt else ""))
+    linhas.append(f"\nNEXT SEGMENT DURATION: {duracao} seconds")
+    linhas.append(f"USER IDEA (Portuguese): {ideia}" if ideia else "USER IDEA: none — choose a natural next action")
+    if quadro:
+        linhas.append("LAST FRAME: attached image")
+    texto = "\n".join(linhas)[:9000]
+    tentativas = [[("image/jpeg", base64.b64encode(quadro).decode("ascii"))], None] if quadro else [None]
+    for imagens in tentativas:
+        try:
+            from nucleo import grok
+            saida = grok.gerar(INSTRUCAO_CONTINUAR, texto if imagens else texto.replace("LAST FRAME: attached image", ""),
+                               max_tokens=700, temperatura=.6, timeout=espera, imagens=imagens)
+        except Exception:  # noqa: BLE001
+            log.exception("Falha ao criar a continuação do vídeo")
+            saida = None
+        saida = re.sub(r"^```[a-z]*\s*|\s*```$", "", (saida or "").strip()).strip().strip('"“”').strip()
+        if saida and len(saida) <= 2500 and not saida.upper().startswith("RECUSA"):
+            return saida
+        if imagens:
+            log.info("A continuação com o último quadro não saiu; tento só com a história")
+    return None
+
+
+def _continuar(db: Session, conta: Conta, canal: Optional[str], ideia: str, duracao: int) -> str:
+    """/continuar [8s] [ideia]: a IA escreve o próximo trecho a partir da história e ele entra na fila."""
+    if ideia and _tem_termo_de_menor(ideia):
+        return "🚫 Não faço isso: o pedido tem termos que sugerem menor de idade."
+    video = video_base_atual(db, conta)
+    a_caminho = _video_a_caminho(db, conta)
+    if not video and not a_caminho:
+        return "🎬 Não há vídeo para continuar. Gere um com `/animafoto ...`."
+    if video and not a_caminho and _total(video) + duracao > config.RENDER_VIDEO_TOTAL_MAX_S:
+        return (f"🎬 O vídeo tem {_total(video)} s; com mais {duracao} s passaria do limite de "
+                f"{config.RENDER_VIDEO_TOTAL_MAX_S} s. Comece outro com `/animafoto ...`.")
+    itens = historia(db, conta)
+    if not itens:
+        return "🎬 Não achei a história deste vídeo. Use `/estender <o que acontece>`."
+    q = quadro_final(video) if video and not a_caminho else None     # com um trecho ainda na fila, o quadro não é o final
+    prompt = criar_continuacao(itens, ideia, duracao, quadro=q.read_bytes() if q else None)
+    if not prompt:
+        return ("🤖 Não consegui criar a continuação agora (a IA não respondeu ou recusou). "
+                "Use `/estender <o que acontece>` para escrever você mesmo.")
+    if _tem_termo_de_menor(prompt):
+        return "🚫 A continuação criada tinha termos que sugerem menor de idade; não enviei. Use `/estender ...`."
+    workflow, tipo = EDICOES["continuar"]
+    p = RenderPedido(conta_id=conta.id, workflow=workflow, comando="continuar", tipo=tipo, prompt_solo_id="",
+                     usuario_solo_id="", titulo=(ideia or "continuação automática")[:120], positivo=prompt,
+                     duracao=duracao, canal=(canal or None) and canal[:16])
+    db.add(p)
+    db.commit()
+    na_frente = db.query(RenderPedido).filter(RenderPedido.status.in_(ESTADOS_ABERTOS), RenderPedido.id < p.id).count()
+    fila = f" ({na_frente} na frente)" if na_frente else ""
+    return f"🤖 Continuação `#{p.id}` de +{duracao} s na fila{fila}:\n_{prompt}_"
