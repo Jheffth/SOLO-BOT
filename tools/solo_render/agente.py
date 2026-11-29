@@ -1,0 +1,321 @@
+# -*- coding: utf-8 -*-
+"""Agente Solo Render: busca os pedidos de foto no Solo Bot, roda o ComfyUI deste PC e devolve a foto.
+
+    python agente.py            (laço sem fim; Ctrl+C para parar)
+    python agente.py --teste    (confere config, Solo Bot e ComfyUI e sai)
+
+Só faz conexões de SAÍDA: para o Solo Bot (HTTPS) e para o ComfyUI local (127.0.0.1).
+Use o Python do venv do ComfyUI (já tem o Pillow). Plano e contrato: RENDER.md na raiz do repositório.
+"""
+import argparse
+import base64
+import io
+import json
+import logging
+import os
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from datetime import datetime
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
+
+AQUI = Path(__file__).resolve().parent
+sys.path.insert(0, str(AQUI))
+
+from comfy_cliente import Comfy, ErroComfy, Workflow  # noqa: E402
+
+log = logging.getLogger("solo_render")
+
+PASTA_DADOS = Path(os.getenv("LOCALAPPDATA") or Path.home()) / "Solo" / "Render"
+PADROES = {
+    "solo_bot_url": "https://solobot.duckdns.org",
+    "render_token": "",
+    "comfy_url": "http://127.0.0.1:8188",
+    "comfy_iniciar": "",                     # caminho do iniciar_comfyui.bat (opcional): o agente abre o ComfyUI se estiver fechado
+    "pasta_workflows": str(AQUI / "workflows"),
+    "pasta_resultados": str(PASTA_DADOS / "resultados"),
+    "espera_fila_vazia_s": 10,
+    "espera_comfy_fora_s": 30,
+    "espera_solo_bot_fora_s": 60,
+    "limite_geracao_s": 900,
+    "aviso_progresso_s": 60,
+    "envio_tentativas": 5,
+    "envio_espera_s": 30,
+}
+
+
+class ErroAgente(Exception):
+    pass
+
+
+# ── Configuração ────────────────────────────────────────────────────
+def carregar_config(caminho: Path = AQUI / "config.json") -> dict:
+    cfg = dict(PADROES)
+    if caminho.exists():
+        try:
+            cfg.update(json.loads(caminho.read_text(encoding="utf-8-sig")))
+        except ValueError as e:
+            raise ErroAgente(f"config.json inválido: {e}") from None
+    cfg["render_token"] = os.getenv("SOLO_RENDER_TOKEN") or cfg.get("render_token") or ""
+    if not cfg["render_token"]:
+        raise ErroAgente("Falta o render_token: copie config.exemplo.json para config.json e cole o RENDER_TOKEN do servidor.")
+    cfg["solo_bot_url"] = cfg["solo_bot_url"].rstrip("/")
+    return cfg
+
+
+# ── Solo Bot ────────────────────────────────────────────────────────
+class SoloBot:
+    def __init__(self, url: str, token: str, timeout: float = 60):
+        self.url, self.token, self.timeout = url.rstrip("/"), token, timeout
+
+    def _pedir(self, metodo: str, rota: str, corpo=None):
+        """(status, json|None). Falha de rede vira status 0."""
+        dados = json.dumps(corpo).encode("utf-8") if corpo is not None else None
+        cab = {"X-Render-Token": self.token, "User-Agent": "solo-render/1"}
+        if dados:
+            cab["Content-Type"] = "application/json"
+        req = urllib.request.Request(f"{self.url}/api/render{rota}", data=dados, method=metodo, headers=cab)
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as r:
+                txt = r.read()
+                return r.status, (json.loads(txt) if txt else None)
+        except urllib.error.HTTPError as e:
+            try:
+                return e.code, json.loads(e.read() or b"{}")
+            except ValueError:
+                return e.code, None
+        except (urllib.error.URLError, OSError) as e:
+            log.warning("Solo Bot fora do alcance (%s): %s", rota, e)
+            return 0, None
+
+    def saude(self):
+        return self._pedir("GET", "/saude")
+
+    def proximo(self):
+        return self._pedir("POST", "/proximo", {})
+
+    def progresso(self, pid: int, valor: int):
+        return self._pedir("POST", f"/{pid}/progresso", {"progresso": int(valor)})
+
+    def concluir(self, pid: int, b64: str, mime: str, seed=None, segundos=None):
+        return self._pedir("POST", f"/{pid}/concluir",
+                           {"base64": b64, "mime": mime, "seed": None if seed is None else str(seed), "segundos": segundos})
+
+    def falhar(self, pid: int, erro: str):
+        return self._pedir("POST", f"/{pid}/falhar", {"erro": (erro or "erro sem descrição")[:2000]})
+
+
+# ── Imagem ──────────────────────────────────────────────────────────
+def para_envio(conteudo: bytes, envio: dict) -> tuple:
+    """(bytes, mime). JPEG reduzido ao lado maior do manifesto; sem Pillow, manda como veio."""
+    try:
+        from PIL import Image
+    except ImportError:
+        log.warning("Pillow ausente: envio a imagem original (rode o agente com o Python do venv do ComfyUI)")
+        return conteudo, "image/png" if conteudo[:8] == b"\x89PNG\r\n\x1a\n" else "image/jpeg"
+    lado = int(envio.get("lado_maior") or 2048)
+    qualidade = int(envio.get("qualidade") or 92)
+    with Image.open(io.BytesIO(conteudo)) as img:
+        img = img.convert("RGB")
+        img.thumbnail((lado, lado), Image.LANCZOS)
+        saida = io.BytesIO()
+        img.save(saida, "JPEG", quality=qualidade, optimize=True)
+    return saida.getvalue(), "image/jpeg"
+
+
+# ── O agente ────────────────────────────────────────────────────────
+class Agente:
+    def __init__(self, cfg: dict, bot: SoloBot = None, comfy: Comfy = None, dormir=time.sleep, relogio=time.monotonic):
+        self.cfg = cfg
+        self.bot = bot or SoloBot(cfg["solo_bot_url"], cfg["render_token"])
+        self.comfy = comfy or Comfy(cfg["comfy_url"])
+        self.dormir, self.relogio = dormir, relogio
+        self._abri_comfy = False
+
+    # Uma volta do laço: devolve quantos segundos esperar antes da próxima.
+    def uma_volta(self) -> float:
+        if not self.comfy.no_ar():
+            self._tentar_abrir_comfy()
+            log.info("ComfyUI fora do ar em %s; espero", self.cfg["comfy_url"])
+            return self.cfg["espera_comfy_fora_s"]
+        status, pedido = self.bot.proximo()
+        if status == 204:
+            return self.cfg["espera_fila_vazia_s"]
+        if status != 200 or not pedido:
+            if status in (401, 403):
+                log.error("O Solo Bot recusou o token (HTTP %s): confira render_token no config.json", status)
+            elif status == 503:
+                log.error("O Solo Bot está sem RENDER_TOKEN no .env (HTTP 503)")
+            else:
+                log.warning("Não consegui buscar pedido (HTTP %s)", status)
+            return self.cfg["espera_solo_bot_fora_s"]
+        self.processar(pedido)
+        return 0
+
+    def _tentar_abrir_comfy(self):
+        bat = self.cfg.get("comfy_iniciar")
+        if not bat or self._abri_comfy or not Path(bat).exists():
+            return
+        self._abri_comfy = True
+        log.info("Abrindo o ComfyUI: %s", bat)
+        try:
+            subprocess.Popen(["cmd", "/c", "start", "ComfyUI", "/min", bat], cwd=str(Path(bat).parent))
+        except OSError:
+            log.exception("Não consegui abrir o ComfyUI")
+
+    def processar(self, pedido: dict):
+        pid = pedido["id"]
+        titulo = pedido.get("titulo") or "sem título"
+        log.info("Pedido #%s (%s): %s — tentativa %s", pid, pedido.get("workflow"), titulo, pedido.get("tentativa"))
+        inicio = self.relogio()
+        try:
+            wf = Workflow(Path(self.cfg["pasta_workflows"]) / pedido["workflow"])
+            pronto, usados = wf.montar({"positivo": pedido.get("positivo"), "negativo": pedido.get("negativo")})
+            prompt_id = self.comfy.enfileirar(pronto)
+            estimado = float(wf.manifesto.get("tempo_estimado_s") or 120)
+            ultimo = [0.0]
+
+            def ao_progredir(gasto):
+                if gasto - ultimo[0] >= self.cfg["aviso_progresso_s"]:
+                    ultimo[0] = gasto
+                    st, _ = self.bot.progresso(pid, min(95, int(gasto / estimado * 100)))
+                    if st == 409:
+                        log.warning("Pedido #%s foi cancelado no Solo Bot; interrompo o ComfyUI", pid)
+                        self.comfy.interromper()
+                        raise ErroAgente("cancelado")
+
+            hist = self.comfy.esperar(prompt_id, self.cfg["limite_geracao_s"], ao_progredir,
+                                      relogio=self.relogio, dormir=self.dormir)
+            original = self.comfy.baixar(wf.imagem_de_saida(hist))
+            foto, mime = para_envio(original, wf.manifesto.get("envio") or {})
+        except ErroAgente:
+            return
+        except ErroComfy as e:
+            log.error("Pedido #%s falhou: %s", pid, e)
+            self.bot.falhar(pid, str(e))
+            return
+        except Exception as e:  # noqa: BLE001 — o laço nunca morre por causa de um pedido
+            log.exception("Pedido #%s: erro inesperado", pid)
+            self.bot.falhar(pid, f"erro inesperado no agente: {type(e).__name__}: {e}")
+            return
+        segundos = round(self.relogio() - inicio, 1)
+        self._guardar(pid, pedido, original, usados, segundos)
+        self._enviar(pid, foto, mime, usados.get("seed"), segundos)
+
+    def _guardar(self, pid, pedido, original: bytes, usados: dict, segundos: float):
+        """Cópia local por dia: a foto original e um .json com o que foi usado."""
+        try:
+            pasta = Path(self.cfg["pasta_resultados"]) / datetime.now().strftime("%Y-%m-%d")
+            pasta.mkdir(parents=True, exist_ok=True)
+            base = pasta / f"render_{pid}"
+            ext = ".png" if original[:8] == b"\x89PNG\r\n\x1a\n" else ".jpg"
+            base.with_suffix(ext).write_bytes(original)
+            meta = {"pedido": pid, "workflow": pedido.get("workflow"), "titulo": pedido.get("titulo"),
+                    "prompt_id": pedido.get("prompt_id"), "valores": usados, "segundos": segundos,
+                    "gerado_em": datetime.now().isoformat(timespec="seconds")}
+            base.with_suffix(".json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+        except OSError:
+            log.exception("Pedido #%s: não consegui guardar a cópia local", pid)
+
+    def _enviar(self, pid, foto: bytes, mime: str, seed, segundos):
+        b64 = base64.b64encode(foto).decode("ascii")
+        ultimo = None
+        for tentativa in range(1, int(self.cfg["envio_tentativas"]) + 1):
+            st, corpo = self.bot.concluir(pid, b64, mime, seed, segundos)
+            if st == 200:
+                log.info("Pedido #%s pronto em %.0f s (%d KB enviados)", pid, segundos, len(foto) // 1024)
+                return True
+            detalhe = (corpo or {}).get("detail") if isinstance(corpo, dict) else None
+            if st in (409, 422):                # cancelado no meio, ou imagem recusada: não adianta repetir
+                log.error("Pedido #%s: o Solo Bot recusou a foto (HTTP %s): %s", pid, st, detalhe)
+                if st == 422:
+                    self.bot.falhar(pid, f"o Solo Bot recusou a imagem gerada: {detalhe}")
+                return False
+            ultimo = f"HTTP {st}: {detalhe}" if st else "Solo Bot fora do alcance"
+            log.warning("Pedido #%s: envio %d falhou (%s); tento de novo", pid, tentativa, ultimo)
+            if tentativa < int(self.cfg["envio_tentativas"]):
+                self.dormir(self.cfg["envio_espera_s"])
+        self.bot.falhar(pid, f"não consegui entregar a foto depois de {self.cfg['envio_tentativas']} tentativas ({ultimo}); "
+                             "a cópia ficou no PC")
+        return False
+
+    def rodar(self):
+        log.info("Solo Render no ar: %s · ComfyUI %s", self.cfg["solo_bot_url"], self.cfg["comfy_url"])
+        while True:
+            try:
+                espera = self.uma_volta()
+            except Exception:  # noqa: BLE001
+                log.exception("Erro no laço; sigo em frente")
+                espera = self.cfg["espera_solo_bot_fora_s"]
+            if espera:
+                self.dormir(espera)
+
+
+def testar(cfg: dict) -> int:
+    """--teste: confere tudo e diz o que falta, sem pegar pedido."""
+    ok = True
+    st, corpo = SoloBot(cfg["solo_bot_url"], cfg["render_token"]).saude()
+    if st == 200:
+        print(f"✔ Solo Bot ok ({cfg['solo_bot_url']}) · pendentes: {corpo.get('pendentes')}")
+    else:
+        ok = False
+        print(f"✘ Solo Bot: HTTP {st} — " + {0: "sem conexão", 403: "token errado", 503: "servidor sem RENDER_TOKEN"}.get(st, str(corpo)))
+    comfy = Comfy(cfg["comfy_url"])
+    if comfy.no_ar():
+        print(f"✔ ComfyUI ok ({cfg['comfy_url']}) · VRAM livre: {comfy.vram_livre_gb()} GB")
+    else:
+        ok = False
+        print(f"✘ ComfyUI fora do ar em {cfg['comfy_url']}")
+    for pasta in sorted(Path(cfg["pasta_workflows"]).iterdir()) if Path(cfg["pasta_workflows"]).is_dir() else []:
+        if pasta.is_dir():
+            try:
+                Workflow(pasta)
+                print(f"✔ workflow {pasta.name}")
+            except ErroComfy as e:
+                ok = False
+                print(f"✘ workflow {pasta.name}: {e}")
+    return 0 if ok else 1
+
+
+def configurar_log():
+    PASTA_DADOS.mkdir(parents=True, exist_ok=True)
+    fmt = logging.Formatter("%(asctime)s %(levelname)s %(message)s")
+    arquivo = RotatingFileHandler(PASTA_DADOS / "render.log", maxBytes=2_000_000, backupCount=3, encoding="utf-8")
+    arquivo.setFormatter(fmt)
+    tela = logging.StreamHandler()
+    tela.setFormatter(fmt)
+    log.setLevel(logging.INFO)
+    log.addHandler(arquivo)
+    log.addHandler(tela)
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="Agente Solo Render (ComfyUI do PC → Solo Bot)")
+    ap.add_argument("--teste", action="store_true", help="confere configuração e conexões e sai")
+    ap.add_argument("--config", default=str(AQUI / "config.json"))
+    args = ap.parse_args(argv)
+    for fluxo in (sys.stdout, sys.stderr):          # o console do Windows não é UTF-8 por padrão
+        try:
+            fluxo.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
+    try:
+        cfg = carregar_config(Path(args.config))
+    except ErroAgente as e:
+        print(f"✘ {e}")
+        return 2
+    if args.teste:
+        return testar(cfg)
+    configurar_log()
+    try:
+        Agente(cfg).rodar()
+    except KeyboardInterrupt:
+        log.info("Solo Render parado")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

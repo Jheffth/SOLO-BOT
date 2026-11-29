@@ -1,0 +1,197 @@
+# -*- coding: utf-8 -*-
+"""Conversa com o ComfyUI local (127.0.0.1) e monta o workflow a partir do manifesto.
+
+Só biblioteca padrão: roda com o Python do venv do ComfyUI, sem instalar nada.
+API usada: /system_stats, /prompt, /history/{id}, /view, /interrupt.
+"""
+import json
+import random
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from copy import deepcopy
+from pathlib import Path
+
+
+class ErroComfy(Exception):
+    """Mensagem legível para o Arquiteto (vai para o chat quando o pedido desiste)."""
+
+
+# ── HTTP ────────────────────────────────────────────────────────────
+class Comfy:
+    def __init__(self, url="http://127.0.0.1:8188", client_id="solo-render", timeout=30):
+        self.url = url.rstrip("/")
+        self.client_id = client_id
+        self.timeout = timeout
+
+    def _pedir(self, metodo, rota, corpo=None, cru=False):
+        dados = json.dumps(corpo).encode("utf-8") if corpo is not None else None
+        req = urllib.request.Request(self.url + rota, data=dados, method=metodo,
+                                     headers={"Content-Type": "application/json"} if dados else {})
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as r:
+                conteudo = r.read()
+        except urllib.error.HTTPError as e:
+            texto = e.read().decode("utf-8", "replace")
+            try:
+                detalhe = json.loads(texto)
+            except ValueError:
+                detalhe = texto[:300]
+            raise ErroHTTP(e.code, detalhe) from None
+        except (urllib.error.URLError, OSError) as e:
+            raise ErroComfy(f"ComfyUI não respondeu em {self.url} ({e})") from None
+        return conteudo if cru else (json.loads(conteudo) if conteudo else {})
+
+    def no_ar(self) -> bool:
+        try:
+            self._pedir("GET", "/system_stats")
+            return True
+        except (ErroComfy, ErroHTTP):
+            return False
+
+    def vram_livre_gb(self):
+        try:
+            dev = (self._pedir("GET", "/system_stats").get("devices") or [{}])[0]
+            return round(dev.get("vram_free", 0) / 1024 ** 3, 1)
+        except Exception:  # noqa: BLE001
+            return None
+
+    def enfileirar(self, workflow: dict) -> str:
+        try:
+            r = self._pedir("POST", "/prompt", {"prompt": workflow, "client_id": self.client_id})
+        except ErroHTTP as e:
+            raise ErroComfy("o ComfyUI recusou o workflow: " + erro_de_validacao(e.detalhe)) from None
+        if r.get("node_errors"):
+            raise ErroComfy("o ComfyUI recusou o workflow: " + erro_de_validacao(r))
+        if not r.get("prompt_id"):
+            raise ErroComfy("o ComfyUI não devolveu o prompt_id")
+        return r["prompt_id"]
+
+    def historico(self, prompt_id: str):
+        return self._pedir("GET", f"/history/{prompt_id}").get(prompt_id)
+
+    def baixar(self, imagem: dict) -> bytes:
+        q = urllib.parse.urlencode({"filename": imagem["filename"], "subfolder": imagem.get("subfolder", ""),
+                                    "type": imagem.get("type", "output")})
+        return self._pedir("GET", f"/view?{q}", cru=True)
+
+    def interromper(self):
+        try:
+            self._pedir("POST", "/interrupt", {})
+        except Exception:  # noqa: BLE001
+            pass
+
+    def esperar(self, prompt_id: str, limite_s: float, ao_progredir=None, intervalo=2.0, relogio=time.monotonic,
+                dormir=time.sleep) -> dict:
+        """Espera o fim da execução. Devolve a entrada do /history. `ao_progredir(segundos)` é chamado a cada volta."""
+        inicio = relogio()
+        while True:
+            h = self.historico(prompt_id)       # o /history só traz o prompt depois que a execução terminou
+            if h:
+                status = h.get("status") or {}
+                if status.get("status_str") == "error":
+                    raise ErroComfy("erro na execução: " + erro_de_execucao(status))
+                return h
+            gasto = relogio() - inicio
+            if gasto > limite_s:
+                self.interromper()
+                raise ErroComfy(f"tempo esgotado ({int(limite_s)} s) esperando o ComfyUI")
+            if ao_progredir:
+                ao_progredir(gasto)
+            dormir(intervalo)
+
+
+class ErroHTTP(Exception):
+    def __init__(self, codigo, detalhe):
+        super().__init__(f"HTTP {codigo}")
+        self.codigo, self.detalhe = codigo, detalhe
+
+
+def erro_de_validacao(detalhe) -> str:
+    """Resume o node_errors do ComfyUI: qual nó e o que faltou (ex.: modelo não encontrado, nó desconhecido)."""
+    if not isinstance(detalhe, dict):
+        return str(detalhe)[:250]
+    partes = []
+    err = detalhe.get("error")
+    if isinstance(err, dict) and err.get("message"):
+        partes.append(err["message"])
+    for no, info in (detalhe.get("node_errors") or {}).items():
+        tipo = info.get("class_type", "?")
+        msgs = "; ".join(f"{e.get('message', '')} {e.get('details', '')}".strip() for e in info.get("errors", []))
+        partes.append(f"nó {no} ({tipo}): {msgs}")
+    return " | ".join(partes)[:280] or "motivo não informado"
+
+
+def erro_de_execucao(status: dict) -> str:
+    for tipo, dados in status.get("messages") or []:
+        if tipo == "execution_error":
+            msg = (dados.get("exception_message") or "").strip().splitlines()
+            return f"nó {dados.get('node_id')} ({dados.get('node_type')}): {msg[-1] if msg else 'sem mensagem'}"[:280]
+    return "o ComfyUI marcou erro sem detalhes"
+
+
+# ── Workflow + manifesto ────────────────────────────────────────────
+class Workflow:
+    """Uma pasta de tools/solo_render/workflows/: workflow_api.json + manifesto.json."""
+
+    def __init__(self, pasta: Path):
+        self.pasta = Path(pasta)
+        try:
+            self.api = json.loads((self.pasta / "workflow_api.json").read_text(encoding="utf-8"))
+            self.manifesto = json.loads((self.pasta / "manifesto.json").read_text(encoding="utf-8"))
+        except FileNotFoundError as e:
+            raise ErroComfy(f"workflow '{self.pasta.name}' incompleto no PC: falta {Path(e.filename).name}") from None
+        except ValueError as e:
+            raise ErroComfy(f"workflow '{self.pasta.name}' com JSON inválido: {e}") from None
+        self.campos = {c["id"]: c for c in self.manifesto.get("campos", [])}
+        self._conferir()
+
+    def _conferir(self):
+        """Todo nó citado no manifesto precisa existir no workflow (o workflow pode ter sido reexportado)."""
+        for c in self.campos.values():
+            no = self.api.get(str(c["no"]))
+            if not no or c["entrada"] not in no.get("inputs", {}):
+                raise ErroComfy(f"o manifesto de '{self.pasta.name}' aponta para o nó {c['no']}.{c['entrada']}, "
+                                "que não existe no workflow_api.json (exporte de novo e confira os IDs)")
+        saida = self.manifesto.get("saida") or {}
+        if str(saida.get("no")) not in self.api:
+            raise ErroComfy(f"o nó de saída {saida.get('no')} não existe no workflow '{self.pasta.name}'")
+
+    def montar(self, valores: dict, sorteio=random.Random()) -> tuple:
+        """(workflow pronto, valores usados). Campo sem valor usa o padrão do manifesto; seed 'aleatoria' é sorteada."""
+        wf = deepcopy(self.api)
+        usados = {}
+        for cid, c in self.campos.items():
+            valor = valores.get(cid)
+            if valor in (None, ""):
+                valor = c.get("padrao")
+            if c.get("tipo") == "seed" and (valor in (None, "", "aleatoria") or not str(valor).isdigit()):
+                valor = sorteio.randint(1, 2 ** 50)
+            if valor in (None, ""):
+                if c.get("obrigatorio"):
+                    raise ErroComfy(f"o campo '{c.get('rotulo', cid)}' é obrigatório e veio vazio")
+                continue
+            if c.get("tipo") == "numero":
+                valor = float(valor)
+                if "min" in c:
+                    valor = max(float(c["min"]), valor)
+                if "max" in c:
+                    valor = min(float(c["max"]), valor)
+                if valor.is_integer() and isinstance(c.get("padrao"), int):
+                    valor = int(valor)
+            if c.get("tipo") == "seed":
+                valor = int(valor)
+            wf[str(c["no"])]["inputs"][c["entrada"]] = valor
+            usados[cid] = valor
+        return wf, usados
+
+    def imagem_de_saida(self, historico: dict) -> dict:
+        """A primeira imagem do nó de saída (ou do nó de reserva)."""
+        saidas = historico.get("outputs") or {}
+        saida = self.manifesto.get("saida") or {}
+        for no in (saida.get("no"), saida.get("reserva")):
+            imagens = (saidas.get(str(no)) or {}).get("images") or []
+            if imagens:
+                return imagens[0]
+        raise ErroComfy("o ComfyUI terminou, mas o nó de saída não gerou imagem")

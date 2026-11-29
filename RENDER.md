@@ -1,7 +1,7 @@
 # Plano — Solo Render: foto automática do /promptmodelo pelo ComfyUI
 
-Status: **Fase 1 implementada (29/11/2026)** — fila no Solo Bot, `/autorender`, `/render`, rotas do agente e testes.
-Próximo: Fase 2 (agente no PC).
+Status: **Fases 1 e 2 implementadas (29/11/2026)** — fila no Solo Bot (`/autorender`, `/render`, `/api/render/*`) e agente
+do PC em `tools/solo_render/` (como usar: [tools/solo_render/LEIA-ME.md](tools/solo_render/LEIA-ME.md)). Próximo: Fase 3 (acabamento).
 Relacionado: [ESTUDIO.md](ESTUDIO.md) (Fase 5 — Solo Render). Este plano adianta essa fase para um caso só: o `/promptmodelo`.
 
 ## Objetivo
@@ -109,7 +109,8 @@ pedido com mais de 7 dias é descartado, `/render` e `/render cancelar`.
 
 ### 2. Agente Solo Render (PC Uzumaki)
 
-Pasta: `tools/solo_render/` no repositório do Solo Bot (Python, sem servidor, só cliente).
+Pasta: `tools/solo_render/` no repositório do Solo Bot (Python, sem servidor, só cliente). Roda com o Python do venv
+do ComfyUI (biblioteca padrão + Pillow, que o venv já tem): nada para instalar. `agente.py --teste` confere tudo.
 
 ```
 tools/solo_render/
@@ -134,7 +135,13 @@ Laço:
 
 Sobe com o Windows pelo Agendador de Tarefas ("ao fazer logon"), minimizado. Log em `%LOCALAPPDATA%\Solo\Render\render.log`.
 
-Testes: ComfyUI falso (HTTP local) e Solo Bot falso, como no plano do Estúdio.
+Extras implementados: com `comfy_iniciar` no `config.json`, abre o ComfyUI sozinho se estiver fechado; pedido cancelado
+com `/render cancelar` durante a geração interrompe o ComfyUI; entrega ao Solo Bot com 5 tentativas (30 s entre elas)
+antes de desistir; o manifesto é conferido contra o `workflow_api.json` (nó reexportado com outro ID vira erro claro).
+
+Testes (`tests/test_solo_render_agente.py`, 13 testes): montagem do workflow `modelo` real, limites do manifesto, erros
+legíveis do ComfyUI, laço com ComfyUI e Solo Bot falsos, clientes HTTP reais contra servidores locais e um ponta a ponta
+agente → Solo Bot (TestClient) → Solo Prompts falso → foto no Telegram.
 
 ### 3. Solo Prompts (opcional, fase 3)
 
