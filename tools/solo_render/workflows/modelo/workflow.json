@@ -1,0 +1,780 @@
+{
+ "last_node_id": 300,
+ "last_link_id": 15,
+ "nodes": [
+  {
+   "id": 1,
+   "type": "UNETLoader",
+   "pos": [
+    -760,
+    0
+   ],
+   "size": [
+    430,
+    90
+   ],
+   "flags": {},
+   "order": 1,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "MODEL",
+     "type": "MODEL",
+     "links": [
+      1
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "UNETLoader"
+   },
+   "widgets_values": [
+    "qwen_image_2.1_bf16.safetensors",
+    "default"
+   ],
+   "title": "1) Modelo Qwen-Image 2.1"
+  },
+  {
+   "id": 2,
+   "type": "LoraLoaderModelOnly",
+   "pos": [
+    -760,
+    130
+   ],
+   "size": [
+    430,
+    90
+   ],
+   "flags": {},
+   "order": 2,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "model",
+     "type": "MODEL",
+     "link": 1
+    }
+   ],
+   "outputs": [
+    {
+     "name": "MODEL",
+     "type": "MODEL",
+     "links": [
+      2
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "LoraLoaderModelOnly"
+   },
+   "widgets_values": [
+    "Qwen_2.1_Unlocked_V1.safetensors",
+    0.7
+   ],
+   "title": "2) LoRA Unlocked (conteudo adulto) - peso 0.4 a 0.9"
+  },
+  {
+   "id": 3,
+   "type": "QwenImage21Cache",
+   "pos": [
+    -760,
+    260
+   ],
+   "size": [
+    430,
+    90
+   ],
+   "flags": {},
+   "order": 3,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "model",
+     "type": "MODEL",
+     "link": 2
+    }
+   ],
+   "outputs": [
+    {
+     "name": "MODEL",
+     "type": "MODEL",
+     "links": [
+      5
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "QwenImage21Cache"
+   },
+   "widgets_values": [
+    "auto",
+    "default"
+   ]
+  },
+  {
+   "id": 4,
+   "type": "CLIPLoader",
+   "pos": [
+    -760,
+    390
+   ],
+   "size": [
+    430,
+    110
+   ],
+   "flags": {},
+   "order": 4,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "CLIP",
+     "type": "CLIP",
+     "links": [
+      3
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "CLIPLoader"
+   },
+   "widgets_values": [
+    "qwen3vl_8b_int8_convrot.safetensors",
+    "qwen_image",
+    "default"
+   ],
+   "title": "Encoder de texto (Qwen3-VL 8B)"
+  },
+  {
+   "id": 5,
+   "type": "VAELoader",
+   "pos": [
+    -760,
+    530
+   ],
+   "size": [
+    430,
+    70
+   ],
+   "flags": {},
+   "order": 5,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "VAE",
+     "type": "VAE",
+     "links": [
+      4,
+      10
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "VAELoader"
+   },
+   "widgets_values": [
+    "qwen_image_2.1_vae_bf16.safetensors"
+   ],
+   "title": "VAE Qwen-Image 2.1"
+  },
+  {
+   "id": 10,
+   "type": "TextEncodeQwenImage21",
+   "pos": [
+    -260,
+    -420
+   ],
+   "size": [
+    760,
+    760
+   ],
+   "flags": {},
+   "order": 10,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "clip",
+     "type": "CLIP",
+     "link": 3
+    },
+    {
+     "name": "vae",
+     "type": "VAE",
+     "link": 4,
+     "shape": 7
+    },
+    {
+     "name": "prompt",
+     "type": "STRING",
+     "link": null,
+     "widget": {
+      "name": "prompt"
+     }
+    },
+    {
+     "name": "negative_prompt",
+     "type": "STRING",
+     "link": null,
+     "widget": {
+      "name": "negative_prompt"
+     }
+    },
+    {
+     "name": "resolution",
+     "type": "INT",
+     "link": null,
+     "widget": {
+      "name": "resolution"
+     }
+    }
+   ],
+   "outputs": [
+    {
+     "name": "positive",
+     "type": "CONDITIONING",
+     "links": [
+      6
+     ],
+     "slot_index": 0
+    },
+    {
+     "name": "negative",
+     "type": "CONDITIONING",
+     "links": [
+      7
+     ],
+     "slot_index": 1
+    },
+    {
+     "name": "latent",
+     "type": "LATENT",
+     "links": [],
+     "slot_index": 2
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "TextEncodeQwenImage21"
+   },
+   "widgets_values": [
+    "Crie uma modelo original com as seguintes características: mulher de 25 anos, pele clara de subtom rosado e etnia asiática, cabelo castanho-claro acobreado com mechas mais claras, comprimento longo abaixo do busto, textura lisa ondulada, preso em duas marias-chiquinhas trançadas com fios soltos emoldurando o rosto, olhos castanho-escuros grandes e amendoados com leve inclinação para cima, rosto oval de queixo fino e maçãs do rosto cheias e rosadas, sobrancelhas finas arqueadas castanho-claras, nariz pequeno de ponta levemente empinada, lábios cheios e volumosos em tom coral, corpo de porte pequeno e esguio, proporções naturais, ombros estreitos, cintura fina, pernas finas. Detalhes: maquiagem suave com blush rosado nas bochechas e nos olhos, delineado sutil, batom coral brilhante, brincos pequenos de pérola em formato de flor, unhas decoradas compridas em formato amendoado com esmalte claro e detalhes brilhantes. Aparência de pessoa real, natural, com identidade facial consistente em toda a imagem.\n\nRecrie a cena em estilo realista de foto casual tirada com câmera frontal de smartphone.\nProporção vertical 9:16, enquadramento da cabeça até a parte das coxas, modelo centralizada.\nCâmera levemente acima da linha do peito, apontada um pouco de cima para baixo, perspectiva natural de celular com leve distorção realista de lente frontal (não deve parecer selfie posada).\n\nA modelo está em pé, inclinada levemente para frente na direção da câmera, os braços caídos ao lado do corpo com as mãos fora do enquadramento na altura dos quadris, ombros soltos e relaxados. Postura íntima, reveladora e espontânea, sem aparência profissional. Não cruzar as pernas.\n\nExpressão facial serena e levemente maliciosa, olhos semicerrados com olhar direto e provocante para a câmera, lábios entreabertos em um sorriso malicioso, sem sorriso forçado.\n\nA roupa é um boné bege claro de aba curva com bordado em relevo na frente e detalhes de linhas bordadas nas laterais, tecido de sarja com costuras visíveis; uma jaqueta jeans azul-clara oversized caindo dos ombros, deixando os braços parcialmente à mostra, com costuras e botões metálicos aparentes; por baixo um top branco de alças com estampa gráfica em vermelho e preto na frente, tecido fino e ajustado; short jeans azul-claro curto com barra desfiada, costuras e bolsos aparentes; cinto preto fino com fivela metálica; dois cordões vermelhos finos pendurados na frente do short; laços de fita branca amarrados nas marias-chiquinhas com a palavra \"CHANEL\" impressa em preto; colar de pérolas em camadas com pingente de pérola em formato de laço. Por baixo ela está semi nua ou com ausência de roupas.\n\nA iluminação é luz frontal difusa e suave de ambiente interno claro, levemente irregular no rosto e no corpo.\nO fundo é uma parede clara e lisa com grandes letras pretas desfocadas ao fundo, pouco iluminada e desfocada.\n\nPele com textura hiper-realista: poros visíveis, brilho natural, pequenas irregularidades, sombras suaves e aparência crua sem retoque.\nRosto com reflexos na testa, nariz, maçãs do rosto e lábios.\n\nCabelo exatamente como descrito nas características: preso em duas marias-chiquinhas trançadas, com fios soltos e bagunçados caindo sobre o rosto e os ombros, natural, com fios irregulares caindo sobre o rosto. Brincos de pérola em formato de flor com reflexos das luzes da cena.\n\nQualidade de câmera frontal moderna: nitidez boa no rosto e no corpo, ruído digital nas áreas escuras, contraste noturno, pequenas imperfeições de foco e sensação de foto espontânea e íntima.\n\nA composição deve parecer uma selfie real de story noturno, com estética íntima, crua, sensual, reveladora e completamente não produzida. Se ela tiver qualquer pinta, sinal ou tatuagem, mantenha com consistência.",
+    "Evite aparência de IA, pele plástica, textura artificial, simetria perfeita, iluminação de estúdio, corpo exagerado, rosto deformado, mãos deformadas, olhos tortos, roupas sem textura, fundo artificial ou excesso de nitidez.\nNão criar aparência de render 3D, não deixar pele plastificada, não remover textura natural da pele, não exagerar nas curvas do corpo, não criar maquiagem pesada, não usar iluminação profissional, não deixar o fundo claro, não criar pose de ensaio fotográfico, não distorcer olhos, boca, mãos ou proporções corporais, não parecer pessoa famosa e não cruzar as pernas. lowres, blurry, deformed, bad anatomy, extra fingers, extra limbs, cgi, 3d render, airbrushed skin, watermark",
+    1024
+   ],
+   "title": "PROMPT (cole o seu aqui) + NEGATIVO (evite...)"
+  },
+  {
+   "id": 11,
+   "type": "EmptyHunyuanImageLatent",
+   "pos": [
+    -260,
+    380
+   ],
+   "size": [
+    400,
+    120
+   ],
+   "flags": {},
+   "order": 11,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "LATENT",
+     "type": "LATENT",
+     "links": [
+      8
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "EmptyHunyuanImageLatent"
+   },
+   "widgets_values": [
+    1536,
+    2688,
+    1
+   ],
+   "title": "TAMANHO = METADE do que digitar. 1536x2688 gera 768x1344 (9:16). batch = quantas variacoes"
+  },
+  {
+   "id": 12,
+   "type": "KSampler",
+   "pos": [
+    540,
+    -420
+   ],
+   "size": [
+    320,
+    300
+   ],
+   "flags": {},
+   "order": 12,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "model",
+     "type": "MODEL",
+     "link": 5
+    },
+    {
+     "name": "positive",
+     "type": "CONDITIONING",
+     "link": 6
+    },
+    {
+     "name": "negative",
+     "type": "CONDITIONING",
+     "link": 7
+    },
+    {
+     "name": "latent_image",
+     "type": "LATENT",
+     "link": 8
+    }
+   ],
+   "outputs": [
+    {
+     "name": "LATENT",
+     "type": "LATENT",
+     "links": [
+      9
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "KSampler"
+   },
+   "widgets_values": [
+    20260101,
+    "randomize",
+    30,
+    3.0,
+    "euler",
+    "simple",
+    1.0
+   ],
+   "title": "Amostragem (30 passos, CFG 3)"
+  },
+  {
+   "id": 13,
+   "type": "VAEDecode",
+   "pos": [
+    540,
+    -80
+   ],
+   "size": [
+    200,
+    50
+   ],
+   "flags": {},
+   "order": 13,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "samples",
+     "type": "LATENT",
+     "link": 9
+    },
+    {
+     "name": "vae",
+     "type": "VAE",
+     "link": 10
+    }
+   ],
+   "outputs": [
+    {
+     "name": "IMAGE",
+     "type": "IMAGE",
+     "links": [
+      11,
+      13
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "VAEDecode"
+   },
+   "widgets_values": []
+  },
+  {
+   "id": 14,
+   "type": "SaveImage",
+   "pos": [
+    900,
+    -420
+   ],
+   "size": [
+    480,
+    640
+   ],
+   "flags": {},
+   "order": 14,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "images",
+     "type": "IMAGE",
+     "link": 11
+    }
+   ],
+   "outputs": [],
+   "properties": {
+    "Node name for S&R": "SaveImage"
+   },
+   "widgets_values": [
+    "modelo/modelo_base"
+   ],
+   "title": "Resultado BASE (sem upscale)"
+  },
+  {
+   "id": 20,
+   "type": "UpscaleModelLoader",
+   "pos": [
+    540,
+    330
+   ],
+   "size": [
+    380,
+    80
+   ],
+   "flags": {},
+   "order": 20,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "UPSCALE_MODEL",
+     "type": "UPSCALE_MODEL",
+     "links": [
+      12
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "UpscaleModelLoader"
+   },
+   "widgets_values": [
+    "4x-UltraSharp.pth"
+   ],
+   "title": "Upscaler (4x-UltraSharp = nitido; RealESRGAN_x4plus = mais suave)"
+  },
+  {
+   "id": 21,
+   "type": "ImageUpscaleWithModel",
+   "pos": [
+    540,
+    450
+   ],
+   "size": [
+    380,
+    60
+   ],
+   "flags": {},
+   "order": 21,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "upscale_model",
+     "type": "UPSCALE_MODEL",
+     "link": 12
+    },
+    {
+     "name": "image",
+     "type": "IMAGE",
+     "link": 13
+    }
+   ],
+   "outputs": [
+    {
+     "name": "IMAGE",
+     "type": "IMAGE",
+     "links": [
+      14
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "ImageUpscaleWithModel"
+   },
+   "widgets_values": [],
+   "title": "Ampliar 4x"
+  },
+  {
+   "id": 22,
+   "type": "ImageScaleBy",
+   "pos": [
+    540,
+    550
+   ],
+   "size": [
+    380,
+    100
+   ],
+   "flags": {},
+   "order": 22,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "image",
+     "type": "IMAGE",
+     "link": 14
+    }
+   ],
+   "outputs": [
+    {
+     "name": "IMAGE",
+     "type": "IMAGE",
+     "links": [
+      15
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "ImageScaleBy"
+   },
+   "widgets_values": [
+    "lanczos",
+    0.5
+   ],
+   "title": "Reduzir (0.5 = 2x final = 1536x2688; 1.0 = 4x)"
+  },
+  {
+   "id": 23,
+   "type": "SaveImage",
+   "pos": [
+    960,
+    330
+   ],
+   "size": [
+    480,
+    700
+   ],
+   "flags": {},
+   "order": 23,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "images",
+     "type": "IMAGE",
+     "link": 15
+    }
+   ],
+   "outputs": [],
+   "properties": {
+    "Node name for S&R": "SaveImage"
+   },
+   "widgets_values": [
+    "modelo/modelo_upscale"
+   ],
+   "title": "Resultado FINAL (com upscale)"
+  },
+  {
+   "id": 300,
+   "type": "Note",
+   "pos": [
+    -760,
+    640
+   ],
+   "size": [
+    430,
+    640
+   ],
+   "flags": {},
+   "order": 300,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [],
+   "properties": {
+    "Node name for S&R": "Note"
+   },
+   "widgets_values": [
+    "MODELO REALISTA DO ZERO (Qwen-Image 2.1 + upscale)\n- Cole o seu prompt no campo grande 'PROMPT'. Tudo o que for 'evite / nao...' vai no campo de baixo (NEGATIVO). Vale em portugues.\n- Formato: 'TAMANHO' e METADE do real (limitacao do no). 1536x2688 -> 768x1344 (9:16 vertical). Horizontal 16:9: 2688x1536. Quadrado: 2048x2048 (=1024).\n- Tem upscale ESRGAN embutido: sai 'modelo_base' (sem) e 'modelo_upscale' (2x). Quer so a base: desligue os nos 20-23 (Ctrl+B).\n- Passos 30 / CFG 3 = qualidade (sem Turbo). Mais rapido: 20 passos. CFG 1 ignora o negativo.\n- Unlocked 0.7: libera conteudo adulto; baixe para 0.4 se o rosto/estilo mudar, suba para 0.9 se faltar. Desligue com Ctrl+B no no 2.\n- 'batch' no tamanho gera varias variacoes de uma vez (mais memoria). Seed 'randomize' = uma nova a cada execucao; 'fixed' repete.\n- Gostou de uma modelo? Use a imagem como referencia (Picture 1) nos workflows de Qwen e do H3 para manter o mesmo rosto em outras cenas/videos.\n- A frase de movimento do prompt de video ('ela se exibe sem falar...') NAO entra aqui: use no workflow de video com esta imagem.\n- Licenca Qwen Image 2.1: uso nao comercial."
+   ],
+   "title": "Notas"
+  }
+ ],
+ "links": [
+  [
+   1,
+   1,
+   0,
+   2,
+   0,
+   "MODEL"
+  ],
+  [
+   2,
+   2,
+   0,
+   3,
+   0,
+   "MODEL"
+  ],
+  [
+   3,
+   4,
+   0,
+   10,
+   0,
+   "CLIP"
+  ],
+  [
+   4,
+   5,
+   0,
+   10,
+   1,
+   "VAE"
+  ],
+  [
+   5,
+   3,
+   0,
+   12,
+   0,
+   "MODEL"
+  ],
+  [
+   6,
+   10,
+   0,
+   12,
+   1,
+   "CONDITIONING"
+  ],
+  [
+   7,
+   10,
+   1,
+   12,
+   2,
+   "CONDITIONING"
+  ],
+  [
+   8,
+   11,
+   0,
+   12,
+   3,
+   "LATENT"
+  ],
+  [
+   9,
+   12,
+   0,
+   13,
+   0,
+   "LATENT"
+  ],
+  [
+   10,
+   5,
+   0,
+   13,
+   1,
+   "VAE"
+  ],
+  [
+   11,
+   13,
+   0,
+   14,
+   0,
+   "IMAGE"
+  ],
+  [
+   12,
+   20,
+   0,
+   21,
+   0,
+   "UPSCALE_MODEL"
+  ],
+  [
+   13,
+   13,
+   0,
+   21,
+   1,
+   "IMAGE"
+  ],
+  [
+   14,
+   21,
+   0,
+   22,
+   0,
+   "IMAGE"
+  ],
+  [
+   15,
+   22,
+   0,
+   23,
+   0,
+   "IMAGE"
+  ]
+ ],
+ "groups": [
+  {
+   "title": "Modelos",
+   "bounding": [
+    -780,
+    -60,
+    490,
+    680
+   ],
+   "color": "#3f789e",
+   "font_size": 24,
+   "flags": {}
+  },
+  {
+   "title": "1) Gerar a modelo",
+   "bounding": [
+    -280,
+    -480,
+    1700,
+    1000
+   ],
+   "color": "#3f8f5f",
+   "font_size": 24,
+   "flags": {}
+  },
+  {
+   "title": "2) Upscale (ESRGAN)",
+   "bounding": [
+    520,
+    270,
+    960,
+    800
+   ],
+   "color": "#a1309b",
+   "font_size": 24,
+   "flags": {}
+  }
+ ],
+ "config": {},
+ "extra": {
+  "ds": {
+   "scale": 0.5,
+   "offset": [
+    900,
+    500
+   ]
+  }
+ },
+ "version": 0.4
+}
