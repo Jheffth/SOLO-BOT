@@ -13,7 +13,9 @@ import io
 import json
 import logging
 import os
+import shutil
 import subprocess
+import tempfile
 import sys
 import time
 import urllib.error
@@ -100,6 +102,19 @@ class SoloBot:
     def saude(self):
         return self._pedir("GET", "/saude")
 
+    def baixar_base(self, pid: int):
+        """(status, bytes|None): a foto base do pedido."""
+        req = urllib.request.Request(f"{self.url}/api/render/{pid}/base", method="GET",
+                                     headers={"X-Render-Token": self.token, "User-Agent": "solo-render/1"})
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as r:
+                return r.status, r.read()
+        except urllib.error.HTTPError as e:
+            return e.code, None
+        except (urllib.error.URLError, OSError) as e:
+            log.warning("Solo Bot fora do alcance (base %s): %s", pid, e)
+            return 0, None
+
     def proximo(self):
         return self._pedir("POST", "/proximo", {})
 
@@ -135,6 +150,35 @@ def para_envio(conteudo: bytes, envio: dict) -> tuple:
 def comando_comfy(bat: str) -> list:
     """O comando que abre o .bat do ComfyUI."""
     return ["cmd", "/c", str(Path(bat))]
+
+
+VIDEO_MAX = 48 * 1024 * 1024          # o Solo Bot aceita até 50 MB; folga para o base64 e a legenda
+
+
+def video_para_envio(conteudo: bytes, limite: int = VIDEO_MAX, ffmpeg: str = None) -> bytes:
+    """O .mp4 como veio; acima do limite, recomprime com o ffmpeg (do PATH ou do imageio-ffmpeg do ComfyUI)."""
+    if len(conteudo) <= limite:
+        return conteudo
+    ffmpeg = ffmpeg or shutil.which("ffmpeg")
+    if not ffmpeg:
+        try:
+            import imageio_ffmpeg
+            ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+        except Exception:  # noqa: BLE001
+            ffmpeg = None
+    if not ffmpeg:
+        raise ErroComfy(f"o vídeo tem {len(conteudo) // 1048576} MB (máximo 48) e não achei o ffmpeg para comprimir")
+    with tempfile.TemporaryDirectory() as tmp:
+        entrada, saida = Path(tmp) / "in.mp4", Path(tmp) / "out.mp4"
+        entrada.write_bytes(conteudo)
+        for crf in (28, 32, 36):
+            subprocess.run([ffmpeg, "-y", "-loglevel", "error", "-i", str(entrada), "-c:v", "libx264", "-preset", "veryfast",
+                            "-crf", str(crf), "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-c:a", "aac", "-b:a", "96k",
+                            str(saida)], check=True, timeout=600)
+            menor = saida.read_bytes()
+            if len(menor) <= limite:
+                return menor
+    raise ErroComfy("o vídeo continua acima de 48 MB mesmo comprimido; diminua a duração ou a resolução do workflow")
 
 
 # ── O agente ────────────────────────────────────────────────────────
@@ -182,11 +226,16 @@ class Agente:
     def processar(self, pedido: dict):
         pid = pedido["id"]
         titulo = pedido.get("titulo") or "sem título"
-        log.info("Pedido #%s (%s): %s — tentativa %s", pid, pedido.get("workflow"), titulo, pedido.get("tentativa"))
+        log.info("Pedido #%s (%s/%s): %s — tentativa %s", pid, pedido.get("comando", "modelo"), pedido.get("workflow"),
+                 titulo, pedido.get("tentativa"))
         inicio = self.relogio()
         try:
             wf = Workflow(Path(self.cfg["pasta_workflows"]) / pedido["workflow"])
-            pronto, usados = wf.montar({"positivo": pedido.get("positivo"), "negativo": pedido.get("negativo")})
+            valores = {"positivo": pedido.get("positivo"), "negativo": pedido.get("negativo"),
+                       "duracao": pedido.get("duracao")}
+            if wf.precisa_de_base():
+                valores["imagem"] = self._enviar_base(pid)
+            pronto, usados = wf.montar(valores)
             prompt_id = self.comfy.enfileirar(pronto)
             estimado = float(wf.manifesto.get("tempo_estimado_s") or 120)
             ultimo = [0.0]
@@ -200,10 +249,13 @@ class Agente:
                         self.comfy.interromper()
                         raise ErroAgente("cancelado")
 
-            hist = self.comfy.esperar(prompt_id, self.cfg["limite_geracao_s"], ao_progredir,
-                                      relogio=self.relogio, dormir=self.dormir)
-            original = self.comfy.baixar(wf.imagem_de_saida(hist))
-            foto, mime = para_envio(original, wf.manifesto.get("envio") or {})
+            limite = float(wf.manifesto.get("limite_s") or self.cfg["limite_geracao_s"])
+            hist = self.comfy.esperar(prompt_id, limite, ao_progredir, relogio=self.relogio, dormir=self.dormir)
+            original = self.comfy.baixar(wf.arquivo_de_saida(hist))
+            if wf.tipo_saida == "video":
+                midia, mime = video_para_envio(original), "video/mp4"
+            else:
+                midia, mime = para_envio(original, wf.manifesto.get("envio") or {})
         except ErroAgente:
             return
         except ErroComfy as e:
@@ -216,7 +268,15 @@ class Agente:
             return
         segundos = round(self.relogio() - inicio, 1)
         self._guardar(pid, pedido, original, usados, segundos)
-        self._enviar(pid, foto, mime, usados.get("seed"), segundos)
+        self._enviar(pid, midia, mime, usados.get("seed"), segundos)
+
+    def _enviar_base(self, pid: int) -> str:
+        """Baixa a foto base do Solo Bot e sobe para o ComfyUI. Devolve o nome para o nó Load Image."""
+        st, conteudo = self.bot.baixar_base(pid)
+        if st != 200 or not conteudo:
+            raise ErroComfy(f"não consegui baixar a foto base do Solo Bot (HTTP {st})")
+        ext = ".png" if conteudo[:8] == b"\x89PNG\r\n\x1a\n" else ".webp" if conteudo[8:12] == b"WEBP" else ".jpg"
+        return self.comfy.enviar_imagem(conteudo, f"base_{pid}{ext}")
 
     def _guardar(self, pid, pedido, original: bytes, usados: dict, segundos: float):
         """Cópia local por dia: a foto original e um .json com o que foi usado."""
@@ -224,7 +284,7 @@ class Agente:
             pasta = Path(self.cfg["pasta_resultados"]) / datetime.now().strftime("%Y-%m-%d")
             pasta.mkdir(parents=True, exist_ok=True)
             base = pasta / f"render_{pid}"
-            ext = ".png" if original[:8] == b"\x89PNG\r\n\x1a\n" else ".jpg"
+            ext = (".mp4" if original[4:8] == b"ftyp" else ".png" if original[:8] == b"\x89PNG\r\n\x1a\n" else ".jpg")
             base.with_suffix(ext).write_bytes(original)
             meta = {"pedido": pid, "workflow": pedido.get("workflow"), "titulo": pedido.get("titulo"),
                     "prompt_id": pedido.get("prompt_id"), "valores": usados, "segundos": segundos,

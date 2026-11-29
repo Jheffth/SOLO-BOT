@@ -46,8 +46,50 @@ Com `comfy_iniciar` preenchido no `config.json`, o agente abre o ComfyUI sozinho
   e depois manda o aviso no chat.
 - Solo Prompts fora do ar na hora da entrega: tenta 5 vezes, com 30 s entre elas; a cópia fica no PC de qualquer jeito.
 
-## Workflow novo
+## Workflow novo (contrato do manifesto)
 
-Crie `workflows\<nome>\` com o `workflow_api.json` (prompt positivo e negativo trocados por `__POSITIVO__` e
-`__NEGATIVO__`) e um `manifesto.json` como o do `modelo`. Depois ligue a categoria a ele em
-`backend/nucleo/fila_render.py` (`WORKFLOWS`). `--teste` confere se o manifesto aponta para nós que existem.
+Cada workflow é uma pasta `workflows\<nome>\` com dois arquivos:
+
+- `workflow_api.json` — exportado com **Workflow → Export (API)**, com os textos de exemplo trocados por
+  `__POSITIVO__` / `__NEGATIVO__` e a imagem do Load Image por `__IMAGEM__` (nada de foto pessoal no git).
+- `manifesto.json` — diz ao agente onde pôr cada valor:
+
+```json
+{
+  "id": "video_mystic",
+  "nome": "Anima a foto base (MiniMax + Mystic)",
+  "tempo_estimado_s": 300,
+  "limite_s": 1800,
+  "campos": [
+    { "id": "imagem",   "tipo": "imagem",  "no": "1",  "entrada": "image",  "obrigatorio": true },
+    { "id": "positivo", "tipo": "texto",   "no": "2",  "entrada": "text",   "obrigatorio": true },
+    { "id": "duracao",  "tipo": "duracao", "no": "4",  "entrada": "length", "padrao": 6, "fps": 24, "mais": 1, "min": 2, "max": 15 },
+    { "id": "seed",     "tipo": "seed",    "no": "4",  "entrada": "seed",   "padrao": "aleatoria" }
+  ],
+  "saida": { "no": "9", "tipo": "video" }
+}
+```
+
+| `id` do campo | O que o agente põe |
+|---|---|
+| `positivo` | o texto do pedido (já em inglês) |
+| `negativo` | o negative prompt do pedido, ou o `padrao` do manifesto |
+| `imagem` | a foto base: o agente baixa do Solo Bot, sobe para o ComfyUI e grava o nome no nó Load Image |
+| `duracao` | segundos do `/animafoto`; com `fps`, vira quadros: `round(segundos × fps) + mais` |
+| `seed` | sorteada a cada geração (`"padrao": "aleatoria"`) |
+
+| `tipo` | Regras |
+|---|---|
+| `texto` | vai como está |
+| `seed` | inteiro; `aleatoria` sorteia |
+| `numero` | aceita `min` e `max` |
+| `imagem` | o workflow passa a exigir foto base |
+| `duracao` | aceita `fps`, `mais`, `min`, `max` |
+
+**Saída:** `"tipo": "imagem"` lê `images` do nó (convertida para JPEG até `envio.lado_maior`); `"tipo": "video"` procura
+o primeiro `.mp4` em `gifs`, `videos` ou `images` do nó (Video Combine / Save Video) e envia sem converter. Acima de
+48 MB o agente recomprime com o ffmpeg (do PATH ou do `imageio-ffmpeg` do ComfyUI). `"reserva"` é um segundo nó de saída.
+`limite_s` troca os 15 minutos padrão de tempo máximo por geração.
+
+Depois ligue o comando ao workflow no servidor: `/promptmodelo` → `WORKFLOWS`, `/fotoedit` e `/animafoto` → `EDICOES`
+em `backend/nucleo/fila_render.py`. `INICIAR_RENDER.bat --teste` confere se o manifesto aponta para nós que existem.

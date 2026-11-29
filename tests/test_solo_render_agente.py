@@ -212,6 +212,10 @@ class SoloBotDoTeste(agente.SoloBot):
         r = self.cliente.request(metodo, f"/api/render{rota}", json=corpo, headers={"X-Render-Token": self.token})
         return r.status_code, (r.json() if r.content else None)
 
+    def baixar_base(self, pid):
+        r = self.cliente.get(f"/api/render/{pid}/base", headers={"X-Render-Token": self.token})
+        return r.status_code, (r.content if r.status_code == 200 else None)
+
 
 def test_ponta_a_ponta(cliente, caixa, monkeypatch, tmp_path):
     import config
@@ -332,3 +336,237 @@ def test_abre_o_comfyui_uma_vez_sem_start(tmp_path, monkeypatch):
     a = agente.Agente(_cfg(tmp_path, comfy_iniciar=str(tmp_path / "nao-existe.bat")), BotFalso(), ComfyFalso(no_ar=False))
     a.uma_volta()
     assert len(chamadas) == 1                      # caminho errado: não tenta abrir
+
+
+# ── Fase B: foto base, duração e vídeo ──────────────────────────────
+def _workflows_de_edicao(raiz: Path) -> Path:
+    """Cópia do 'modelo' real + 'edicao' e 'video_mystic' de mentira, no formato que o Claude Code vai entregar."""
+    import shutil
+    shutil.copytree(PASTA_WF / "modelo", raiz / "modelo")
+    (raiz / "edicao").mkdir()
+    (raiz / "edicao" / "workflow_api.json").write_text(json.dumps({
+        "1": {"class_type": "LoadImage", "inputs": {"image": "__IMAGEM__"}},
+        "2": {"class_type": "TextEncodeQwenImageEdit", "inputs": {"prompt": "__POSITIVO__", "image": ["1", 0]}},
+        "3": {"class_type": "KSampler", "inputs": {"seed": 1}},
+        "9": {"class_type": "SaveImage", "inputs": {"filename_prefix": "edicao/edicao"}}}))
+    (raiz / "edicao" / "manifesto.json").write_text(json.dumps({
+        "id": "edicao", "tempo_estimado_s": 60, "campos": [
+            {"id": "imagem", "tipo": "imagem", "no": "1", "entrada": "image", "obrigatorio": True},
+            {"id": "positivo", "tipo": "texto", "no": "2", "entrada": "prompt", "obrigatorio": True},
+            {"id": "seed", "tipo": "seed", "no": "3", "entrada": "seed", "padrao": "aleatoria"}],
+        "saida": {"no": "9", "tipo": "imagem"}, "envio": {"lado_maior": 2048, "qualidade": 92}}))
+    (raiz / "video_mystic").mkdir()
+    (raiz / "video_mystic" / "workflow_api.json").write_text(json.dumps({
+        "1": {"class_type": "LoadImage", "inputs": {"image": "__IMAGEM__"}},
+        "2": {"class_type": "CLIPTextEncode", "inputs": {"text": "__POSITIVO__"}},
+        "4": {"class_type": "MiniMaxI2V", "inputs": {"length": 121, "seed": 1}},
+        "9": {"class_type": "VHS_VideoCombine", "inputs": {"frame_rate": 24}}}))
+    (raiz / "video_mystic" / "manifesto.json").write_text(json.dumps({
+        "id": "video_mystic", "limite_s": 1800, "campos": [
+            {"id": "imagem", "tipo": "imagem", "no": "1", "entrada": "image", "obrigatorio": True},
+            {"id": "positivo", "tipo": "texto", "no": "2", "entrada": "text", "obrigatorio": True},
+            {"id": "duracao", "tipo": "duracao", "no": "4", "entrada": "length", "padrao": 6, "fps": 24, "mais": 1, "min": 2, "max": 15},
+            {"id": "seed", "tipo": "seed", "no": "4", "entrada": "seed", "padrao": "aleatoria"}],
+        "saida": {"no": "9", "tipo": "video"}}))
+    return raiz
+
+
+MP4_FALSO = b"\x00\x00\x00\x18ftypmp42" + b"0" * 64
+
+
+class ComfyDeEdicao(ComfyFalso):
+    def __init__(self, video=False, **k):
+        super().__init__(**k)
+        self.video, self.subidas, self.limites = video, [], []
+
+    def enviar_imagem(self, conteudo, nome):
+        self.subidas.append((nome, conteudo[:3]))
+        return f"solo_render/{nome}"
+
+    def esperar(self, prompt_id, limite, ao_progredir=None, relogio=None, dormir=None):
+        self.limites.append(limite)
+        if self.video:
+            return {"outputs": {"9": {"gifs": [{"filename": "minimax_00001.png"}, {"filename": "minimax_00001.mp4", "subfolder": "", "type": "output"}]}}}
+        return {"outputs": {"9": {"images": [{"filename": "edicao_00001_.png", "subfolder": "edicao", "type": "output"}]}}}
+
+    def baixar(self, item):
+        return MP4_FALSO if item["filename"].endswith(".mp4") else _png()
+
+
+class BotComBase(BotFalso):
+    def __init__(self, *a, base=(200, b"\xff\xd8\xff" + b"0" * 40), **k):
+        super().__init__(*a, **k)
+        self.resposta_base = base
+
+    def baixar_base(self, pid):
+        self.chamadas.append(("base", pid))
+        return self.resposta_base
+
+    def concluir(self, pid, b64, mime, seed=None, segundos=None):
+        self.chamadas.append(("concluir", pid, mime, base64.b64decode(b64)[:8]))
+        return 200, {"ok": True}
+
+
+def test_duracao_vira_quadros_e_respeita_limites(tmp_path):
+    wf = Workflow(_workflows_de_edicao(tmp_path) / "video_mystic")
+    pronto, usados = wf.montar({"positivo": "she turns", "imagem": "solo_render/base_1.jpg", "duracao": 6})
+    assert pronto["4"]["inputs"]["length"] == 145 and usados["duracao"] == 6.0          # 6 s × 24 + 1
+    assert pronto["1"]["inputs"]["image"] == "solo_render/base_1.jpg"
+    assert wf.montar({"positivo": "x", "imagem": "a", "duracao": 40})[0]["4"]["inputs"]["length"] == 15 * 24 + 1
+    assert wf.montar({"positivo": "x", "imagem": "a"})[0]["4"]["inputs"]["length"] == 145   # sem duração: padrão
+    with pytest.raises(ErroComfy, match="obrigatório"):
+        wf.montar({"positivo": "x"})                                                       # sem foto base
+    assert wf.precisa_de_base() and wf.tipo_saida == "video"
+    assert not Workflow(PASTA_WF / "modelo").precisa_de_base()
+
+
+def test_saida_de_video_procura_o_mp4():
+    wf = Workflow.__new__(Workflow)
+    wf.manifesto = {"saida": {"no": "9", "tipo": "video"}}
+    hist = {"outputs": {"9": {"images": [{"filename": "previa.png"}, {"filename": "clip.mp4"}]}}}
+    assert wf.arquivo_de_saida(hist)["filename"] == "clip.mp4"
+    with pytest.raises(ErroComfy, match="mp4"):
+        wf.arquivo_de_saida({"outputs": {"9": {"gifs": [{"filename": "clip.webm"}]}}})
+
+
+def test_fotoedit_sobe_a_base_e_devolve_foto(tmp_path):
+    bot, comfy = BotComBase([dict(PEDIDO, workflow="edicao", comando="fotoedit", tipo="imagem", base=True,
+                                  positivo="Make her sit on the counter")]), ComfyDeEdicao()
+    agente.Agente(_cfg(tmp_path, pasta_workflows=str(_workflows_de_edicao(tmp_path / "wf"))), bot, comfy,
+                  dormir=lambda s: None).uma_volta()
+    assert bot.chamadas[1] == ("base", 5) and comfy.subidas == [("base_5.jpg", b"\xff\xd8\xff")]
+    enviado = comfy.enfileirados[0]
+    assert enviado["1"]["inputs"]["image"] == "solo_render/base_5.jpg" and enviado["2"]["inputs"]["prompt"] == "Make her sit on the counter"
+    assert bot.chamadas[-1][0] == "concluir" and comfy.limites == [900]
+
+
+def test_animafoto_devolve_mp4_sem_converter(tmp_path):
+    bot = BotComBase([dict(PEDIDO, workflow="video_mystic", comando="animafoto", tipo="video", base=True,
+                           positivo="she turns around, static camera", duracao=8)])
+    comfy = ComfyDeEdicao(video=True)
+    agente.Agente(_cfg(tmp_path, pasta_workflows=str(_workflows_de_edicao(tmp_path / "wf"))), bot, comfy,
+                  dormir=lambda s: None).uma_volta()
+    assert comfy.enfileirados[0]["4"]["inputs"]["length"] == 8 * 24 + 1 and comfy.limites == [1800]
+    assert bot.chamadas[-1] == ("concluir", 5, "video/mp4", MP4_FALSO[:8])
+    assert list((tmp_path / "res").rglob("render_5.mp4"))
+
+
+def test_sem_base_no_solo_bot_vira_falha(tmp_path):
+    bot = BotComBase([dict(PEDIDO, workflow="edicao", comando="fotoedit", base=True)], base=(404, None))
+    comfy = ComfyDeEdicao()
+    agente.Agente(_cfg(tmp_path, pasta_workflows=str(_workflows_de_edicao(tmp_path / "wf"))), bot, comfy,
+                  dormir=lambda s: None).uma_volta()
+    assert bot.chamadas[-1][0] == "falhar" and "foto base" in bot.chamadas[-1][2] and not comfy.enfileirados
+
+
+def test_video_grande_precisa_de_ffmpeg(monkeypatch):
+    assert agente.video_para_envio(MP4_FALSO) == MP4_FALSO
+    monkeypatch.setattr(agente.shutil, "which", lambda n: None)
+    monkeypatch.setitem(sys.modules, "imageio_ffmpeg", None)
+    with pytest.raises(ErroComfy, match="ffmpeg"):
+        agente.video_para_envio(MP4_FALSO, limite=10)
+
+
+def test_video_grande_e_comprimido_com_ffmpeg(tmp_path):
+    import shutil
+    import subprocess
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        pytest.skip("sem ffmpeg nesta máquina")
+    clip = tmp_path / "c.mp4"
+    subprocess.run([ffmpeg, "-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=640x360:rate=24", "-t", "2",
+                    "-c:v", "libx264", "-crf", "0", "-pix_fmt", "yuv420p", str(clip)], check=True)
+    grande = clip.read_bytes()
+    menor = agente.video_para_envio(grande, limite=len(grande) // 3, ffmpeg=ffmpeg)
+    assert len(menor) <= len(grande) // 3 and menor[4:8] == b"ftyp"
+
+
+def test_upload_e_base_por_http_real():
+    vistos = []
+
+    def comfy(metodo, rota, cab, corpo):
+        return 200, {}, "application/json"
+
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_POST(self):
+            corpo = self.rfile.read(int(self.headers["Content-Length"]))
+            vistos.append((self.path, self.headers["Content-Type"], corpo))
+            dados = json.dumps({"name": "base_7.jpg", "subfolder": "solo_render", "type": "input"}).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(dados)))
+            self.end_headers()
+            self.wfile.write(dados)
+
+        def do_GET(self):
+            ok = self.headers.get("X-Render-Token") == "tok" and self.path == "/api/render/7/base"
+            dados = b"\xff\xd8\xffFOTO" if ok else b""
+            self.send_response(200 if ok else 404)
+            self.send_header("Content-Length", str(len(dados)))
+            self.end_headers()
+            self.wfile.write(dados)
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{srv.server_address[1]}"
+    try:
+        assert comfy_cliente.Comfy(url).enviar_imagem(b"\xff\xd8\xffFOTO", "base_7.jpg") == "solo_render/base_7.jpg"
+        rota, tipo, corpo = vistos[0]
+        assert rota == "/upload/image" and tipo.startswith("multipart/form-data; boundary=")
+        assert b'filename="base_7.jpg"' in corpo and b"\xff\xd8\xffFOTO" in corpo and b'name="overwrite"' in corpo
+        assert agente.SoloBot(url, "tok").baixar_base(7) == (200, b"\xff\xd8\xffFOTO")
+        assert agente.SoloBot(url, "errado").baixar_base(7)[0] == 404
+    finally:
+        srv.shutdown()
+
+
+def test_sessao_completa_ponta_a_ponta(cliente, caixa, monkeypatch, tmp_path):
+    """/promptmodelo → /fotoedit → /animafoto: Solo Bot de verdade, agente de verdade, ComfyUI de mentira."""
+    import config
+    from database import CanalVinculo, Conta, RenderPedido, SessionLocal
+    from nucleo import fila_render, modulos
+    monkeypatch.setattr(config, "RENDER_TOKEN", "tok")
+    monkeypatch.setattr(config, "RENDER_DIR", str(tmp_path / "render"))
+    monkeypatch.setattr(modulos, "por_chave", lambda k: modulos.Modulo("prompts", "Solo Prompts", "", "", "", "http://p", "t", ""))
+    monkeypatch.setattr(modulos, "chamar", lambda mod, rota, corpo: {"ok": True})
+    monkeypatch.setattr(fila_render, "traduzir", lambda texto, cmd: "EN " + texto)
+    monkeypatch.setattr(agente, "para_envio", lambda conteudo, envio: (b"\xff\xd8\xff\xe0" + conteudo[:20], "image/jpeg"))
+    db = SessionLocal()
+    conta = Conta(nome="Arquiteto", usuario="arq-sessao", senha_hash="x", admin=True, render_auto=True)
+    db.add(conta)
+    db.commit()
+    db.add(CanalVinculo(conta_id=conta.id, canal="whatsapp", origem="wa-sessao"))
+    db.commit()
+    cid = conta.id
+    fila_render.enfileirar(cid, "modelo", "p1", "7", "Ruiva", "Mulher ruiva\n\nNegative prompt: blurry", canal="whatsapp")
+    fila_render.pedir(db, db.get(Conta, cid), "whatsapp", "fotoedit", "sentada no balcão")
+    fila_render.pedir(db, db.get(Conta, cid), "whatsapp", "animafoto", "8s vira de costas")
+
+    class ComfySessao(ComfyDeEdicao):
+        def esperar(self, prompt_id, limite, ao_progredir=None, relogio=None, dormir=None):
+            wf = self.enfileirados[-1]
+            if "4" in wf and "length" in wf["4"]["inputs"]:
+                return {"outputs": {"9": {"gifs": [{"filename": "v.mp4"}]}}}
+            no = "9" if "1" in wf and wf["1"]["class_type"] == "LoadImage" else "23"
+            return {"outputs": {no: {"images": [{"filename": f"{no}.png"}]}}}
+
+    comfy = ComfySessao()
+    a = agente.Agente(_cfg(tmp_path, pasta_workflows=str(_workflows_de_edicao(tmp_path / "wf"))),
+                      SoloBotDoTeste(cliente, "tok"), comfy, dormir=lambda s: None)
+    assert [a.uma_volta() for _ in range(4)] == [0, 0, 0, 10]
+    modelo, edicao, video = db.query(RenderPedido).order_by(RenderPedido.id).all()
+    db.expire_all()
+    assert [p.status for p in (modelo, edicao, video)] == ["pronto"] * 3
+    assert edicao.base_id == modelo.id and video.base_id == edicao.id            # a edição virou a base do vídeo
+    assert comfy.enfileirados[1]["2"]["inputs"]["prompt"] == "EN sentada no balcão"
+    assert comfy.enfileirados[2]["4"]["inputs"]["length"] == 8 * 24 + 1
+    assert [s[0] for s in comfy.subidas] == [f"base_{edicao.id}.jpg", f"base_{video.id}.jpg"]
+    mimes = [e[2]["mime"] for e in caixa if e[0] == "midia-whatsapp"]
+    assert mimes == ["image/jpeg", "image/jpeg", "video/mp4"]
+    assert fila_render.base_atual(db, db.get(Conta, cid)).id == edicao.id
+    db.close()

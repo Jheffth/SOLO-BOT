@@ -211,8 +211,12 @@ as 10 fotos mais novas de cada conta e nada com mais de 7 dias (a base atual nun
 50 MB, sem conversão.
 
 **Fases desta etapa:**
-- **A — servidor:** decisão 6, base, `/fotoedit`, `/animafoto`, `/base`, arquivos, rota da base, vídeo na entrega, testes.
-- **B — agente do PC:** foto base no nó de imagem, saída em vídeo, limite de tempo por workflow, campo de duração.
+- **A — servidor (feito em 29/11/2026):** decisão 6, base, `/fotoedit`, `/animafoto`, `/base`, arquivos, rota da base,
+  vídeo na entrega, testes.
+- **B — agente do PC (feito em 29/11/2026):** baixa a base (`GET /api/render/{id}/base`), sobe no ComfyUI
+  (`/upload/image`, pasta `input/solo_render/`) e grava no campo `imagem`; campo `duracao` (segundos ou quadros com
+  `fps`); saída `.mp4` de `gifs`/`videos`/`images`, recomprimida com ffmpeg acima de 48 MB; `limite_s` por workflow.
+  Contrato completo do manifesto em `tools/solo_render/LEIA-ME.md`.
 - **C — workflows `edicao` e `video_mystic`:** feitos pelo Claude Code numa conversa própria, a partir de prompts escritos aqui.
 - **D — Bella.exe:** hoje ela não mostra nem recebe as fotos e vídeos gerados. Ela passa a mostrar cada resultado na
   conversa (foto e vídeo com player), a base atual e botões **Editar** e **Animar** debaixo de cada foto.

@@ -2,10 +2,19 @@
 """Conversa com o ComfyUI local (127.0.0.1) e monta o workflow a partir do manifesto.
 
 Só biblioteca padrão: roda com o Python do venv do ComfyUI, sem instalar nada.
-API usada: /system_stats, /prompt, /history/{id}, /view, /interrupt.
+API usada: /system_stats, /prompt, /history/{id}, /view, /interrupt e /upload/image (foto base).
+
+Tipos de campo do manifesto:
+  texto    — vai como está (positivo, negativo)
+  seed     — número; "aleatoria" sorteia
+  numero   — com min/max opcionais
+  imagem   — a foto base: o agente envia ao ComfyUI e grava aqui o nome do arquivo (nó Load Image)
+  duracao  — segundos do vídeo; com "fps" vira quadros: round(segundos * fps) + "mais" (padrão 0)
+Saída: {"no": "...", "tipo": "imagem" | "video", "reserva": "..."}; "limite_s" muda o tempo máximo da geração.
 """
 import json
 import random
+import uuid
 import time
 import urllib.error
 import urllib.parse
@@ -70,6 +79,30 @@ class Comfy:
 
     def historico(self, prompt_id: str):
         return self._pedir("GET", f"/history/{prompt_id}").get(prompt_id)
+
+    def enviar_imagem(self, conteudo: bytes, nome: str) -> str:
+        """Sobe a foto base para a pasta input do ComfyUI. Devolve o nome que o nó Load Image usa."""
+        fronteira = "----solorender" + uuid.uuid4().hex
+        tipo = "image/png" if conteudo[:8] == b"\x89PNG\r\n\x1a\n" else "image/webp" if conteudo[8:12] == b"WEBP" else "image/jpeg"
+        partes = [
+            f'--{fronteira}\r\nContent-Disposition: form-data; name="image"; filename="{nome}"\r\n'
+            f"Content-Type: {tipo}\r\n\r\n".encode() + conteudo + b"\r\n",
+            f'--{fronteira}\r\nContent-Disposition: form-data; name="overwrite"\r\n\r\ntrue\r\n'.encode(),
+            f'--{fronteira}\r\nContent-Disposition: form-data; name="subfolder"\r\n\r\nsolo_render\r\n'.encode(),
+            f"--{fronteira}--\r\n".encode(),
+        ]
+        req = urllib.request.Request(self.url + "/upload/image", data=b"".join(partes), method="POST",
+                                     headers={"Content-Type": f"multipart/form-data; boundary={fronteira}"})
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as r:
+                resp = json.loads(r.read() or b"{}")
+        except urllib.error.HTTPError as e:
+            raise ErroComfy(f"o ComfyUI recusou a foto base (HTTP {e.code})") from None
+        except (urllib.error.URLError, OSError) as e:
+            raise ErroComfy(f"não consegui enviar a foto base ao ComfyUI ({e})") from None
+        if not resp.get("name"):
+            raise ErroComfy("o ComfyUI não devolveu o nome da foto base")
+        return f"{resp['subfolder']}/{resp['name']}" if resp.get("subfolder") else resp["name"]
 
     def baixar(self, imagem: dict) -> bytes:
         q = urllib.parse.urlencode({"filename": imagem["filename"], "subfolder": imagem.get("subfolder", ""),
@@ -182,16 +215,44 @@ class Workflow:
                     valor = int(valor)
             if c.get("tipo") == "seed":
                 valor = int(valor)
+            if c.get("tipo") == "duracao":
+                segundos = float(valor)
+                if "min" in c:
+                    segundos = max(float(c["min"]), segundos)
+                if "max" in c:
+                    segundos = min(float(c["max"]), segundos)
+                usados[cid] = segundos
+                valor = int(round(segundos * float(c["fps"]))) + int(c.get("mais", 0)) if c.get("fps") else segundos
+                if not c.get("fps") and segundos.is_integer():
+                    valor = int(segundos)
+                wf[str(c["no"])]["inputs"][c["entrada"]] = valor
+                continue
             wf[str(c["no"])]["inputs"][c["entrada"]] = valor
             usados[cid] = valor
         return wf, usados
 
-    def imagem_de_saida(self, historico: dict) -> dict:
-        """A primeira imagem do nó de saída (ou do nó de reserva)."""
+    @property
+    def tipo_saida(self) -> str:
+        return (self.manifesto.get("saida") or {}).get("tipo", "imagem")
+
+    def precisa_de_base(self) -> bool:
+        return any(c.get("tipo") == "imagem" for c in self.campos.values())
+
+    def arquivo_de_saida(self, historico: dict) -> dict:
+        """O primeiro arquivo do nó de saída (ou do de reserva): imagem em 'images'; vídeo em 'gifs', 'videos' ou 'images'."""
         saidas = historico.get("outputs") or {}
         saida = self.manifesto.get("saida") or {}
+        video = self.tipo_saida == "video"
+        chaves = ("gifs", "videos", "images") if video else ("images",)
         for no in (saida.get("no"), saida.get("reserva")):
-            imagens = (saidas.get(str(no)) or {}).get("images") or []
-            if imagens:
-                return imagens[0]
-        raise ErroComfy("o ComfyUI terminou, mas o nó de saída não gerou imagem")
+            dados = saidas.get(str(no)) or {}
+            for chave in chaves:
+                for item in dados.get(chave) or []:
+                    nome = (item.get("filename") or "").lower()
+                    if not video or nome.endswith(".mp4"):
+                        return item
+        raise ErroComfy("o ComfyUI terminou, mas o nó de saída não gerou " + ("um vídeo .mp4" if video else "imagem"))
+
+    def imagem_de_saida(self, historico: dict) -> dict:
+        """Compatibilidade: o mesmo que arquivo_de_saida."""
+        return self.arquivo_de_saida(historico)
