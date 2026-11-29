@@ -31,3 +31,6 @@ galeria/**/*.mp4
 ponte_tv/tv_config.json
 ponte_tv/tv_config.tmp
 ponte_tv/*.log
+
+# agente Solo Render: token local nunca vai ao git
+tools/solo_render/config.json
