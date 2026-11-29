@@ -1,0 +1,22 @@
+{
+  "id": "modelo",
+  "nome": "Modelo realista do zero (Qwen-Image 2.1)",
+  "tipo": "imagem",
+  "comando": "/promptmodelo",
+  "origem": "qwen21_modelo_realista_do_zero",
+  "tempo_estimado_s": 125,
+  "campos": [
+    { "id": "positivo", "rotulo": "Prompt", "tipo": "texto", "no": "10", "entrada": "prompt", "obrigatorio": true },
+    {
+      "id": "negativo", "rotulo": "Negativo", "tipo": "texto", "no": "10", "entrada": "negative_prompt",
+      "padrao": "aparência de IA, pele plástica, textura artificial, simetria perfeita, iluminação de estúdio, corpo exagerado, rosto deformado, mãos deformadas, dedos extras, olhos tortos, roupas sem textura, fundo artificial, excesso de nitidez, desfocado, baixa resolução, marca d'água, texto, logotipo, cartoon, anime, 3d render, pintura"
+    },
+    { "id": "seed", "rotulo": "Seed", "tipo": "seed", "no": "12", "entrada": "seed", "padrao": "aleatoria" },
+    { "id": "lora", "rotulo": "Força do LoRA", "tipo": "numero", "no": "2", "entrada": "strength_model", "padrao": 0.7, "min": 0.4, "max": 0.9, "passo": 0.05 },
+    { "id": "largura", "rotulo": "Largura (gera a metade)", "tipo": "numero", "no": "11", "entrada": "width", "padrao": 1536 },
+    { "id": "altura", "rotulo": "Altura (gera a metade)", "tipo": "numero", "no": "11", "entrada": "height", "padrao": 2688 },
+    { "id": "quantidade", "rotulo": "Variações", "tipo": "numero", "no": "11", "entrada": "batch_size", "padrao": 1, "min": 1, "max": 4, "passo": 1 }
+  ],
+  "saida": { "no": "23", "tipo": "imagem", "reserva": "14" },
+  "envio": { "formato": "image/jpeg", "qualidade": 92, "lado_maior": 2048 }
+}

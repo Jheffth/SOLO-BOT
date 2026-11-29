@@ -1,0 +1,230 @@
+# Plano — Solo Render: foto automática do /promptmodelo pelo ComfyUI
+
+Status: planejamento (28/11/2026). Nada implementado ainda.
+Relacionado: [ESTUDIO.md](ESTUDIO.md) (Fase 5 — Solo Render). Este plano adianta essa fase para um caso só: o `/promptmodelo`.
+
+## Objetivo
+
+Quando um `/promptmodelo` for lançado (WhatsApp, Telegram ou Bella.exe):
+
+1. a Bella cria o prompt, como hoje;
+2. o prompt é salvo no Solo Prompts, como hoje;
+3. **novo:** um pedido de render entra numa fila; o PC Uzumaki roda o workflow do ComfyUI que cria a modelo do zero;
+4. **novo:** a foto gerada sobe para o mesmo prompt no Solo Prompts e ocupa o lugar da foto de exemplo (capa);
+5. **novo (opcional):** a foto chega também no chat de onde veio o pedido.
+
+## O que já existe (conferido no código)
+
+| Peça | Onde | Situação |
+|---|---|---|
+| Criação do prompt | `roteador.py::_prompt_responder` (WhatsApp/Telegram) e `routers/bella.py` (~linha 425, Bella.exe) | pronto |
+| Versão ComfyUI (inglês + `Negative prompt:`) | `nucleo/comfy.py::versao()` | pronto; filtro de termos de menor de idade incluído |
+| Salvar no Solo Prompts | `nucleo/acervo_prompts.py::_enviar` → `POST /interno/bot/prompts` | pronto, **mas descarta o `id` da resposta** |
+| Receber foto de um prompt | Solo Prompts `POST /interno/bot/prompts/{id}/imagem` (`usuario_id`, `base64`, `mime`) | pronto; até 8 imagens; a 1ª é a capa |
+| Enviar imagem no chat | `Resposta.diz(midia=)`, `canais/midia.py` | pronto |
+| ComfyUI | PC Uzumaki (RTX 5060 Ti 16 GB), `127.0.0.1:8188` | workflow de "criar modelo" já funciona à mão |
+
+Ou seja: **o Solo Prompts não precisa mudar** para o básico funcionar.
+
+## Decisão de arquitetura: o PC busca o trabalho (pull)
+
+O backend roda na VPS; o ComfyUI roda no PC. Em vez de a VPS chamar o ComfyUI, um **agente no PC** pergunta à VPS
+"tem render para mim?", roda localmente e devolve a foto.
+
+```
+WhatsApp / Telegram / Bella.exe
+        │ /promptmodelo ruiva, biquíni
+        ▼
+Solo Bot (VPS) ── cria prompt ──► Solo Prompts  (POST /interno/bot/prompts → id)
+        │ grava pedido na tabela render_pedidos (status=pendente)
+        ▲                                   ▲
+        │ HTTPS (só saída do PC)            │ POST /interno/bot/prompts/{id}/imagem
+        │ /interno/render/proximo           │ (o Solo Bot repassa)
+        │ /interno/render/{id}/concluir ────┘
+Agente Solo Render (PC Uzumaki)
+        │ 127.0.0.1:8188
+        ▼
+ComfyUI  (workflow "modelo")
+```
+
+Por quê:
+- O ComfyUI continua **só em 127.0.0.1** (mesma regra do ESTUDIO.md). Nada de porta aberta, nem no Tailscale.
+- **PC desligado não perde pedido:** a fila espera; quando o PC liga, o agente pega o que ficou.
+- O PC só faz conexões de saída para `solobot.duckdns.org`; não depende do Tailscale estar de pé.
+- O mesmo agente vira o Solo Render completo depois (outros workflows, pedidos do chat, Estúdio).
+
+## Workflow "modelo" (conferido em 29/11/2026)
+
+Arquivos em `tools/solo_render/workflows/modelo/` (`workflow.json`, `workflow_api.json`, `INFO.md`, `manifesto.json`).
+
+- Qwen-Image 2.1 (bf16) + LoRA `Qwen_2.1_Unlocked_V1` (0.7) + encoder Qwen3-VL 8B; só nós nativos (nenhum custom node).
+- Nó 10 (`TextEncodeQwenImage21`) recebe **positivo e negativo no mesmo nó**; nó 12 = seed; nó 11 = tamanho (1536×2688 → gera 768×1344) e `batch_size`.
+- Saída final: nó 23 (upscale 4x-UltraSharp → ×0,5 = 1536×2688); base sem upscale no nó 14.
+- ~123 s por imagem no Uzumaki. ComfyUI sobe por `C:\JEFFERSON\IA\ComfyUI\iniciar_comfyui.bat` (`--listen 127.0.0.1 --port 8188 --reserve-vram 1.0 --cache-none`).
+- **O encoder Qwen3-VL entende português** (o teste de 28/11 foi com prompt em português). Por isso o render usa o
+  texto do prompt como foi salvo: **não precisa de `comfy.versao()`** nem de `/comfymode` ligado. Se o prompt veio no
+  formato ComfyUI, o agente separa o `Negative prompt:`; senão usa o negativo padrão do manifesto.
+
+## Peças a construir
+
+### 1. Solo Bot — backend (VPS)
+
+**Tabela `render_pedidos`** (`database.py`, com migração idempotente como as outras):
+`id`, `conta_id`, `workflow` ("modelo"), `prompt_solo_id`, `usuario_solo_id` (do vínculo `prompts`), `positivo`, `negativo`,
+`titulo`, `canal`, `origem` (para avisar no chat), `status` (`pendente` · `rodando` · `pronto` · `erro` · `cancelado`),
+`tentativas`, `reservado_ate` (prazo de 15 min), `erro`, `seed`, `criado_em`, `concluido_em`.
+
+**Ligar/desligar por conta:** coluna `contas.render_auto` + comando `/autorender [ligar|desligar|status]`
+(mesmo molde de `comfy.alternar`). No começo, **só a conta Arquiteto** (`conta.admin`).
+
+**Gancho na criação do prompt** (`acervo_prompts.py`):
+- `_enviar` passa a ler a resposta `{id, titulo, criado}` do Solo Prompts.
+- Se `categoria == "modelo"`, a conta tem `render_auto` e o envio deu certo → cria o pedido em `render_pedidos`.
+- O texto para o ComfyUI: se o prompt já é a versão ComfyUI, separa positivo/negativo pelo `\n\nNegative prompt: `;
+  se veio no formato normal, vai como está (o Qwen entende português) e o negativo vem do manifesto.
+- Se `criado == false` (prompt repetido) e ele já tem foto, não enfileira.
+- Nada disso pode atrasar ou derrubar a resposta da Bella (continua em segundo plano, como hoje).
+
+**Rotas internas do agente** (`routers/render.py`, header `X-Render-Token` = `RENDER_TOKEN` do `.env`):
+
+| Rota | O que faz |
+|---|---|
+| `POST /interno/render/proximo` | entrega o pedido pendente mais antigo (ou um `rodando` com prazo vencido), marca `rodando`, `reservado_ate=+15min`; `204` se não há nada |
+| `POST /interno/render/{id}/progresso` | renova o prazo e guarda o progresso (0–100) |
+| `POST /interno/render/{id}/concluir` | recebe `{base64, mime, seed, segundos}` → repassa para o Solo Prompts → `pronto` → avisa no chat (opcional) |
+| `POST /interno/render/{id}/falhar` | guarda o erro; até 3 tentativas volta para `pendente`, depois `erro` |
+| `GET /interno/render/saude` | o agente confere se token e URL estão certos |
+
+**Aviso no chat (opcional, decisão abaixo):** ao concluir, manda pelo canal/origem do pedido:
+"📸 A foto de *<título>* ficou pronta e já está no Solo Prompts." com a imagem em `midia`.
+
+**Comandos de apoio:** `/render` mostra a fila (pendentes, rodando, últimos erros); `/render cancelar <n>`.
+
+**Testes** (`tests/test_render.py`): fila (reserva, prazo vencido, 3 tentativas), token errado, gancho só no `/promptmodelo`,
+só com `render_auto`, conversão para ComfyUI quando o prompt veio normal, repasse ao Solo Prompts simulado, falha do
+Solo Prompts não perde a foto (fica `pronto_pendente_envio` e tenta de novo).
+
+### 2. Agente Solo Render (PC Uzumaki)
+
+Pasta: `tools/solo_render/` no repositório do Solo Bot (Python, sem servidor, só cliente).
+
+```
+tools/solo_render/
+  agente.py              ← laço principal
+  comfy_cliente.py       ← /system_stats, /prompt, /history, /view, /interrupt
+  config.exemplo.json    ← URL do Solo Bot, RENDER_TOKEN, porta do ComfyUI, pasta dos workflows
+  workflows/modelo/
+    workflow_api.json    ← exportado do ComfyUI com "Export (API)"
+    manifesto.json       ← mesmo formato do ESTUDIO.md (positivo, negativo, seed, tamanho, saída)
+  INICIAR_RENDER.bat     ← sobe o agente (e opcionalmente o ComfyUI)
+```
+
+Laço:
+1. ComfyUI no ar? (`GET /system_stats`). Se não, espera 30 s e tenta de novo (não pede trabalho com ComfyUI fora).
+2. `POST /interno/render/proximo`. Nada → espera 10 s.
+3. Carrega `workflow_api.json`, aplica positivo, negativo e seed aleatória nos nós do `manifesto.json`.
+4. `POST /prompt`; acompanha por `/history/{prompt_id}` a cada 2 s (WebSocket fica para a fusão com o Estúdio);
+   manda `progresso` a cada minuto para renovar o prazo.
+5. Baixa a saída (`/view`), converte para JPEG qualidade 92, lado maior até 2048 px (respeita o limite de upload do Solo Prompts).
+6. `concluir` com a foto. Erro do ComfyUI (nó ausente, falta de VRAM) → `falhar` com a mensagem legível.
+7. Uma geração por vez (16 GB de VRAM). Guarda cópia local em `resultados\AAAA-MM-DD\` com um `.json` de metadados.
+
+Sobe com o Windows pelo Agendador de Tarefas ("ao fazer logon"), minimizado. Log em `%LOCALAPPDATA%\Solo\Render\render.log`.
+
+Testes: ComfyUI falso (HTTP local) e Solo Bot falso, como no plano do Estúdio.
+
+### 3. Solo Prompts (opcional, fase 3)
+
+Funciona sem mudança. Melhoria opcional: campo `render_status` no prompt (`gerando`/`erro`) para o card mostrar
+"🎨 gerando foto…" no lugar do espaço vazio até a foto chegar. Rota `PATCH /interno/bot/prompts/{id}/render`.
+
+## Fases
+
+**Fase 0 — preparação (Jefferson)** · ver "Sua parte" abaixo.
+
+**Fase 1 — fila no Solo Bot**
+Tabela, `/autorender`, gancho no `acervo_prompts`, rotas `/interno/render/*`, `/render`, testes. Dá para testar
+inteiro com `curl` fingindo ser o agente, antes do PC entrar.
+
+**Fase 2 — agente no PC**
+`tools/solo_render/`, manifesto do workflow "modelo" feito a partir do JSON exportado, testes com ComfyUI falso,
+teste real ponta a ponta: `/promptmodelo` no Telegram → foto no Solo Prompts.
+
+**Fase 3 — acabamento**
+Aviso com a foto no chat, status "gerando" no Solo Prompts, `/render` com fila, várias fotos por prompt (se decidido).
+
+**Fase 4 — fusão com o Estúdio**
+O núcleo do agente (`comfy_cliente.py` + manifestos) passa a ser o mesmo usado pela aba Estúdio da Bella.exe;
+outros comandos (`/promptroupa`, `/posehot`) ganham workflow próprio só acrescentando uma pasta em `workflows/`.
+
+## Riscos e cuidados
+
+- **Idioma do prompt:** o workflow "modelo" (Qwen) aceita português. Um workflow futuro baseado em SDXL/Flux precisa
+  de inglês: o manifesto ganha `"idioma": "en"` e só então o backend chama `comfy.versao()` antes de enfileirar.
+- **Segurança de conteúdo:** o filtro de `comfy._motivo` (termos de menor de idade) é aplicado de novo antes de
+  enfileirar; prompt barrado não vira pedido.
+- **Workflow alterado no ComfyUI:** o manifesto aponta IDs de nó; ID que sumiu → erro claro e pedido de nova exportação.
+- **PC desligado por dias:** pedidos com mais de 7 dias viram `cancelado` (configurável).
+- **Token:** `RENDER_TOKEN` só no `.env` da VPS e no `config.json` local do agente; nenhum dos dois entra no git.
+- **Concorrência com uso manual do ComfyUI:** a fila do próprio ComfyUI organiza; o agente só espera mais.
+
+## Regras do projeto
+
+- Cada mudança vira um commit no Solo Bot (`python -m pytest -q tests` antes; `git add` nomeado; nunca `.env`).
+- Mudou contrato com o Solo Prompts (fase 3)? Anotar em `integracao/LEIA-ME.md` e no `INTEGRACAO_SOLO_BOT.md` de lá.
+
+---
+
+## Sua parte (Jefferson)
+
+### Antes de o agente começar (Fase 0)
+
+1. **Exportar o workflow em formato API**
+   - No ComfyUI: ⚙️ Configurações → ativar **Dev mode** (modo desenvolvedor).
+   - Abra o workflow que cria a modelo do zero e confirme que ele gera uma imagem boa com um prompt de teste.
+   - Menu **Workflow → Export (API)** → salve como `workflow_api.json`.
+   - Salve também o arquivo normal (**Save** / **Export**) como `workflow.json`.
+   - Coloque os dois em `C:\JEFFERSON\PROJETOS\SOLO BOT\tools\solo_render\workflows\modelo\` (crie as pastas).
+
+2. **Me diga sobre o workflow** (pode ser uma linha cada):
+   - qual nó recebe o prompt positivo e qual o negativo (título ou número do nó);
+   - se usa LoRA (e se a força muda de uma modelo para outra);
+   - tamanho/proporção da imagem que você quer (ex.: 832×1216 retrato);
+   - quanto tempo leva uma geração no Uzumaki;
+   - quais custom nodes ele usa (o agente confere se estão instalados).
+
+3. **ComfyUI no PC**
+   - Caminho da instalação e como você abre (portable `.bat`, Desktop app ou `python main.py`).
+   - Confirme a porta (padrão `8188`).
+
+4. **Criar o token do render** (não cole no chat):
+   ```powershell
+   python -c "import secrets; print(secrets.token_urlsafe(32))"
+   ```
+   Guarde o valor. Ele vai em dois lugares na hora do deploy: `RENDER_TOKEN=` no `.env` do Solo Bot na VPS e no
+   `config.json` do agente no PC.
+
+5. **Conferir o Solo Prompts ligado** — já está, porque os prompts da Bella já aparecem lá. Só confirme que os do
+   `/promptmodelo` aparecem.
+
+### Decisões que preciso de você
+
+| # | Pergunta | Minha sugestão |
+|---|---|---|
+| 1 | ~~Versão ComfyUI obrigatória?~~ Resolvida: o Qwen entende português, o render usa o prompt como foi salvo | — |
+| 2 | A foto também chega no chat (WhatsApp/Telegram/Bella.exe) quando ficar pronta? | Sim, com uma linha curta e a foto |
+| 3 | Quantas fotos por prompt? | 1 no começo; depois opção de 2–4 seeds |
+| 4 | Só para você ou para outros usuários também? | Só Arquiteto até a fila provar estável |
+| 5 | Prazo para descartar pedido com o PC desligado | 7 dias |
+
+### Depois que o agente implementar (deploy e teste)
+
+1. `git push` do Solo Bot (como sempre, o push é seu).
+2. Na VPS: acrescente `RENDER_TOKEN=...` no `.env` do Solo Bot e confira que a variável está no `environment:` do
+   `docker-compose.yml`; depois `docker compose up -d --build`.
+3. No PC: copie `config.exemplo.json` para `config.json`, preencha o token, rode `INICIAR_RENDER.bat` uma vez e veja
+   "conectado ao Solo Bot · ComfyUI ok" no log.
+4. No chat: `/autorender ligar` e depois `/promptmodelo ruiva, biquíni`.
+5. Confira: prompt no Solo Prompts → card com "sem foto" → em alguns minutos a foto aparece como capa → `/render` mostra `pronto`.
+6. Teste de resiliência: feche o ComfyUI, mande outro `/promptmodelo`, abra o ComfyUI de novo — o pedido deve sair sozinho.
+7. Deixe o agente no Agendador de Tarefas para subir com o Windows.
