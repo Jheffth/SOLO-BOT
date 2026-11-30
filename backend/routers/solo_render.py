@@ -46,7 +46,7 @@ def proximo(db: Session = Depends(get_db)):
             "titulo": p.titulo, "prompt_id": p.prompt_solo_id, "tentativa": p.tentativas + 1,
             "comando": p.comando or "modelo", "tipo": p.tipo or "imagem", "duracao": p.duracao,
             "video_total": p.video_total,
-            "base": bool(p.base_id),
+            "base": bool(p.base_id), "refs": fila_render.refs_do_pedido(p),
             "reservado_ate": p.reservado_ate.isoformat() + "Z", "reserva_minutos": config.RENDER_RESERVA_MINUTOS}
 
 
@@ -63,6 +63,17 @@ def base(pedido_id: int, db: Session = Depends(get_db)):
         raise HTTPException(404, str(e))
     mime = {".png": "image/png", ".webp": "image/webp", ".mp4": "video/mp4"}.get(alvo.suffix.lower(), "image/jpeg")
     return FileResponse(alvo, media_type=mime, filename=f"base_{pedido_id}{alvo.suffix}")
+
+
+@router.get("/{pedido_id}/ref/{n}", dependencies=[Depends(_agente)])
+def referencia(pedido_id: int, n: int, db: Session = Depends(get_db)):
+    """A referência extra n do pedido (ex.: a foto da pessoa do /addperson)."""
+    try:
+        alvo = fila_render.arquivo_da_ref(db, pedido_id, n)
+    except fila_render.ErroRender as e:
+        raise HTTPException(404, str(e))
+    mime = {".png": "image/png", ".webp": "image/webp"}.get(alvo.suffix.lower(), "image/jpeg")
+    return FileResponse(alvo, media_type=mime, filename=f"ref{n}_{pedido_id}{alvo.suffix}")
 
 
 class Progresso(BaseModel):

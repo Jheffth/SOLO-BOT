@@ -732,3 +732,50 @@ def test_animafoto_acerta_a_cor_pela_foto_base(tmp_path):
     igual = io.BytesIO()
     Image.new("RGB", (512, 896), tuple(int(x) for x in _media_quadros(video)[0].round())).save(igual, "PNG")
     assert video_util.corrigir_cor(video, igual.getvalue()) == video        # sem diferença, não recodifica
+
+
+class BotComRefs(BotComBase):
+    def baixar_ref(self, pid, n):
+        self.chamadas.append(("ref", pid, n))
+        return 200, b"\x89PNG\r\n\x1a\n" + bytes([n]) * 30
+
+
+class ComfyCena(ComfyDeEdicao):
+    def esperar(self, prompt_id, limite, ao_progredir=None, relogio=None, dormir=None):
+        self.limites.append(limite)
+        return {"outputs": {"11": {"images": [{"filename": "cena_00001_.png", "subfolder": "cena", "type": "output"}]}}}
+
+
+def _wf_cena(raiz: Path) -> Path:
+    import shutil
+    _workflows_de_edicao(raiz)
+    shutil.copytree(PASTA_WF / "cena", raiz / "cena")
+    return raiz
+
+
+def test_workflow_cena_tem_duas_referencias():
+    wf = Workflow(PASTA_WF / "cena")
+    assert wf.referencias() == ["ref1", "ref2"] and wf.precisa_de_base()
+    assert Workflow(PASTA_WF / "edicao").referencias() == []
+
+
+def test_referencia_que_nao_veio_repete_a_base(tmp_path):
+    bot, comfy = BotComRefs([dict(PEDIDO, workflow="cena", comando="realismo", tipo="imagem", base=True, refs=0,
+                                  positivo="Recreate the woman from image 1")]), ComfyCena()
+    agente.Agente(_cfg(tmp_path, pasta_workflows=str(_wf_cena(tmp_path / "wf"))), bot, comfy,
+                  dormir=lambda s: None).uma_volta()
+    enviado = comfy.enfileirados[0]
+    assert enviado["7"]["inputs"]["image"] == enviado["13"]["inputs"]["image"] == enviado["14"]["inputs"]["image"] \
+        == "solo_render/base_5.jpg"
+    assert not [c for c in bot.chamadas if c[0] == "ref"] and bot.chamadas[-1][0] == "concluir"
+
+
+def test_referencia_que_veio_sobe_e_a_outra_repete_a_base(tmp_path):
+    bot, comfy = BotComRefs([dict(PEDIDO, workflow="cena", comando="addperson", tipo="imagem", base=True, refs=1,
+                                  positivo="Add the person from image 2 into image 1")]), ComfyCena()
+    agente.Agente(_cfg(tmp_path, pasta_workflows=str(_wf_cena(tmp_path / "wf"))), bot, comfy,
+                  dormir=lambda s: None).uma_volta()
+    enviado = comfy.enfileirados[0]
+    assert ("ref", 5, 1) in bot.chamadas and ("ref1_5.png", b"\x89PN") in comfy.subidas
+    assert enviado["13"]["inputs"]["image"] == "solo_render/ref1_5.png"
+    assert enviado["14"]["inputs"]["image"] == "solo_render/base_5.jpg" and bot.chamadas[-1][0] == "concluir"

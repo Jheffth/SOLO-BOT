@@ -235,6 +235,10 @@ class Workflow:
     def tipo_saida(self) -> str:
         return (self.manifesto.get("saida") or {}).get("tipo", "imagem")
 
+    def referencias(self) -> list:
+        """Os campos de imagem além da base ("ref1", "ref2"...), na ordem do manifesto."""
+        return [cid for cid, c in self.campos.items() if c.get("tipo") == "imagem" and cid != "imagem"]
+
     def precisa_de_base(self) -> bool:
         return any(c.get("tipo") == "imagem" for c in self.campos.values())
 

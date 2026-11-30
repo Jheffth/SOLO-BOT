@@ -383,6 +383,22 @@ def conversa(p: PedidoConversa, x_bella_chave: str = Header(""), db: Session = D
             else:
                 saida.update(_preparar_voz(treino.mensagens, falado, False, True))
             return saida
+        m_render = re.match(r"^\s*/(addperson|base)\b[\s:,\-–]*(.*)$", p.texto or "", re.I | re.S)
+        if m_render:                  # Solo Render: a pessoa entra na foto base / esta foto vira a base
+            from nucleo import fila_render
+            tipo = (p.imagem_mime or "").split(";")[0].strip().lower().replace("image/jpg", "image/jpeg")
+            if m_render.group(1).lower() == "addperson":
+                aviso = fila_render.adicionar_pessoa(db, conta, "bella", conteudo, tipo, m_render.group(2))
+            else:
+                aviso = fila_render.base_de_upload(db, conta, conteudo, tipo)
+            texto_aviso = _sem_marcacao(aviso)
+            saida = {"texto": texto_aviso, "falar": texto_aviso[:fala.MAX_CARACTERES], "opcoes": []}
+            mensagens = [{"texto": aviso}]
+            if p.voz_separada:
+                saida["voz_id"] = _guardar_fala(conta, mensagens, saida["falar"], False)
+            else:
+                saida.update(_preparar_voz(mensagens, saida["falar"], False, True))
+            return saida
         mime = (p.imagem_mime or "").split(";")[0].strip().lower()
         referencia_anexa = ("image/jpeg" if mime == "image/jpg" else mime, p.imagem_base64)
         if pedido is None:

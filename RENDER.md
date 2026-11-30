@@ -327,6 +327,25 @@ Models); um segundo passe só na cabeça (nó "Qwen 2.1 Ref Head Detailer", com 
 referência; e, a longo prazo, um LoRA de identidade por modelo. Para `/fotoedit`, `/promptroupa` e `/removeroupa`
 (edições no mesmo enquadramento), o "Qwen-Image 2.1 Consistency LoRA" (152 MB, sem nó extra) evita a imagem deslocar.
 
+## Várias referências e /addperson (30/11/2026)
+
+**Contrato:** campos de imagem extras no manifesto (`ref1`, `ref2`...; `"tipo": "imagem"`, `"obrigatorio": false`,
+`"papel"`). O `/api/render/proximo` diz quantas vieram (`"refs": n`) e o agente baixa cada uma em
+`GET /api/render/{id}/ref/{n}`; a que não veio recebe a própria foto base. As referências ficam em
+`dados/render/<conta>/<id>_ref<n>.<ext>` e são apagadas quando o pedido termina.
+
+**`/prompt` e `/promptcriativo`** passaram para o workflow `cena` (Claude Code, 30/11): ref1/ref2 = a base repetida.
+No teste dele as fotos extras do rosto quase não mudaram a identidade (0,796 contra 0,789 com a base repetida), por
+isso o servidor ainda não manda fotos do Solo Models nesses campos.
+
+**`/addperson`:** foto da pessoa com a legenda `/addperson [onde fica e o que faz]` (WhatsApp, Telegram ou Bella.exe).
+A IA de texto vê a foto base e a da pessoa e escreve a instrução ("Add the person from image 2 into image 1", a pessoa
+descrita, posição e interação; sem pedido, ela escolhe uma posição natural). A foto da pessoa vai como `ref1` para o
+workflow `adicionar` (a fazer pelo Claude Code). Uma pessoa por comando, até 3 adicionadas na corrente da base (4 na
+foto); `/base voltar` desfaz. Não vai para o Solo Prompts; o resultado vira a base. Pessoa que pareça menor: recusa.
+**A fazer:** pessoa entrando num vídeo (`/estender` ou `/continuar` + foto): o último quadro ganha a pessoa pelo
+`adicionar` e o trecho novo vai do último quadro ao quadro editado (MiniMax `fl2va`, primeiro e último quadro).
+
 ## Riscos e cuidados
 
 - **Idioma do prompt:** o workflow "modelo" (Qwen) aceita português. Um workflow futuro baseado em SDXL/Flux precisa

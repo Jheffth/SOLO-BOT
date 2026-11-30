@@ -675,6 +675,9 @@ def atender_texto(db: Session, canal: str, origem: str, texto: str,
     if cmd in ("/fotoedit", "/animafoto", "/estender", "/continuar", "/removeroupa"):
         from nucleo import fila_render
         return Resposta().diz(fila_render.pedir(db, conta, canal, cmd[1:], resto))
+    if cmd == "/addperson":
+        return Resposta().diz("👥 Mande a foto da pessoa com a legenda `/addperson` e, se quiser, onde ela fica e o que "
+                              "faz: `/addperson sentado ao lado dela no sofá`. Uma pessoa por vez, até 3.")
     if cmd == "/base":
         from nucleo import fila_render
         texto_base, midia_base = fila_render.comando_base(db, conta, resto)
@@ -1577,6 +1580,10 @@ def atender_imagem(db: Session, canal: str, origem: str, conteudo: bytes, mime: 
     conta = conta_de(db, canal, origem)
     if not conta:
         return _boas_vindas()
+    m_add = re.match(r"^\s*/addperson\b[\s:,\-–]*(.*)$", legenda or "", re.I | re.S)
+    if m_add:                                                 # Solo Render: a pessoa da foto entra na foto base
+        from nucleo import fila_render
+        return Resposta().diz(fila_render.adicionar_pessoa(db, conta, canal, conteudo, mime, m_add.group(1)))
     if re.match(r"^\s*/base\b", legenda or "", re.I):        # Solo Render: esta foto vira a base do /fotoedit
         from nucleo import fila_render
         return Resposta().diz(fila_render.base_de_upload(db, conta, conteudo, mime))

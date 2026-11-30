@@ -104,7 +104,14 @@ class SoloBot:
 
     def baixar_base(self, pid: int):
         """(status, bytes|None): a foto base do pedido."""
-        req = urllib.request.Request(f"{self.url}/api/render/{pid}/base", method="GET",
+        return self._baixar(pid, f"/api/render/{pid}/base")
+
+    def baixar_ref(self, pid: int, n: int):
+        """(status, bytes|None): a referência extra n do pedido (ex.: a pessoa do /addperson)."""
+        return self._baixar(pid, f"/api/render/{pid}/ref/{n}")
+
+    def _baixar(self, pid: int, caminho: str):
+        req = urllib.request.Request(f"{self.url}{caminho}", method="GET",
                                      headers={"X-Render-Token": self.token, "User-Agent": "solo-render/1"})
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as r:
@@ -112,7 +119,7 @@ class SoloBot:
         except urllib.error.HTTPError as e:
             return e.code, None
         except (urllib.error.URLError, OSError) as e:
-            log.warning("Solo Bot fora do alcance (base %s): %s", pid, e)
+            log.warning("Solo Bot fora do alcance (%s): %s", caminho, e)
             return 0, None
 
     def proximo(self):
@@ -246,6 +253,9 @@ class Agente:
             elif wf.precisa_de_base():
                 foto_base = self._baixar_base(pid)
                 valores["imagem"] = self._enviar_base(pid, foto_base)
+                vindas = int(pedido.get("refs") or 0)
+                for n, campo in enumerate(wf.referencias(), 1):   # sem a referência n, vai a própria base
+                    valores[campo] = self._enviar_ref(pid, n) if n <= vindas else valores["imagem"]
             pronto, usados = wf.montar(valores)
             prompt_id = self.comfy.enfileirar(pronto)
             estimado = float(wf.manifesto.get("tempo_estimado_s") or 120)
@@ -319,6 +329,13 @@ class Agente:
         except Exception:  # noqa: BLE001 — sem a correção, vai o vídeo como veio
             log.warning("Pedido #%s: não consegui acertar a cor do vídeo", pid, exc_info=True)
             return video
+
+    def _enviar_ref(self, pid: int, n: int) -> str:
+        st, conteudo = self.bot.baixar_ref(pid, n)
+        if st != 200 or not conteudo:
+            raise ErroComfy(f"não consegui baixar a referência {n} do Solo Bot (HTTP {st})")
+        ext = ".png" if conteudo[:8] == b"\x89PNG\r\n\x1a\n" else ".webp" if conteudo[8:12] == b"WEBP" else ".jpg"
+        return self.comfy.enviar_imagem(conteudo, f"ref{n}_{pid}{ext}")
 
     def _enviar_base(self, pid: int, conteudo: bytes = None) -> str:
         """Sobe a foto base para o ComfyUI (baixa do Solo Bot se não veio). Devolve o nome para o nó Load Image."""

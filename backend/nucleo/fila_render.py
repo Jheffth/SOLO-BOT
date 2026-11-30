@@ -37,9 +37,10 @@ log = logging.getLogger("solobot.render")
 
 # Categoria do prompt → pasta do workflow em tools/solo_render/workflows/. O /promptroupa veste a foto base
 # (ou a capa da modelo selecionada no Solo Models) pelo workflow de edição.
-WORKFLOWS = {"modelo": "modelo", "roupa": "edicao", "cosplay": "edicao", "realismo": "edicao", "criativo": "edicao"}
+WORKFLOWS = {"modelo": "modelo", "roupa": "edicao", "cosplay": "edicao", "realismo": "cena", "criativo": "cena"}
 # Comandos da sessão de edição → (workflow, o que ele devolve).
 EDICOES = {"fotoedit": ("edicao", "imagem"), "removeroupa": ("edicao", "imagem"),   # /removeroupa: atalho do /fotoedit
+           "addperson": ("adicionar", "imagem"),                                      # foto da pessoa = ref1
            "animafoto": ("video_mystic", "video"),
            "estender": ("video_mystic", "video"),     # /estender: último quadro do vídeo base → clipe novo → emendado
            "continuar": ("video_mystic", "video")}    # /continuar: igual, mas a IA escreve o prompt pela história
@@ -355,7 +356,7 @@ def _entregar(db: Session, p: RenderPedido, texto: str, midia=None) -> bool:
 
 def _avisar_pronto(db: Session, p: RenderPedido, midia: dict) -> bool:
     titulo = p.titulo or "seu prompt"
-    if p.comando in ("fotoedit", "removeroupa"):
+    if p.comando in ("fotoedit", "removeroupa", "addperson"):
         texto = f"📸 Edição pronta: *{titulo}*. Ela é a nova foto base (`/base voltar` desfaz)."
     elif p.comando == "animafoto":
         texto = f"🎬 Vídeo pronto ({_total(p)} s): *{titulo}*. Continue com `/estender ...`."
@@ -379,7 +380,7 @@ def _avisar_pronto(db: Session, p: RenderPedido, midia: dict) -> bool:
 def _avisar_erro(db: Session, p: RenderPedido) -> bool:
     titulo = p.titulo or "seu prompt"
     if p.comando in EDICOES:
-        oque = {"fotoedit": "a edição", "removeroupa": "a edição", "estender": "a extensão do vídeo", "continuar": "a continuação do vídeo"}.get(p.comando, "o vídeo")
+        oque = {"fotoedit": "a edição", "removeroupa": "a edição", "addperson": "a pessoa nova", "estender": "a extensão do vídeo", "continuar": "a continuação do vídeo"}.get(p.comando, "o vídeo")
         return _entregar(db, p, f"⚠️ Não consegui fazer {oque} *{titulo}* no ComfyUI: {p.erro or 'erro desconhecido'}.")
     return _entregar(db, p, f"⚠️ Não consegui gerar a foto de *{titulo}* no ComfyUI: {p.erro or 'erro desconhecido'}. "
                             "O prompt continua salvo no Solo Prompts.")
@@ -389,7 +390,7 @@ def _avisar_erro(db: Session, p: RenderPedido) -> bool:
 _ROTULOS = {"pendente": "⏳ na fila", "rodando": "🎨 gerando", "pronto": "✅ pronta", "erro": "⚠️ erro", "cancelado": "🚫 cancelado"}
 
 
-_ICONES = {"fotoedit": "✏️ ", "removeroupa": "🩱 ", "animafoto": "🎬 ", "estender": "⏩ ", "continuar": "🤖 ", "roupa": "👗 ", "cosplay": "🎭 ", "realismo": "📸 ", "criativo": "📸 "}
+_ICONES = {"fotoedit": "✏️ ", "removeroupa": "🩱 ", "animafoto": "🎬 ", "estender": "⏩ ", "continuar": "🤖 ", "roupa": "👗 ", "cosplay": "🎭 ", "addperson": "👥 ", "realismo": "📸 ", "criativo": "📸 "}
 
 
 def _linha(p: RenderPedido) -> str:
@@ -456,6 +457,40 @@ def _guardar(p: RenderPedido, conteudo: bytes, mime: str) -> None:
         p.arquivo = f"{p.conta_id}/{nome}"
     except OSError:
         log.exception("Render #%s: não consegui guardar o resultado em %s", p.id, config.RENDER_DIR)
+
+
+def _arquivo_ref(p: RenderPedido, n: int) -> Optional[Path]:
+    pasta = Path(config.RENDER_DIR) / str(p.conta_id)
+    for alvo in sorted(pasta.glob(f"{p.id}_ref{n}.*")) if pasta.is_dir() else []:
+        return alvo
+    return None
+
+
+def refs_do_pedido(p: RenderPedido) -> int:
+    """Quantas referências extras (ref1, ref2...) o pedido trouxe; as que faltam o agente preenche com a base."""
+    n = 0
+    while _arquivo_ref(p, n + 1):
+        n += 1
+    return n
+
+
+def _guardar_ref(p: RenderPedido, n: int, conteudo: bytes, mime: str) -> bool:
+    try:
+        pasta = Path(config.RENDER_DIR) / str(p.conta_id)
+        pasta.mkdir(parents=True, exist_ok=True)
+        (pasta / f"{p.id}_ref{n}.{_EXT.get(mime, 'jpg')}").write_bytes(conteudo)
+        return True
+    except OSError:
+        log.exception("Render #%s: não consegui guardar a referência %s", p.id, n)
+        return False
+
+
+def arquivo_da_ref(db: Session, pedido_id: int, n: int) -> Path:
+    """Para o agente: a referência n do pedido que ele está rodando."""
+    alvo = _arquivo_ref(_do_agente(db, pedido_id), n)
+    if not alvo:
+        raise ErroRender(f"este pedido não tem a referência {n}")
+    return alvo
 
 
 def _guardar_quadro(p: RenderPedido, b64: str) -> None:
@@ -610,6 +645,15 @@ def limpar_arquivos(db: Session, conta_id: int) -> int:
                 continue
             p.arquivo = None
             apagados += 1
+    pasta = Path(config.RENDER_DIR) / str(conta_id)      # referências de pedidos que já terminaram
+    abertos = {i for (i,) in db.query(RenderPedido.id).filter(RenderPedido.conta_id == conta_id,
+                                                              RenderPedido.status.in_(("pendente", "rodando")))}
+    for alvo in pasta.glob("*_ref*.*") if pasta.is_dir() else []:
+        try:
+            if int(alvo.name.split("_ref", 1)[0]) not in abertos:
+                alvo.unlink(missing_ok=True)
+        except (ValueError, OSError):
+            continue
     if apagados:
         db.commit()
     return apagados
@@ -683,6 +727,97 @@ def base_de_upload(db: Session, conta: Conta, conteudo: bytes, mime: str) -> str
     db.commit()
     limpar_arquivos(db, conta.id)
     return "🖼️ Pronto: esta é a foto base. Agora `/fotoedit ...` edita e `/animafoto ...` anima."
+
+
+# ── /addperson: põe a pessoa de uma foto na foto base ───────────────
+MAX_PESSOAS = 3              # pessoas adicionadas na corrente de uma base (4 na foto, com a modelo)
+
+INSTRUCAO_ADDPERSON = """You write ONE English instruction for an image-editing model (Qwen Image Edit) that receives two
+pictures: image 1 is the current photo (the scene, with the woman and anyone already there) and image 2 shows a person
+to ADD to image 1. You receive the same pictures (the first attached is image 1, the second is image 2; if only one is
+attached it is image 2) and, maybe, a short request in Portuguese saying where the person goes and what they do.
+Write, in this order:
+1. "Add the person from image 2 into image 1." then describe that person in concrete visual terms so the editor keeps
+   their identity: apparent sex, build, height compared to the woman, skin tone, hair (color, length, style), facial
+   hair, and their clothing as in image 2 (unless the request changes it). If image 2 has several people, use the most
+   prominent one and say so;
+2. where they are in the scene and what they do, following the request; with no request, choose a natural position
+   next to the woman with a light, natural interaction that fits the scene;
+3. "Match the lighting, color, perspective, focus and scale of image 1; realistic contact and shadows.";
+4. "Keep everyone already in image 1 (faces, bodies, poses, clothing), the background, the lighting and the framing
+   exactly the same."
+Keep exactly the level of nudity or explicitness the request describes; do not add, soften or censor anything.
+Adults only: if the person in image 2 looks under 18, or the request involves a minor, answer only with one line
+starting with "RECUSA:" and a short reason. At most 220 words. Answer only with the instruction, no quotes, no comments."""
+
+
+def _pessoas_adicionadas(db: Session, base: Optional[RenderPedido]) -> int:
+    n, p, passos = 0, base, 0
+    while p and passos < 40:
+        if p.comando == "addperson":
+            n += 1
+        p = db.get(RenderPedido, p.base_id) if p.base_id else None
+        passos += 1
+    return n
+
+
+def adicionar_pessoa(db: Session, conta: Conta, canal: str, conteudo: bytes, mime: str, pedido: str = "") -> str:
+    """Foto enviada com a legenda /addperson [onde e o que faz]: a pessoa entra na foto base (uma por vez, até 3)."""
+    if not conta.admin:
+        return "🔒 A sessão de edição do ComfyUI é só do Arquiteto, por enquanto."
+    if not ligado(conta):
+        return "🎨 Ligue antes a foto automática com `/autorender ligar`."
+    from canais import midia as _midia
+    foto = _midia.validar({"base64": base64.b64encode(conteudo).decode("ascii"), "mime": mime})
+    if not foto or foto["tipo"] != "imagem":
+        return "🖼️ A foto da pessoa precisa ser JPG, PNG ou WebP."
+    pedido = re.sub(r"\s+", " ", pedido or "").strip()
+    if _tem_termo_de_menor(pedido):
+        return "🚫 Não faço edições que sugiram menor de idade."
+    modelo = _selecionado(conta)
+    base = base_atual(db, conta, modelo)
+    usou = None
+    if not base and not _ha_base_ou_foto_a_caminho(db, conta, modelo):
+        usou = base = base_da_modelo(db, conta, modelo)
+        if not base:
+            return ("🖼️ Não há foto base para pôr a pessoa. Gere uma com `/promptmodelo`, mande uma foto com a legenda "
+                    "`/base` ou escolha uma modelo no Solo Models.")
+    if base and _pessoas_adicionadas(db, base) >= MAX_PESSOAS:
+        return (f"👥 Esta foto já tem {MAX_PESSOAS} pessoas adicionadas (4 com a modelo), o limite. "
+                "Volte uma base com `/base voltar` para trocar alguém.")
+    imagens = []
+    alvo = caminho(base) if base else None
+    if alvo:
+        imagens.append((_MIME_EXT.get(alvo.suffix.lower(), "image/jpeg"), base64.b64encode(alvo.read_bytes()).decode("ascii")))
+    imagens.append((foto["mime"], foto["base64"]))
+    try:
+        from nucleo import grok
+        saida = grok.gerar(INSTRUCAO_ADDPERSON, "Request: " + (pedido or "(none: choose a natural position)"),
+                           max_tokens=700, temperatura=.3, timeout=45, imagens=imagens)
+    except Exception:  # noqa: BLE001
+        log.exception("Falha ao escrever a instrução do /addperson")
+        saida = None
+    saida = re.sub(r"^```[a-z]*\s*|\s*```$", "", (saida or "").strip()).strip().strip('"“”').strip()
+    if saida.upper().startswith("RECUSA"):
+        return "🚫 Não dá para adicionar essa pessoa: " + saida.split(":", 1)[-1].strip()
+    if not saida or len(saida) > 3000:
+        return "⚠️ A IA não conseguiu descrever a pessoa agora. Tente de novo em instantes."
+    if _tem_termo_de_menor(saida):
+        return "🚫 Não faço edições que sugiram menor de idade."
+    p = RenderPedido(conta_id=conta.id, workflow=EDICOES["addperson"][0], comando="addperson", tipo="imagem",
+                     prompt_solo_id="", usuario_solo_id="", titulo=("+ pessoa: " + (pedido or "na cena"))[:120],
+                     positivo=saida, negativo=None, canal=(canal or None) and canal[:16], modelo_id=modelo)
+    db.add(p)
+    db.flush()
+    if not _guardar_ref(p, 1, base64.b64decode(foto["base64"]), foto["mime"]):
+        db.rollback()
+        return "⚠️ Não consegui guardar a foto da pessoa no servidor."
+    db.commit()
+    na_frente = db.query(RenderPedido).filter(RenderPedido.status.in_(("pendente", "rodando")),
+                                              RenderPedido.id < p.id).count()
+    fila = f" ({na_frente} na frente)" if na_frente else ""
+    extra = f" Sem foto base, usei a {usou.titulo}." if usou else ""
+    return f"👥 Pessoa `#{p.id}` na fila{fila}: a foto com ela chega aqui quando o ComfyUI terminar.{extra}"
 
 
 # ── /fotoedit e /animafoto ──────────────────────────────────────────
@@ -765,7 +900,8 @@ in the NEW scene the prompt describes. The prompt was written for another genera
 movement, "spicy mode" or a reference image. You may also receive the PHOTO being edited: use it only to see what she
 is wearing now and what must go.
 Write, in this order:
-1. "Recreate this same woman in a new photo." then the new scene in concrete visual terms: the place and background,
+1. "Recreate the woman from image 1 in a new photo. Images 2 and 3 show the same woman: use them only as reference
+   for her face and identity." then the new scene in concrete visual terms: the place and background,
    the light, the camera (front smartphone camera selfie look, vertical 9:16, framed from the head to the thighs,
    camera slightly above chest level), her gesture and posture, her expression, and her NEW outfit piece by piece
    (fabric, color, cut, fit);

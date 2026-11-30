@@ -846,7 +846,89 @@ def test_prompt_realismo_recria_a_cena_na_base_sem_a_tag_do_video(cliente, caixa
     assert pid and chamadas[0][0] == fila_render.INSTRUCAO_CENA
     assert "Spicy mode" not in chamadas[0][1] and "não cruzar as pernas." in chamadas[0][1]
     r = cliente.post("/api/render/proximo", headers=_h()).json()
-    assert r["comando"] == "realismo" and r["workflow"] == "edicao" and r["base"] is True
+    assert r["comando"] == "realismo" and r["workflow"] == "cena" and r["base"] is True
     assert cliente.post(f"/api/render/{pid}/concluir", headers=_h(), json={"base64": FOTO, "mime": "image/jpeg"}).status_code == 200
     assert solo_prompts[0][0] == "prompts/p9/imagem"
     assert [e for e in caixa if e[0] == "telegram" and "Cena pronta" in e[2]]
+
+
+# ── /addperson ──────────────────────────────────────────────────────
+PESSOA = b"\x89PNG\r\n\x1a\n" + b"P" * 64
+
+
+def _ia_addperson(monkeypatch, saida="Add the person from image 2 into image 1. A tall man with a short beard..."):
+    from nucleo import grok
+    chamadas = []
+    monkeypatch.setattr(grok, "gerar", lambda instrucao, texto, **k: chamadas.append((instrucao, texto, k.get("imagens"))) or saida)
+    return chamadas
+
+
+def test_addperson_poe_a_pessoa_como_ref1(cliente, solo_prompts, monkeypatch):
+    chamadas = _ia_addperson(monkeypatch)
+    cid = _conta()
+    _pronto(cliente, _pedido(cid))
+    db, conta = _db_conta(cid)
+    resposta = fila_render.adicionar_pessoa(db, conta, "telegram", PESSOA, "image/png", "sentado ao lado dela")
+    assert "👥" in resposta and "na fila" in resposta
+    instrucao, texto, imagens = [c for c in chamadas if c[0] == fila_render.INSTRUCAO_ADDPERSON][0]
+    assert "sentado ao lado dela" in texto
+    assert len(imagens) == 2 and imagens[1][0] == "image/png"                # a base e a pessoa, nessa ordem
+    p = db.query(RenderPedido).filter(RenderPedido.comando == "addperson").one()
+    assert p.workflow == "adicionar" and p.titulo == "+ pessoa: sentado ao lado dela" and fila_render.refs_do_pedido(p) == 1
+    db.close()
+    r = cliente.post("/api/render/proximo", headers=_h()).json()
+    assert r["comando"] == "addperson" and r["base"] is True and r["refs"] == 1
+    assert cliente.get(f"/api/render/{r['id']}/ref/1", headers=_h()).content == PESSOA
+    assert cliente.get(f"/api/render/{r['id']}/ref/2", headers=_h()).status_code == 404
+    assert cliente.post(f"/api/render/{r['id']}/concluir", headers=_h(), json={"base64": FOTO, "mime": "image/jpeg"}).status_code == 200
+    db = SessionLocal()
+    assert fila_render.refs_do_pedido(db.get(RenderPedido, r["id"])) == 0      # a foto da pessoa sai depois de pronta
+    db.close()
+
+
+def test_addperson_limite_de_tres(cliente, solo_prompts, monkeypatch):
+    _ia_addperson(monkeypatch)
+    cid = _conta()
+    _pronto(cliente, _pedido(cid))
+    for _ in range(3):
+        db, conta = _db_conta(cid)
+        assert "na fila" in fila_render.adicionar_pessoa(db, conta, "telegram", PESSOA, "image/png")
+        db.close()
+        r = cliente.post("/api/render/proximo", headers=_h()).json()
+        cliente.post(f"/api/render/{r['id']}/concluir", headers=_h(), json={"base64": FOTO, "mime": "image/jpeg"})
+    db, conta = _db_conta(cid)
+    assert "limite" in fila_render.adicionar_pessoa(db, conta, "telegram", PESSOA, "image/png")
+    fila_render.comando_base(db, conta, "voltar")                              # uma base antes: volta a caber
+    assert "na fila" in fila_render.adicionar_pessoa(db, conta, "telegram", PESSOA, "image/png")
+    db.close()
+
+
+def test_addperson_recusa_e_sem_base(cliente, solo_prompts, monkeypatch):
+    _ia_addperson(monkeypatch, "RECUSA: a pessoa parece menor de idade")
+    cid = _conta()
+    db, conta = _db_conta(cid)
+    assert "Não há foto base" in fila_render.adicionar_pessoa(db, conta, "telegram", PESSOA, "image/png")
+    db.close()
+    _pronto(cliente, _pedido(cid))
+    db, conta = _db_conta(cid)
+    assert fila_render.adicionar_pessoa(db, conta, "telegram", PESSOA, "image/png").startswith("🚫")
+    assert fila_render.adicionar_pessoa(db, conta, "telegram", PESSOA, "image/png", "a menina").startswith("🚫")
+    assert db.query(RenderPedido).filter(RenderPedido.comando == "addperson").count() == 0
+    db.close()
+
+
+def test_addperson_pela_legenda_da_foto(cliente, solo_prompts, monkeypatch):
+    from nucleo import roteador
+    _ia_addperson(monkeypatch)
+    cid = _conta()
+    _pronto(cliente, _pedido(cid))
+    db = SessionLocal()
+    r = roteador.atender_imagem(db, "telegram", f"telegram-{cid}-0", PESSOA, "image/png", legenda="/addperson abraçando ela")
+    assert "👥" in r.mensagens[0]["texto"]
+    assert "Mande a foto" in roteador.atender_texto(db, "telegram", f"telegram-{cid}-0", "/addperson").mensagens[0]["texto"]
+    db.close()
+
+
+def test_prompt_usa_o_workflow_cena():
+    assert fila_render.WORKFLOWS["realismo"] == fila_render.WORKFLOWS["criativo"] == "cena"
+    assert "image 1" in fila_render.INSTRUCAO_CENA and "Images 2 and 3" in fila_render.INSTRUCAO_CENA

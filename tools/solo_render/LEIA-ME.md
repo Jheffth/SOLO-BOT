@@ -99,3 +99,9 @@ o primeiro `.mp4` em `gifs`, `videos` ou `images` do nó (Video Combine / Save V
 
 Depois ligue o comando ao workflow no servidor: `/promptmodelo` → `WORKFLOWS`, `/fotoedit` e `/animafoto` → `EDICOES`
 em `backend/nucleo/fila_render.py`. `INICIAR_RENDER.bat --teste` confere se o manifesto aponta para nós que existem.
+
+## Referências extras (30/11/2026)
+
+Campos de imagem além de `imagem` (`ref1`, `ref2`...) com `"obrigatorio": false`. O pedido traz `"refs": n`; o agente
+baixa as `n` primeiras em `GET /api/render/{id}/ref/{n}` e sobe para o ComfyUI como `ref<n>_<id>.<ext>`. Campo sem
+referência recebe a mesma foto base. Ex.: workflow `cena` (ref1/ref2 = rosto) e `adicionar` (ref1 = a pessoa nova).
