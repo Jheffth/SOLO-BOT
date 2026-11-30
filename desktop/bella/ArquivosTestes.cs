@@ -113,7 +113,8 @@ namespace Bella {
                 Check(files.Atender("excluir pasta "+Aspas(permitida)).CodigoVoz=="erro","pasta principal de acesso nao e excluida");
                 linkCriado=CreateSymbolicLink(link,fora,3);
                 if(linkCriado) {
-                    Check(files.Atender("abrir arquivo "+Aspas(Path.Combine(link,"externo.pdf"))).CodigoVoz=="erro","link nao escapa da pasta escolhida");
+                    int antesLink=abertos.Count; r=files.Atender("abrir arquivo "+Aspas(Path.Combine(link,"externo.pdf")));
+                    Check(r.CodigoVoz!="aberto" && abertos.Count==antesLink,"link nao escapa da pasta escolhida");
                     r=files.Atender("/arquivos buscar arquivo externo em "+Aspas(permitida));
                     Check(r.CodigoVoz=="vazio","busca nao segue links");
                 }
