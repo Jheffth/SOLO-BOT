@@ -243,6 +243,7 @@ class RenderPedido(Base):
     base_id = Column(Integer, nullable=True)                    # a foto base usada (outro RenderPedido), escolhida ao reservar
     duracao = Column(Integer, nullable=True)                    # vídeo: segundos do clipe gerado
     video_total = Column(Integer, nullable=True)                # vídeo: segundos do arquivo entregue (/estender soma ao anterior)
+    modelo_id = Column(String(64), nullable=True)               # Solo Models: de quem é o rosto (vazio = de nenhuma modelo)
     arquivo = Column(String(200), nullable=True)                # resultado guardado em RENDER_DIR (relativo)
     prompt_solo_id = Column(String(64), nullable=False)         # id do prompt no Solo Prompts
     usuario_solo_id = Column(String(64), nullable=False)        # o usuário dono no Solo Prompts (vínculo `prompts`)
@@ -383,7 +384,7 @@ def _migrar():
       · contas.prompt_suave — "Sem sensualização" nos prompts de imagem
       · contas.prompt_comfy — Modo ComfyUI nos prompts de imagem
       · contas.render_auto — Solo Render: foto automática do /promptmodelo
-      · contas.render_base_id e render_pedidos.{comando, tipo, base_id, duracao, arquivo} — sessão de edição
+      · contas.render_base_id e render_pedidos.{comando, tipo, base_id, duracao, arquivo, modelo_id} — sessão de edição
     """
     from sqlalchemy import inspect, text
     insp = inspect(engine)
@@ -411,7 +412,8 @@ def _migrar():
         if "render_pedidos" in insp.get_table_names():          # Solo Render: sessão de edição (/fotoedit, /animafoto)
             rp = {c["name"] for c in insp.get_columns("render_pedidos")}
             for nome, tipo in (("comando", "VARCHAR(16)"), ("tipo", "VARCHAR(8)"), ("base_id", "INTEGER"),
-                               ("duracao", "INTEGER"), ("arquivo", "VARCHAR(200)"), ("video_total", "INTEGER")):
+                               ("duracao", "INTEGER"), ("arquivo", "VARCHAR(200)"), ("video_total", "INTEGER"),
+                               ("modelo_id", "VARCHAR(64)")):
                 if nome not in rp:
                     con.execute(text(f"ALTER TABLE render_pedidos ADD COLUMN {nome} {tipo}"))
         if engine.dialect.name == "postgresql" and not colunas.get("email", {}).get("nullable", True):

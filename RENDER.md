@@ -264,6 +264,26 @@ prompt. `/continuar` sozinho deixa a IA escolher a próxima ação; `/continuar 
   um `/animafoto` novo começa outra história. Dá para misturar `/estender` e `/continuar` na mesma corrente.
 - **Falha da IA** (sem resposta, recusa ou erro): nada entra na fila; o chat sugere `/estender <o que acontece>`.
 
+## /promptroupa e a ligação com o Solo Models (29/11/2026)
+
+O `/promptroupa` continua criando o prompt de roupa genérico (serve para qualquer modelo) e salvando no Solo Prompts.
+Com `/autorender` ligado, a foto do card mostra a roupa vestida:
+
+- **Workflow:** o mesmo `edicao` (Qwen-Image 2.1 Edit). Nada muda no PC nem no agente.
+- **Texto:** o prompt NÃO passa pela "versão ComfyUI" (aquela é de geração do zero e redesenharia a cena). A IA de
+  texto (`INSTRUCAO_ROUPA`) o converte numa instrução de edição em inglês: "Change only her outfit..." + cada peça +
+  as travas de preservação. Se a IA falhar, vai o texto como veio (o Qwen lê português).
+- **Quem é vestida (nesta ordem):** a foto base; senão a capa da modelo selecionada no Solo Models; senão outra foto
+  de nível 0 da galeria dela; senão o prompt fica só salvo e o bot avisa.
+- **A foto do Models é copiada na hora do pedido** (`workflow="models"`, `comando="base"`) e vira a base.
+- **Resultado:** vai para o espaço da foto do prompt no Solo Prompts e vira a nova base.
+- **Base por modelo:** `render_pedidos.modelo_id` guarda de quem é o rosto (vazio = de nenhuma modelo: /promptmodelo,
+  /base enviada, fotos antigas). A foto com o rosto de outra modelo nunca serve de base para a selecionada. O
+  pedido guarda a modelo selecionada ao entrar; ao reservar, passa a guardar a dona do rosto da base escolhida.
+- **O mesmo plano B vale para /fotoedit e /animafoto:** sem base, usam a capa da modelo selecionada.
+- **Depois:** salvar os resultados direto na galeria da modelo no Solo Models (precisa de endpoint de envio no Models
+  e da decisão do nível de cada foto).
+
 ## Riscos e cuidados
 
 - **Idioma do prompt:** o workflow "modelo" (Qwen) aceita português. Um workflow futuro baseado em SDXL/Flux precisa

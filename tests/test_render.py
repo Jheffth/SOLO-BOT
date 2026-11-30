@@ -112,7 +112,7 @@ def test_so_enfileira_modelo_de_conta_ligada_e_prompt_novo():
     ligada, desligada, comum = _conta(), _conta(render=False), _conta(admin=False)
     assert _pedido(ligada)
     assert _pedido(desligada) is None and _pedido(comum) is None
-    assert fila_render.enfileirar(ligada, "roupa", "p2", "7", "T", "texto") is None
+    assert fila_render.enfileirar(ligada, "pose", "p2", "7", "T", "texto") is None
     assert fila_render.enfileirar(ligada, "modelo", "p3", "7", "T", "texto", criado=False) is None
     assert fila_render.enfileirar(ligada, "modelo", "", "7", "T", "texto") is None
 
@@ -655,4 +655,124 @@ def test_continuar_ve_o_ultimo_quadro_e_cai_para_so_historia(cliente, solo_promp
     db.commit()
     fila_render.limpar_arquivos(db, cid)
     assert not q.exists()
+    db.close()
+
+
+# ── /promptroupa e a ligação com o Solo Models ──────────────────────
+FOTO_MODELS = base64.b64encode(b"\xff\xd8\xff" + b"M" * 64).decode()
+
+
+@pytest.fixture()
+def models_fake(monkeypatch):
+    """O Solo Models de mentira: a modelo selecionada, a capa e a galeria de nível 0."""
+    from nucleo import models, models_galeria
+    estado = {"sel": "bella-id", "capa": "capa-1", "fotos": ["capa-1", "foto-2"], "baixadas": [], "falha": set()}
+    monkeypatch.setattr(models, "selecionado", lambda conta_id: estado["sel"])
+    monkeypatch.setattr(models, "pacote", lambda conta, ident, fresco=False: {"nome": "Bella", "galeria": {"capa": estado["capa"]}})
+    monkeypatch.setattr(models_galeria, "catalogo", lambda conta, perfil, tipo=None: [{"id": i, "tipo": "imagem", "nivel": 0} for i in estado["fotos"]])
+
+    def baixar(ident, tipo, miniatura=False):
+        if ident in estado["falha"]:
+            raise models.ErroModels("falhou")
+        estado["baixadas"].append((ident, miniatura))
+        return {"base64": FOTO_MODELS, "mime": "image/jpeg", "tipo": "imagem"}
+    monkeypatch.setattr(models_galeria, "baixar", baixar)
+    return estado
+
+
+def _roupa_ingles(monkeypatch, saida="Change only her outfit. A black lace slip dress. Keep everything else the same."):
+    from nucleo import grok
+    chamadas = []
+    monkeypatch.setattr(grok, "gerar", lambda instrucao, texto, **k: chamadas.append((instrucao, texto)) or saida)
+    return chamadas
+
+
+def test_promptroupa_sem_base_e_sem_modelo_so_avisa(caixa, monkeypatch):
+    _roupa_ingles(monkeypatch)
+    cid = _conta()
+    assert fila_render.enfileirar(cid, "roupa", "r1", "7", "Vestido preto", "A roupa é um vestido preto", canal="telegram") is None
+    db = SessionLocal()
+    assert db.query(RenderPedido).count() == 0
+    db.close()
+    assert [e for e in caixa if e[0] == "telegram" and "sem foto" in e[2] and "Solo Models" in e[2]]
+
+
+def test_promptroupa_veste_a_capa_da_modelo_e_vai_ao_solo_prompts(cliente, caixa, solo_prompts, models_fake, monkeypatch):
+    chamadas = _roupa_ingles(monkeypatch)
+    cid = _conta()
+    texto = "Vista a pessoa da imagem de referência com a roupa descrita abaixo...\n\nNegative prompt: blurry"
+    pid = fila_render.enfileirar(cid, "roupa", "r1", "7", "Vestido de renda", texto, canal="telegram")
+    assert pid and chamadas[0][0] == fila_render.INSTRUCAO_ROUPA and "Negative prompt" not in chamadas[0][1]
+    assert models_fake["baixadas"] == [("capa-1", False)]                    # a capa, em tamanho cheio
+    db, conta = _db_conta(cid)
+    base = fila_render.base_atual(db, conta)
+    assert base.workflow == "models" and base.modelo_id == "bella-id" and base.titulo == "foto de Bella"
+    db.close()
+
+    r = cliente.post("/api/render/proximo", headers=_h()).json()
+    assert r["id"] == pid and r["workflow"] == "edicao" and r["comando"] == "roupa" and r["base"] is True
+    assert r["positivo"].startswith("Change only her outfit") and r["negativo"] is None
+    assert cliente.get(f"/api/render/{pid}/base", headers=_h()).content[:4] == b"\xff\xd8\xffM"
+    assert cliente.post(f"/api/render/{pid}/concluir", headers=_h(), json={"base64": FOTO, "mime": "image/jpeg"}).status_code == 200
+    assert solo_prompts == [("prompts/r1/imagem", {"usuario_id": "7", "base64": FOTO, "mime": "image/jpeg"})]
+    db, conta = _db_conta(cid)
+    nova = fila_render.base_atual(db, conta)
+    assert nova.id == pid and nova.modelo_id == "bella-id"                  # o rosto continua sendo da Bella
+    db.close()
+    assert [e for e in caixa if e[0] == "telegram" and "Roupa vestida" in e[2]]
+    assert "👗" in fila_render.comando(SessionLocal(), _db_conta(cid)[1])
+
+
+def test_promptroupa_usa_a_base_que_ja_existe(cliente, solo_prompts, models_fake, monkeypatch):
+    cid = _conta()
+    modelo = _pedido(cid)                                                  # /promptmodelo: rosto de nenhuma modelo
+    _pronto(cliente, modelo)
+    _roupa_ingles(monkeypatch)
+    pid = fila_render.enfileirar(cid, "roupa", "r1", "7", "Biquíni", "A roupa é um biquíni")
+    r = cliente.post("/api/render/proximo", headers=_h()).json()
+    assert r["id"] == pid and models_fake["baixadas"] == []
+    db = SessionLocal()
+    assert db.get(RenderPedido, pid).base_id == modelo
+    db.close()
+
+
+def test_sem_capa_usa_outra_foto_da_galeria(cliente, models_fake, monkeypatch):
+    models_fake["capa"], models_fake["fotos"] = None, ["foto-2"]
+    db, conta = _db_conta(_conta())
+    p = fila_render.base_da_modelo(db, conta, "bella-id")
+    assert p and models_fake["baixadas"] == [("foto-2", False)]
+    models_fake["fotos"] = []
+    assert fila_render.base_da_modelo(db, conta, "bella-id") is None
+    assert fila_render.base_da_modelo(db, conta, None) is None
+    db.close()
+
+
+def test_foto_de_outra_modelo_nao_serve_de_base(cliente, solo_prompts, models_fake, monkeypatch):
+    cid = _conta()
+    db, conta = _db_conta(cid)
+    bella = fila_render.base_da_modelo(db, conta, "bella-id")
+    assert fila_render.base_atual(db, conta).id == bella.id
+    models_fake["sel"] = "ana-id"                                           # trocou de modelo no Solo Models
+    db.expire_all()
+    assert fila_render.base_atual(db, conta) is None
+    assert "capa da modelo selecionada" in fila_render.comando_base(db, conta)[0]
+    db.close()
+    monkeypatch.setattr(fila_render, "traduzir", lambda texto, cmd: "EN " + texto)
+    db, conta = _db_conta(cid)
+    resposta = fila_render.pedir(db, conta, "telegram", "fotoedit", "sentada no balcão")
+    assert "usei a foto de Bella" in resposta                                # a "Ana" do teste também se chama Bella
+    ana = fila_render.base_atual(db, conta)
+    assert ana.modelo_id == "ana-id" and ana.id != bella.id
+    db.close()
+    r = cliente.post("/api/render/proximo", headers=_h()).json()
+    assert r["base"] is True
+    db = SessionLocal()
+    assert db.get(RenderPedido, r["id"]).base_id == ana.id and db.get(RenderPedido, r["id"]).modelo_id == "ana-id"
+    db.close()
+
+
+def test_fotoedit_sem_base_e_sem_models_fora_do_ar(models_fake):
+    models_fake["falha"] = {"capa-1", "foto-2"}
+    db, conta = _db_conta(_conta())
+    assert "escolha uma modelo no Solo Models" in fila_render.pedir(db, conta, "telegram", "fotoedit", "sentada")
     db.close()
