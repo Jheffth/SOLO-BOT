@@ -757,8 +757,14 @@ Write, in this order:
    prominent one and say so;
 2. where they are in the scene and what they do, following the request; with no request, choose a natural position
    next to the woman with a light, natural interaction that fits the scene;
-3. "Match the lighting, color, perspective, focus and scale of image 1; realistic contact and shadows.";
-4. "Keep everyone already in image 1 (faces, bodies, poses, clothing), the background, the lighting and the framing
+3. FRAMING (default): "The woman stays the main subject: same size, same position and same framing as in image 1; do
+   not zoom out, shrink or move her to make room. The new person enters from the edge of the frame and may be
+   partially out of frame (for example only the torso, hips, hands or legs visible), like a partner sharing her
+   shot." Write the visible part that fits the action (a man standing next to her bed shows from the chest or waist
+   down; his hand on her shoulder may be all that shows). Only when the request asks to see the whole person or their
+   face, describe them fully in frame (still without shrinking her more than needed);
+4. "Match the lighting, color, perspective, focus and scale of image 1; realistic contact and shadows.";
+5. "Keep everyone already in image 1 (faces, bodies, poses, clothing), the background, the lighting and the framing
    exactly the same."
 Keep exactly the level of nudity or explicitness the request describes; do not add, soften or censor anything.
 Adults only: if the person in image 2 looks under 18, or the request involves a minor, answer only with one line
