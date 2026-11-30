@@ -31,6 +31,7 @@ class Conta(Base):
     prompt_comfy = Column(Boolean, default=False, nullable=True)   # Modo ComfyUI: prompts de imagem em inglês para o ComfyUI (/comfymode)
     render_auto = Column(Boolean, default=False, nullable=True)    # Solo Render: o /promptmodelo gera a foto no ComfyUI do PC (/autorender)
     render_base_id = Column(Integer, nullable=True)               # Solo Render: a foto base (RenderPedido.id); 0 = limpa; vazio = a última pronta
+    render_video_id = Column(Integer, nullable=True)              # Solo Render: o vídeo base escolhido com /video <n>; vazio = o último pronto
     avisos_silencio_de = Column(String(5), nullable=True)    # "22:00" — ver nucleo/avisos.py
     avisos_silencio_ate = Column(String(5), nullable=True)   # "07:00"
     avisos_voz = Column(String(10), nullable=True)           # sistema (padrão) | sempre | nunca
@@ -410,6 +411,8 @@ def _migrar():
                                  + ("FALSE" if engine.dialect.name == "postgresql" else "0")))
         if "render_base_id" not in colunas:
             con.execute(text("ALTER TABLE contas ADD COLUMN render_base_id INTEGER"))
+        if "render_video_id" not in colunas:
+            con.execute(text("ALTER TABLE contas ADD COLUMN render_video_id INTEGER"))
         if "render_pedidos" in insp.get_table_names():          # Solo Render: sessão de edição (/fotoedit, /animafoto)
             rp = {c["name"] for c in insp.get_columns("render_pedidos")}
             for nome, tipo in (("comando", "VARCHAR(16)"), ("tipo", "VARCHAR(8)"), ("base_id", "INTEGER"),

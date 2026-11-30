@@ -324,7 +324,7 @@ def _ajuda_hub(db: Session, conta: Conta) -> Resposta:
         "▸ `/estilo GTA V` — a foto anexa vira arte nesse estilo (mesma pessoa, roupa e pose)",
         "▸ `/comfymode` — Modo ComfyUI: prompts em inglês com negative prompt (`ligar`, `desligar`, `status`)",
         *(["▸ `/autorender` — o `/promptmodelo` gera a foto no ComfyUI · `/render` fila (`cancelar N`)",
-           "▸ `/fotoedit ...` edita a foto base · `/removeroupa ...` · `/animafoto [8s] ...` anima · `/estender [8s] ...` continua o vídeo · `/continuar` a IA continua · `/base` (`voltar`, `limpar`)"] if conta.admin else []),
+           "▸ `/fotoedit ...` edita a foto base · `/removeroupa ...` · `/animafoto [8s] ...` anima · `/estender [8s] ...` continua · `/continuar` IA · `/base` (`voltar`, `limpar`) · `/video`"] if conta.admin else []),
         "    _A opção *Sem sensualização* (prompts neutros) fica no painel do Solo Bot._",
     ])
     bloco("🔊 VOZ DAS RESPOSTAS", [
@@ -678,6 +678,10 @@ def atender_texto(db: Session, canal: str, origem: str, texto: str,
     if cmd == "/addperson":
         return Resposta().diz("👥 Mande a foto da pessoa com a legenda `/addperson` e, se quiser, onde ela fica e o que "
                               "faz: `/addperson sentado ao lado dela no sofá`. Uma pessoa por vez, até 3.")
+    if cmd == "/video":
+        from nucleo import fila_render
+        texto_video, midia_video = fila_render.comando_video(db, conta, resto)
+        return Resposta().diz(texto_video, midia=midia_video)
     if cmd == "/base":
         from nucleo import fila_render
         texto_base, midia_base = fila_render.comando_base(db, conta, resto)

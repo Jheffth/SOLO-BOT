@@ -250,6 +250,12 @@ as 10 fotos mais novas de cada conta e nada com mais de 7 dias (a base atual nun
   a emenda acerta média e desvio de cada canal do trecho novo pelo último quadro do anterior (degrau de ~0,5 nível) e o
   `/animafoto` acerta o vídeo pela foto base. A emenda recodifica em CRF 16 (antes 18), para perder menos a cada trecho.
 
+- **Escolher o vídeo base (30/11/2026):** `/video` lista os últimos 10 vídeos prontos (número, duração, data, ◀ base);
+  `/video <n>` faz o vídeo n voltar a ser o vídeo base (`contas.render_video_id`), mesmo que o arquivo já tenha saído
+  do servidor: o `/api/render/proximo` manda o `base_id` e o agente emenda a partir da cópia em qualidade cheia do PC
+  (`resultados/<data>/render_<n>.mp4`). Cada vídeo pronto vira o vídeo base. O servidor passou a guardar os 40
+  resultados mais novos por conta (antes 10, que sumiam rápido com os quadros e referências da entrada de pessoa).
+
 ## /continuar: a IA escreve a continuação (29/11/2026)
 
 Mesmo motor do `/estender` (vídeo base, `video_mystic`, último quadro, emenda, sem limite de duração); muda quem escreve o

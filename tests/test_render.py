@@ -1021,3 +1021,31 @@ def test_video_continuado_sem_limite_por_padrao(cliente, solo_prompts, monkeypat
     assert config.RENDER_VIDEO_TOTAL_MAX_S == 0 and not fila_render._passa_do_limite(10_000)
     monkeypatch.setattr(config, "RENDER_VIDEO_TOTAL_MAX_S", 70)
     assert fila_render._passa_do_limite(71) and not fila_render._passa_do_limite(70)
+
+
+def test_video_escolhe_o_video_base_mesmo_sem_arquivo(cliente, solo_prompts, monkeypatch):
+    from pathlib import Path
+    from nucleo import roteador
+    cid = _conta()
+    primeiro = _video_com_quadro(cliente, cid, monkeypatch)
+    segundo = _video_com_quadro(cliente, cid, monkeypatch)
+    db, conta = _db_conta(cid)
+    assert fila_render.video_base_atual(db, conta).id == segundo
+    lista = fila_render.comando_video(db, conta)[0]
+    assert f"`#{segundo}`" in lista and "◀ base" in lista and f"`#{primeiro}`" in lista
+    caminho = fila_render.caminho(db.get(RenderPedido, primeiro))
+    Path(caminho).unlink()                                                     # saiu do servidor (limpeza)
+    texto = fila_render.comando_video(db, conta, str(primeiro))[0]
+    assert "voltou a ser o vídeo base" in texto and "cópia dele" in texto
+    assert fila_render.video_base_atual(db, conta).id == primeiro
+    assert "Não achei" in fila_render.comando_video(db, conta, "99999")[0]
+    fila_render.pedir(db, conta, "telegram", "estender", "ela acena")
+    db.close()
+    r = cliente.post("/api/render/proximo", headers=_h()).json()
+    assert r["comando"] == "estender" and r["base_id"] == primeiro                  # o agente usa a cópia local
+    assert cliente.post(f"/api/render/{r['id']}/concluir", headers=_h(),
+                        json={"base64": MP4, "mime": "video/mp4"}).status_code == 200
+    db, conta = _db_conta(cid)
+    assert fila_render.video_base_atual(db, conta).id == r["id"]                 # o resultado vira o vídeo base
+    assert "vídeo base" in roteador.atender_texto(db, "telegram", f"telegram-{cid}-0", f"/video {primeiro}").mensagens[0]["texto"]
+    db.close()

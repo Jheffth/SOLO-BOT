@@ -305,6 +305,10 @@ def concluir(db: Session, pedido_id: int, b64: str, mime: str, seed=None, segund
         conta = db.get(Conta, p.conta_id)
         if conta:
             conta.render_base_id = p.id
+    elif esperado == "video" and p.arquivo:     # o vídeo pronto vira o vídeo base
+        conta = db.get(Conta, p.conta_id)
+        if conta:
+            conta.render_video_id = p.id
     proximo = _etapa_seguinte(db, p) if p.comando == "quadro_pessoa" else None
     db.commit()
     limpar_arquivos(db, p.conta_id)
@@ -618,10 +622,19 @@ def _total(p: Optional[RenderPedido]) -> int:
     return int((p.video_total or p.duracao or 0) if p else 0)
 
 
+def _video_valido(p: Optional[RenderPedido], conta_id: int) -> bool:
+    return bool(p and p.conta_id == conta_id and p.status == "pronto" and p.tipo == "video")
+
+
 def video_base_atual(db: Session, conta: Optional[Conta]) -> Optional[RenderPedido]:
-    """O vídeo que o /estender continua: o último vídeo pronto da conta que ainda tem arquivo."""
+    """O vídeo que o /estender continua: o escolhido com /video <n> (mesmo sem o arquivo no servidor: o agente usa a
+    cópia em qualidade cheia do PC), senão o último vídeo pronto da conta que ainda tem arquivo."""
     if not conta:
         return None
+    if getattr(conta, "render_video_id", None):
+        p = db.get(RenderPedido, conta.render_video_id)
+        if _video_valido(p, conta.id):
+            return p
     for p in (db.query(RenderPedido).filter(RenderPedido.conta_id == conta.id, RenderPedido.status == "pronto",
                                            RenderPedido.tipo == "video", RenderPedido.arquivo.isnot(None))
               .order_by(RenderPedido.id.desc()).limit(10)):
@@ -686,6 +699,34 @@ def _como_midia(p: RenderPedido) -> Optional[dict]:
     mime = {v: k for k, v in _EXT.items()}.get(ext, "image/jpeg")
     return {"base64": base64.b64encode(alvo.read_bytes()).decode("ascii"), "mime": mime,
             "tipo": "video" if mime == "video/mp4" else "imagem", "legenda": (p.titulo or "")[:100], "spoiler": False}
+
+
+def comando_video(db: Session, conta: Conta, argumento: str = "") -> Tuple[str, Optional[dict]]:
+    """/video: lista os últimos vídeos e mostra o vídeo base · /video <n>: o vídeo n volta a ser o vídeo base."""
+    if not conta.admin:
+        return "🔒 A sessão de edição do ComfyUI é só do Arquiteto, por enquanto.", None
+    arg = (argumento or "").strip().lstrip("#")
+    if arg.isdigit():
+        p = db.get(RenderPedido, int(arg))
+        if not _video_valido(p, conta.id):
+            return f"🎬 Não achei um vídeo pronto `#{arg}` seu. Veja a lista com `/video`.", None
+        conta.render_video_id = p.id
+        db.commit()
+        onde = "" if caminho(p) else " (o arquivo já saiu do servidor; o PC usa a cópia dele em qualidade cheia)"
+        return (f"🎬 O vídeo `#{p.id}` ({_total(p)} s) voltou a ser o vídeo base{onde}. Siga com `/continuar` ou "
+                "`/estender ...`."), None
+    atual = video_base_atual(db, conta)
+    videos = (db.query(RenderPedido).filter(RenderPedido.conta_id == conta.id, RenderPedido.status == "pronto",
+                                           RenderPedido.tipo == "video")
+              .order_by(RenderPedido.id.desc()).limit(10).all())
+    if not videos:
+        return "🎬 Nenhum vídeo pronto ainda. Comece com `/animafoto ...`.", None
+    linhas = ["🎬 *Seus últimos vídeos* (`/video <número>` escolhe o vídeo base):"]
+    for p in videos:
+        marca = " ◀ base" if atual and p.id == atual.id else ""
+        quando = p.concluido_em.strftime("%d/%m %H:%M") if p.concluido_em else ""
+        linhas.append(f"`#{p.id}` · {_total(p)} s · {quando} · {(p.titulo or p.comando or '')[:40]}{marca}")
+    return "\n".join(linhas), None
 
 
 def comando_base(db: Session, conta: Conta, argumento: str = "") -> Tuple[str, Optional[dict]]:
