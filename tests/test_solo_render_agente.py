@@ -806,3 +806,23 @@ def test_agente_entrada_usa_o_ultimo_quadro_e_o_quadro_final(tmp_path):
     assert enviado["7"]["inputs"]["image"] == "solo_render/ultimo_5.png"
     assert enviado["20"]["inputs"]["image"] == "solo_render/ref1_5.png"
     assert _quadros_e_som(enviados["video"])[0] == 72 + 47                       # emendado no vídeo base
+
+
+def test_estender_usa_a_copia_local_do_video_base(tmp_path):
+    """O servidor pode ter recebido o vídeo comprimido: a emenda parte da cópia local em qualidade cheia."""
+    a = _mp4(tmp_path, "a", 3)
+    b = _mp4(tmp_path, "b", 2, fonte="testsrc2")
+    (tmp_path / "res" / "2026-11-30").mkdir(parents=True)
+    (tmp_path / "res" / "2026-11-30" / "render_4.mp4").write_bytes(a)
+
+    class ComfyVideo(ComfyDeEdicao):
+        def baixar(self, item):
+            return b
+
+    bot = BotComBase([dict(PEDIDO, workflow="video_mystic", comando="estender", tipo="video", base=True, base_id=4,
+                           positivo="she waves", duracao=6, video_total=9)], base=(200, b"nao deveria baixar"))
+    enviados = {}
+    bot.concluir = lambda pid, b64, mime, seed=None, segundos=None, **k: enviados.update(video=base64.b64decode(b64)) or (200, {})
+    agente.Agente(_cfg(tmp_path, pasta_workflows=str(_workflows_de_edicao(tmp_path / "wf"))), bot, ComfyVideo(video=True),
+                  dormir=lambda s: None).uma_volta()
+    assert not [c for c in bot.chamadas if c[0] == "base"] and _quadros_e_som(enviados["video"])[0] == 72 + 47

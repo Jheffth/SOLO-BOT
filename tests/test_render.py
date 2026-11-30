@@ -453,6 +453,8 @@ def test_fotoedit_recusa_termo_de_menor_e_nao_admin():
 
 # ── /estender ───────────────────────────────────────────────────────
 def test_estender_encadeia_soma_e_respeita_o_limite(cliente, caixa, solo_prompts, monkeypatch):
+    import config
+    monkeypatch.setattr(config, "RENDER_VIDEO_TOTAL_MAX_S", 70)
     monkeypatch.setattr(fila_render, "traduzir", lambda texto, cmd: f"{cmd}:{texto}")
     cid = _conta()
     db, conta = _db_conta(cid)
@@ -579,6 +581,8 @@ def test_continuar_sem_ia_nao_enfileira(cliente, solo_prompts, monkeypatch):
 
 
 def test_continuar_comeca_historia_nova_a_cada_animafoto_e_respeita_limite(cliente, solo_prompts, monkeypatch):
+    import config
+    monkeypatch.setattr(config, "RENDER_VIDEO_TOTAL_MAX_S", 70)
     monkeypatch.setattr(fila_render, "traduzir", lambda texto, cmd: texto)
     cid = _conta()
     db, conta = _db_conta(cid)
@@ -1010,3 +1014,10 @@ def test_entrada_pela_legenda(cliente, monkeypatch):
     r = roteador.atender_imagem(db, "telegram", f"telegram-{cid}-0", PESSOA, "image/png", legenda="/estender ele entra")
     assert "Espere o vídeo atual" in r.mensagens[0]["texto"]                        # a primeira entrada ainda roda
     db.close()
+
+
+def test_video_continuado_sem_limite_por_padrao(cliente, solo_prompts, monkeypatch):
+    import config
+    assert config.RENDER_VIDEO_TOTAL_MAX_S == 0 and not fila_render._passa_do_limite(10_000)
+    monkeypatch.setattr(config, "RENDER_VIDEO_TOTAL_MAX_S", 70)
+    assert fila_render._passa_do_limite(71) and not fila_render._passa_do_limite(70)

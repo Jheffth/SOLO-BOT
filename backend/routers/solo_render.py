@@ -46,7 +46,7 @@ def proximo(db: Session = Depends(get_db)):
             "titulo": p.titulo, "prompt_id": p.prompt_solo_id, "tentativa": p.tentativas + 1,
             "comando": p.comando or "modelo", "tipo": p.tipo or "imagem", "duracao": p.duracao,
             "video_total": p.video_total,
-            "base": bool(p.base_id), "refs": fila_render.refs_do_pedido(p),
+            "base": bool(p.base_id), "base_id": p.base_id, "refs": fila_render.refs_do_pedido(p),
             "reservado_ate": p.reservado_ate.isoformat() + "Z", "reserva_minutos": config.RENDER_RESERVA_MINUTOS}
 
 

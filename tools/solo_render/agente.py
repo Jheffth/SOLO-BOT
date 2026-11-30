@@ -245,7 +245,8 @@ class Agente:
             estender = pedido.get("comando") in ("estender", "continuar", "entrada")   # continuam o vídeo base
             video_anterior = foto_base = None
             if estender:                     # o vídeo base vai inteiro; o último quadro dele é a imagem inicial
-                video_anterior = self._baixar_base(pid)
+                # a cópia local tem a qualidade cheia; a do servidor pode ter sido comprimida para caber na entrega
+                video_anterior = self._video_local(pedido.get("base_id")) or self._baixar_base(pid)
                 if video_anterior[4:8] != b"ftyp":
                     raise ErroComfy("a base do /estender não é um vídeo .mp4")
                 import video_util
@@ -343,6 +344,21 @@ class Agente:
         conteudo = conteudo if conteudo is not None else self._baixar_base(pid)
         ext = ".png" if conteudo[:8] == b"\x89PNG\r\n\x1a\n" else ".webp" if conteudo[8:12] == b"WEBP" else ".jpg"
         return self.comfy.enviar_imagem(conteudo, f"base_{pid}{ext}")
+
+    def _video_local(self, pid):
+        """O vídeo que este PC gerou para o pedido `pid` (cópia de resultados/), ou None."""
+        if not pid:
+            return None
+        try:
+            achados = sorted(Path(self.cfg["pasta_resultados"]).glob(f"*/render_{int(pid)}.mp4"))
+            if achados:
+                conteudo = achados[-1].read_bytes()
+                if conteudo[4:8] == b"ftyp":
+                    log.info("Pedido base #%s: usando a cópia local em qualidade cheia", pid)
+                    return conteudo
+        except (OSError, ValueError):
+            log.warning("Não consegui ler a cópia local do pedido #%s", pid, exc_info=True)
+        return None
 
     def _guardar(self, pid, pedido, original: bytes, usados: dict, segundos: float):
         """Cópia local por dia: a foto original e um .json com o que foi usado."""

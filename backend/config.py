@@ -125,7 +125,7 @@ RENDER_GUARDAR = _inteiro("RENDER_GUARDAR", 10, 2, 100)                  # resul
 RENDER_VIDEO_PADRAO_S = _inteiro("RENDER_VIDEO_PADRAO_S", 6, 2, 30)      # /animafoto sem duração
 RENDER_VIDEO_MAX_S = _inteiro("RENDER_VIDEO_MAX_S", 15, 2, 60)
 RENDER_VIDEO_MIN_S = _inteiro("RENDER_VIDEO_MIN_S", 3, 1, 30)           # o MiniMax começa em ~3 s
-RENDER_VIDEO_TOTAL_MAX_S = _inteiro("RENDER_VIDEO_TOTAL_MAX_S", 70, 10, 600)  # /estender para aqui
+RENDER_VIDEO_TOTAL_MAX_S = _inteiro("RENDER_VIDEO_TOTAL_MAX_S", 0, 0, 3600)  # /estender para aqui; 0 = sem limite
 
 # ── Sistemas conectados ───────────────────────────────────────────
 #

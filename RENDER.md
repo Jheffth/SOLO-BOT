@@ -239,8 +239,9 @@ as 10 fotos mais novas de cada conta e nada com mais de 7 dias (a base atual nun
   ComfyUI), roda o clipe e emenda vídeo base + clipe (imagem e som), sem o 1º quadro do clipe, que repete o último do
   anterior. O som acompanha a imagem: cortado ou completado com silêncio no fim de cada trecho.
 - **Entrega:** o vídeo inteiro, com a duração total na mensagem; o resultado vira o novo vídeo base.
-- **Limites:** cada trecho de 3 a 15 s (6 s padrão; `/estender 8s ...`); total de até 70 s
-  (`RENDER_VIDEO_TOTAL_MAX_S`), conferido no pedido e de novo quando o PC pega o pedido.
+- **Limites:** cada trecho de 3 a 15 s (6 s padrão; `/estender 8s ...`); total sem limite desde 30/11/2026
+  (`RENDER_VIDEO_TOTAL_MAX_S=0`; um número no .env volta a limitar, conferido no pedido e quando o PC pega o pedido).
+  Acima de ~48 MB o agente comprime o vídeo para caber na entrega (servidor e Telegram aceitam até 50 MB).
 - **Limitação conhecida:** cada trecho parte de um só quadro, então o ritmo do movimento pode mudar na emenda. O modelo
   `fl2va` aceita primeiro e último quadro: dá para melhorar depois.
 
@@ -251,7 +252,7 @@ as 10 fotos mais novas de cada conta e nada com mais de 7 dias (a base atual nun
 
 ## /continuar: a IA escreve a continuação (29/11/2026)
 
-Mesmo motor do `/estender` (vídeo base, `video_mystic`, último quadro, emenda, limite de 70 s); muda quem escreve o
+Mesmo motor do `/estender` (vídeo base, `video_mystic`, último quadro, emenda, sem limite de duração); muda quem escreve o
 prompt. `/continuar` sozinho deixa a IA escolher a próxima ação; `/continuar ela se aproxima` dá a direção;
 `/continuar 8s ...` muda a duração. A resposta mostra o prompt criado.
 
@@ -349,7 +350,7 @@ foto); `/base voltar` desfaz. Não vai para o Solo Prompts; o resultado vira a b
 pessoa na posição final; (2) quando fica pronto, entra sozinho o trecho `entrada` no `video_quadro_final`: do último
 quadro real até o quadro com a pessoa, emendado no vídeo (correção de cor incluída). 8 s por padrão (no teste, 6 s
 ficou corrido). Precisa do vídeo pronto (com o último quadro guardado) e nada de vídeo na fila; conta no limite de 3
-pessoas adicionadas (as do `/addperson` na foto do `/animafoto` + as entradas) e nos 70 s.
+pessoas adicionadas (as do `/addperson` na foto do `/animafoto` + as entradas).
 **A fazer:** âncora de rosto (rosto escondido num trecho, como de costas, e mostrado no seguinte): foto-chave pelo
 `adicionar` com a foto base como referência de rosto + trecho no `video_quadro_final`.
 

@@ -234,7 +234,7 @@ def reservar(db: Session) -> Optional[RenderPedido]:
                         else "não há foto base (gere uma foto ou mande uma com a legenda /base)")
             elif p.comando in CONTINUACOES:
                 total = _total(base) + (p.duracao or 0)
-                if total > config.RENDER_VIDEO_TOTAL_MAX_S:
+                if _passa_do_limite(total):
                     erro = (f"o vídeo ficaria com {total} s; o limite é {config.RENDER_VIDEO_TOTAL_MAX_S} s "
                             "(comece outro com /animafoto)")
                 else:
@@ -515,6 +515,11 @@ def _guardar_quadro(p: RenderPedido, b64: str) -> None:
         alvo.with_name(alvo.stem + "_fim.jpg").write_bytes(base64.b64decode(foto["base64"]))
     except OSError:
         log.exception("Render #%s: não consegui guardar o último quadro", p.id)
+
+
+def _passa_do_limite(total: int) -> bool:
+    """RENDER_VIDEO_TOTAL_MAX_S = 0 (padrão desde 30/11/2026): o vídeo continuado não tem limite de duração."""
+    return 0 < config.RENDER_VIDEO_TOTAL_MAX_S < total
 
 
 def quadro_final(p: Optional[RenderPedido]) -> Optional[Path]:
@@ -909,7 +914,7 @@ def entrar_no_video(db: Session, conta: Conta, canal: str, comando: str, conteud
     quadro = quadro_final(video)
     if not quadro or not quadro.is_file():
         return "🎬 Este vídeo é anterior ao último quadro guardado. Faça um `/continuar` nele antes."
-    if _total(video) + duracao > config.RENDER_VIDEO_TOTAL_MAX_S:
+    if _passa_do_limite(_total(video) + duracao):
         return f"🎬 O vídeo ficaria com {_total(video) + duracao} s; o limite é {config.RENDER_VIDEO_TOTAL_MAX_S} s."
     if _pessoas_no_video(db, video) >= MAX_PESSOAS:
         return f"👥 Este vídeo já tem {MAX_PESSOAS} pessoas adicionadas (4 com a modelo), o limite."
@@ -1149,7 +1154,7 @@ def pedir(db: Session, conta: Conta, canal: Optional[str], comando: str, texto: 
         a_caminho = _video_a_caminho(db, conta)
         if not video and not a_caminho:
             return "🎬 Não há vídeo para estender. Gere um com `/animafoto ...`."
-        if video and not a_caminho and _total(video) + duracao > config.RENDER_VIDEO_TOTAL_MAX_S:
+        if video and not a_caminho and _passa_do_limite(_total(video) + duracao):
             return (f"🎬 O vídeo tem {_total(video)} s; com mais {duracao} s passaria do limite de "
                     f"{config.RENDER_VIDEO_TOTAL_MAX_S} s. Comece outro com `/animafoto ...`.")
     modelo = _selecionado(conta) if comando not in CONTINUACOES else None
@@ -1268,7 +1273,7 @@ def _continuar(db: Session, conta: Conta, canal: Optional[str], ideia: str, dura
     a_caminho = _video_a_caminho(db, conta)
     if not video and not a_caminho:
         return "🎬 Não há vídeo para continuar. Gere um com `/animafoto ...`."
-    if video and not a_caminho and _total(video) + duracao > config.RENDER_VIDEO_TOTAL_MAX_S:
+    if video and not a_caminho and _passa_do_limite(_total(video) + duracao):
         return (f"🎬 O vídeo tem {_total(video)} s; com mais {duracao} s passaria do limite de "
                 f"{config.RENDER_VIDEO_TOTAL_MAX_S} s. Comece outro com `/animafoto ...`.")
     itens = historia(db, conta)
