@@ -32,7 +32,7 @@
       "device": "auto",
       "dtype": "default",
       "model": [
-        "2",
+        "14",
         0
       ]
     },
@@ -164,6 +164,22 @@
     "class_type": "SaveImage",
     "_meta": {
       "title": "Save Image",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.0"
+    }
+  },
+  "14": {
+    "inputs": {
+      "lora_name": "qwen-image-2.1-consistency.safetensors",
+      "strength_model": 1.0,
+      "model": [
+        "2",
+        0
+      ]
+    },
+    "class_type": "LoraLoaderModelOnly",
+    "_meta": {
+      "title": "Consistency LoRA (edicao sem deslocar/encolher) - forca 1.0",
       "cnr_id": "comfy-core",
       "ver": "0.46.0"
     }

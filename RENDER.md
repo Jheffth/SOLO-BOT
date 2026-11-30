@@ -244,6 +244,11 @@ as 10 fotos mais novas de cada conta e nada com mais de 7 dias (a base atual nun
 - **Limitação conhecida:** cada trecho parte de um só quadro, então o ritmo do movimento pode mudar na emenda. O modelo
   `fl2va` aceita primeiro e último quadro: dá para melhorar depois.
 
+- **Cor na emenda (30/11/2026):** o modelo de vídeo devolve o 1º quadro de cada trecho ~4,5 níveis mais escuro (o
+  verde cai mais), e numa corrente isso acumulava (medido num vídeo de 41 s: de 72 para 53 de luz em 6 trechos). Agora
+  a emenda acerta média e desvio de cada canal do trecho novo pelo último quadro do anterior (degrau de ~0,5 nível) e o
+  `/animafoto` acerta o vídeo pela foto base. A emenda recodifica em CRF 16 (antes 18), para perder menos a cada trecho.
+
 ## /continuar: a IA escreve a continuação (29/11/2026)
 
 Mesmo motor do `/estender` (vídeo base, `video_mystic`, último quadro, emenda, limite de 70 s); muda quem escreve o

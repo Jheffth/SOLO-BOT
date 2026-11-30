@@ -5,6 +5,7 @@ Usa o PyAV (pacote `av`), que o ComfyUI já instala para o Save Video: roda com 
 """
 import io
 from fractions import Fraction
+from typing import Optional
 
 from comfy_cliente import ErroComfy
 
@@ -56,20 +57,91 @@ def _silencio(av, amostras: int, taxa: int):
     return quadro
 
 
-def emendar(anterior: bytes, novo: bytes, crf: int = 18) -> bytes:
+# ── Cor: o modelo de vídeo devolve o 1º quadro um pouco mais escuro e com outro tom do que a imagem que recebeu.
+# Numa corrente de /estender isso acumula a cada trecho (medido em 30/11/2026: ~4,5 níveis de luz por emenda, o verde
+# caindo mais). A correção é uma só para o trecho inteiro: média e desvio de cada canal do 1º quadro do trecho novo
+# passam a bater com os da imagem de partida (o último quadro do anterior, ou a foto base no /animafoto).
+GANHO_MIN, GANHO_MAX = 0.8, 1.25
+DIFERENCA_MIN = 0.8          # níveis (0-255): abaixo disso não mexe
+
+
+def _rgb(quadro):
+    import numpy as np
+    return quadro.to_ndarray(format="rgb24").astype(np.float32)
+
+
+def correcao(referencia, alvo):
+    """(ganho, deslocamento) por canal que leva `alvo` às cores de `referencia` (arrays RGB do mesmo tamanho),
+    ou None quando a diferença é pequena demais para valer a pena."""
+    import numpy as np
+    mr, sr = referencia.reshape(-1, 3).mean(0), referencia.reshape(-1, 3).std(0)
+    ma, sa = alvo.reshape(-1, 3).mean(0), alvo.reshape(-1, 3).std(0)
+    if np.abs(mr - ma).max() < DIFERENCA_MIN and np.abs(sr - sa).max() < DIFERENCA_MIN:
+        return None
+    ganho = np.clip(sr / np.maximum(sa, 1.0), GANHO_MIN, GANHO_MAX)
+    return ganho, mr - ganho * ma
+
+
+def _sem_vies(av, ajuste, amostra):
+    """A volta RGB → yuv420p do codificador puxa cada canal ~1 nível para baixo: o deslocamento já compensa isso."""
+    if not ajuste:
+        return ajuste
+    import numpy as np
+    ganho, desloc = ajuste
+    rgb = np.clip(amostra * ganho + desloc, 0, 255).astype(np.uint8)
+    volta = av.VideoFrame.from_ndarray(rgb, format="rgb24").reformat(format="yuv420p").to_ndarray(format="rgb24")
+    vies = volta.reshape(-1, 3).astype(np.float32).mean(0) - rgb.reshape(-1, 3).astype(np.float32).mean(0)
+    return ganho, desloc - vies
+
+
+def _aplicar(av, quadro, ajuste):
+    if not ajuste:
+        return quadro
+    import numpy as np
+    ganho, desloc = ajuste
+    rgb = np.clip(_rgb(quadro) * ganho + desloc, 0, 255).astype(np.uint8)
+    return av.VideoFrame.from_ndarray(rgb, format="rgb24")
+
+
+def emendar(anterior: bytes, novo: bytes, crf: int = 16, corrigir_cor: bool = True) -> bytes:
     """`anterior` + `novo` num .mp4 só. O 1º quadro do novo é o último do anterior: sai, para não "travar" na emenda.
-    O som segue a imagem: o do anterior é cortado ou completado com silêncio até o fim dos quadros dele."""
+    O som segue a imagem: o do anterior é cortado ou completado com silêncio até o fim dos quadros dele.
+    Com `corrigir_cor`, o trecho novo ganha as cores do último quadro do anterior (ver `correcao`)."""
+    return _compor(anterior, novo, None, crf, corrigir_cor)
+
+
+def corrigir_cor(video: bytes, imagem: bytes, crf: int = 16) -> bytes:
+    """O vídeo com as cores da imagem de partida (a foto base do /animafoto). Sem diferença relevante, volta igual."""
     av = _av()
     try:
-        ea, eb = av.open(io.BytesIO(anterior)), av.open(io.BytesIO(novo))
+        from PIL import Image
+        import numpy as np
+        with av.open(io.BytesIO(video)) as c:
+            primeiro = next(c.decode(video=0))
+            largura, altura = primeiro.width, primeiro.height
+            alvo = _rgb(primeiro)
+        with Image.open(io.BytesIO(imagem)) as img:
+            ref = np.asarray(img.convert("RGB").resize((largura, altura)), dtype=np.float32)
+    except Exception:  # noqa: BLE001 — sem correção, o vídeo segue como veio
+        return video
+    if correcao(ref, alvo) is None:
+        return video
+    return _compor(None, video, ref, crf, True)
+
+
+def _compor(anterior: Optional[bytes], novo: bytes, referencia, crf: int, corrigir: bool) -> bytes:
+    av = _av()
+    try:
+        ea = av.open(io.BytesIO(anterior)) if anterior else None
+        eb = av.open(io.BytesIO(novo))
     except av.FFmpegError as e:
         raise ErroComfy(f"não consegui abrir os vídeos para emendar ({e})") from None
     try:
-        va = ea.streams.video[0]
+        va = (ea or eb).streams.video[0]
         fps = Fraction(va.average_rate or 24).limit_denominator(1001)
         largura, altura = va.codec_context.width, va.codec_context.height
-        com_som = bool(ea.streams.audio) or bool(eb.streams.audio)
-        taxa = (ea.streams.audio[0].rate if ea.streams.audio else eb.streams.audio[0].rate if eb.streams.audio else 48000) or 48000
+        com_som = bool(ea and ea.streams.audio) or bool(eb.streams.audio)
+        taxa = (ea.streams.audio[0].rate if ea and ea.streams.audio else eb.streams.audio[0].rate if eb.streams.audio else 48000) or 48000
 
         buf = io.BytesIO()
         saida = av.open(buf, "w", format="mp4")
@@ -93,8 +165,8 @@ def emendar(anterior: bytes, novo: bytes, crf: int = 18) -> bytes:
             aud.layout = "stereo"
         estado = {"quadros": 0, "amostras": 0}
 
-        def por_video(quadro):
-            q = quadro.reformat(width=largura, height=altura, format="yuv420p")
+        def por_video(quadro, ajuste=None):
+            q = _aplicar(av, quadro, ajuste).reformat(width=largura, height=altura, format="yuv420p")
             q.pts, q.time_base = estado["quadros"], tb_video
             estado["quadros"] += 1
             for pacote in vs.encode(q):
@@ -131,23 +203,32 @@ def emendar(anterior: bytes, novo: bytes, crf: int = 18) -> bytes:
             if aud and estado["amostras"] < alvo:
                 por_audio(_silencio(av, alvo - estado["amostras"], taxa))
 
-        # 1) o vídeo anterior inteiro
-        ea.seek(0)
-        for q in ea.decode(video=0):
-            por_video(q)
-        fim_anterior = round(estado["quadros"] / fps * taxa)
-        audio_de(ea, ate=fim_anterior)
-        completar_ate(fim_anterior)
+        # 1) o vídeo anterior inteiro (o último quadro dele é a referência de cor do trecho novo)
+        if ea:
+            ea.seek(0)
+            ultimo = None
+            for q in ea.decode(video=0):
+                por_video(q)
+                ultimo = q
+            if ultimo is not None and corrigir:
+                referencia = _rgb(ultimo.reformat(width=largura, height=altura))
+            fim_anterior = round(estado["quadros"] / fps * taxa)
+            audio_de(ea, ate=fim_anterior)
+            completar_ate(fim_anterior)
 
-        # 2) o novo, sem o 1º quadro (repete o último do anterior)
-        pulados = 0
+        # 2) o novo; numa emenda, sem o 1º quadro (repete o último do anterior)
+        ajuste, primeiro = None, True
         for q in eb.decode(video=0):
-            if pulados == 0:
-                pulados = 1
-                continue
-            por_video(q)
+            if primeiro:
+                primeiro = False
+                if corrigir and referencia is not None:
+                    amostra = _rgb(q.reformat(width=largura, height=altura))
+                    ajuste = _sem_vies(av, correcao(referencia, amostra), amostra)
+                if ea:
+                    continue
+            por_video(q, ajuste)
         fim = round(estado["quadros"] / fps * taxa)
-        audio_de(eb, pular=round(taxa / fps), ate=fim)
+        audio_de(eb, pular=round(taxa / fps) if ea else 0, ate=fim)
         completar_ate(fim)
 
         for pacote in vs.encode(None):
@@ -160,5 +241,6 @@ def emendar(anterior: bytes, novo: bytes, crf: int = 18) -> bytes:
     except av.FFmpegError as e:
         raise ErroComfy(f"falha ao emendar os vídeos ({e})") from None
     finally:
-        ea.close()
+        if ea:
+            ea.close()
         eb.close()

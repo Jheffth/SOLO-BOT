@@ -236,7 +236,7 @@ class Agente:
             valores = {"positivo": pedido.get("positivo"), "negativo": pedido.get("negativo"),
                        "duracao": pedido.get("duracao")}
             estender = pedido.get("comando") in ("estender", "continuar")     # continuam o vídeo base
-            video_anterior = None
+            video_anterior = foto_base = None
             if estender:                     # o vídeo base vai inteiro; o último quadro dele é a imagem inicial
                 video_anterior = self._baixar_base(pid)
                 if video_anterior[4:8] != b"ftyp":
@@ -244,7 +244,8 @@ class Agente:
                 import video_util
                 valores["imagem"] = self.comfy.enviar_imagem(video_util.ultimo_quadro(video_anterior), f"ultimo_{pid}.png")
             elif wf.precisa_de_base():
-                valores["imagem"] = self._enviar_base(pid)
+                foto_base = self._baixar_base(pid)
+                valores["imagem"] = self._enviar_base(pid, foto_base)
             pronto, usados = wf.montar(valores)
             prompt_id = self.comfy.enfileirar(pronto)
             estimado = float(wf.manifesto.get("tempo_estimado_s") or 120)
@@ -264,7 +265,9 @@ class Agente:
             original = self.comfy.baixar(wf.arquivo_de_saida(hist))
             if estender:
                 import video_util
-                original = video_util.emendar(video_anterior, original)
+                original = video_util.emendar(video_anterior, original)       # já acerta a cor do trecho novo
+            elif wf.tipo_saida == "video" and foto_base:
+                original = self._acertar_cor(pid, original, foto_base)
             quadro = None
             if wf.tipo_saida == "video":
                 midia, mime = video_para_envio(original), "video/mp4"
@@ -307,9 +310,19 @@ class Agente:
             raise ErroComfy(f"não consegui baixar a base do Solo Bot (HTTP {st})")
         return conteudo
 
-    def _enviar_base(self, pid: int) -> str:
-        """Baixa a foto base do Solo Bot e sobe para o ComfyUI. Devolve o nome para o nó Load Image."""
-        conteudo = self._baixar_base(pid)
+    @staticmethod
+    def _acertar_cor(pid, video: bytes, foto: bytes) -> bytes:
+        """/animafoto: o vídeo com as cores da foto base (o modelo de vídeo escurece um pouco a partida)."""
+        try:
+            import video_util
+            return video_util.corrigir_cor(video, foto)
+        except Exception:  # noqa: BLE001 — sem a correção, vai o vídeo como veio
+            log.warning("Pedido #%s: não consegui acertar a cor do vídeo", pid, exc_info=True)
+            return video
+
+    def _enviar_base(self, pid: int, conteudo: bytes = None) -> str:
+        """Sobe a foto base para o ComfyUI (baixa do Solo Bot se não veio). Devolve o nome para o nó Load Image."""
+        conteudo = conteudo if conteudo is not None else self._baixar_base(pid)
         ext = ".png" if conteudo[:8] == b"\x89PNG\r\n\x1a\n" else ".webp" if conteudo[8:12] == b"WEBP" else ".jpg"
         return self.comfy.enviar_imagem(conteudo, f"base_{pid}{ext}")
 

@@ -698,3 +698,37 @@ def test_agente_continuar_emenda_igual_ao_estender(tmp_path):
     agente.Agente(_cfg(tmp_path, pasta_workflows=str(_workflows_de_edicao(tmp_path / "wf"))), bot, comfy,
                   dormir=lambda s: None).uma_volta()
     assert comfy.subidas == [("ultimo_5.png", b"\x89PN")] and _quadros_e_som(enviados["video"])[0] == 72 + 47
+
+
+def _media_quadros(conteudo):
+    import io
+    import av
+    import numpy as np
+    with av.open(io.BytesIO(conteudo)) as c:
+        return np.array([q.to_ndarray(format="rgb24").astype(float).mean((0, 1)) for q in c.decode(video=0)])
+
+
+def test_emenda_acerta_a_cor_do_trecho_novo(tmp_path):
+    """O modelo de vídeo devolve a partida mais escura: a emenda não pode "pular" de cor (nem acumular a cada trecho)."""
+    import video_util
+    anterior = _mp4(tmp_path, "a", 1, fonte="color=c=0xB48C78:")
+    escuro = _mp4(tmp_path, "b", 1, fonte="color=c=0xA07C6E:")          # o mesmo tom, uns 15 níveis abaixo
+    sem = _media_quadros(video_util.emendar(anterior, escuro, corrigir_cor=False))
+    com = _media_quadros(video_util.emendar(anterior, escuro))
+    assert abs(sem[-1] - sem[0]).max() > 8
+    assert abs(com[-1] - com[0]).max() < 4 and len(com) == len(sem)     # cor chapada: o yuv420p arredonda uns 3 níveis
+
+
+def test_animafoto_acerta_a_cor_pela_foto_base(tmp_path):
+    pytest.importorskip("PIL")
+    import io
+    import video_util
+    from PIL import Image
+    video = _mp4(tmp_path, "v", 1, fonte="color=c=0xA07C6E:")
+    foto = io.BytesIO()
+    Image.new("RGB", (512, 896), (0xB4, 0x8C, 0x78)).save(foto, "PNG")
+    corrigido = _media_quadros(video_util.corrigir_cor(video, foto.getvalue()))
+    assert abs(corrigido[0] - [0xB4, 0x8C, 0x78]).max() < 4 and abs(_media_quadros(video)[0] - [0xB4, 0x8C, 0x78]).max() > 10
+    igual = io.BytesIO()
+    Image.new("RGB", (512, 896), tuple(int(x) for x in _media_quadros(video)[0].round())).save(igual, "PNG")
+    assert video_util.corrigir_cor(video, igual.getvalue()) == video        # sem diferença, não recodifica

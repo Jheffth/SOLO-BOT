@@ -1,6 +1,6 @@
 {
- "last_node_id": 13,
- "last_link_id": 13,
+ "last_node_id": 14,
+ "last_link_id": 14,
  "nodes": [
   {
    "id": 1,
@@ -121,7 +121,7 @@
    "type": "QwenImage21Cache",
    "pos": [
     -700,
-    420
+    560
    ],
    "size": [
     420,
@@ -134,7 +134,7 @@
     {
      "name": "model",
      "type": "MODEL",
-     "link": 3
+     "link": 14
     }
    ],
    "outputs": [
@@ -160,7 +160,7 @@
    "type": "CLIPLoader",
    "pos": [
     -700,
-    560
+    700
    ],
    "size": [
     420,
@@ -195,7 +195,7 @@
    "type": "VAELoader",
    "pos": [
     -700,
-    710
+    850
    ],
    "size": [
     420,
@@ -506,9 +506,50 @@
     "Node name for S&R": "Note"
    },
    "widgets_values": [
-    "SOLO RENDER - workflow 'edicao' (/fotoedit)\n- Uma foto base (no 7) + instrucao curta em ingles (no 8).\n- resolution 1536: saida 1152x2016 na proporcao da foto (base 1536x2688). 1024 = 768x1344 (~75 s); 2048 = nativo (~6 min).\n- CFG 1 (padrao oficial): o negativo quase nao pesa.\n- Depois de mudar, rode uma vez e extraia o formato API (ver INFO.md)."
+    "SOLO RENDER - workflow 'edicao' (/fotoedit)\n- Uma foto base (no 7) + instrucao curta em ingles (no 8).\n- resolution 1536: saida 1152x2016 na proporcao da foto (base 1536x2688). 1024 = 768x1344 (~75 s); 2048 = nativo (~6 min).\n- No 14: Qwen-Image 2.1 Consistency LoRA (ausboss, passo 1500), forca 1.0: a edicao nao desloca nem repinta o resto.\n- CFG 1 (padrao oficial): o negativo quase nao pesa.\n- Depois de mudar, rode uma vez e extraia o formato API (ver INFO.md)."
    ],
    "title": "Notas"
+  },
+  {
+   "id": 14,
+   "type": "LoraLoaderModelOnly",
+   "pos": [
+    -700,
+    420
+   ],
+   "size": [
+    420,
+    90
+   ],
+   "flags": {},
+   "order": 3,
+   "mode": 0,
+   "title": "Consistency LoRA (edicao sem deslocar/encolher) - forca 1.0",
+   "inputs": [
+    {
+     "name": "model",
+     "type": "MODEL",
+     "link": 3
+    }
+   ],
+   "outputs": [
+    {
+     "name": "MODEL",
+     "type": "MODEL",
+     "links": [
+      14
+     ]
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "LoraLoaderModelOnly",
+    "cnr_id": "comfy-core",
+    "ver": "0.46.0"
+   },
+   "widgets_values": [
+    "qwen-image-2.1-consistency.safetensors",
+    1.0
+   ]
   }
  ],
  "links": [
@@ -532,7 +573,7 @@
    3,
    3,
    0,
-   4,
+   14,
    0,
    "MODEL"
   ],
@@ -615,6 +656,14 @@
    11,
    0,
    "IMAGE"
+  ],
+  [
+   14,
+   14,
+   0,
+   4,
+   0,
+   "MODEL"
   ]
  ],
  "groups": [
@@ -624,7 +673,7 @@
     -720,
     -60,
     460,
-    860
+    1000
    ],
    "color": "#3f789e",
    "font_size": 24,
