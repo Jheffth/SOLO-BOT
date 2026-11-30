@@ -1,0 +1,17 @@
+{
+  "id": "video_quadro_final",
+  "nome": "Vídeo do primeiro ao último quadro (MiniMax H3 fl2va + Mystic XXX v5)",
+  "tipo": "video",
+  "comando": "/estender",
+  "origem": "video_mystic",
+  "tempo_estimado_s": 250,
+  "limite_s": 2000,
+  "campos": [
+    { "id": "imagem", "rotulo": "Primeiro quadro (último quadro do vídeo anterior)", "tipo": "imagem", "no": "7", "entrada": "image", "obrigatorio": true },
+    { "id": "ref1", "rotulo": "Último quadro (o mesmo quadro já com a pessoa)", "tipo": "imagem", "no": "20", "entrada": "image", "obrigatorio": false, "papel": "quadro final" },
+    { "id": "positivo", "rotulo": "Prompt de movimento", "tipo": "texto", "no": "9", "entrada": "prompt", "obrigatorio": true },
+    { "id": "duracao", "rotulo": "Duração (s)", "tipo": "duracao", "no": "9", "entrada": "length", "padrao": 6, "fps": 24, "mais": -8, "min": 3, "max": 15 },
+    { "id": "seed", "rotulo": "Seed", "tipo": "seed", "no": "10", "entrada": "noise_seed", "padrao": "aleatoria" }
+  ],
+  "saida": { "no": "18", "tipo": "video" }
+}

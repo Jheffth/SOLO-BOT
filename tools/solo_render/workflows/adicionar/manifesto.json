@@ -1,0 +1,21 @@
+{
+  "id": "adicionar",
+  "nome": "Põe uma pessoa nova na foto base (Qwen-Image 2.1 Edit + Consistency LoRA)",
+  "tipo": "imagem",
+  "comando": "/addperson",
+  "origem": "edicao",
+  "tempo_estimado_s": 185,
+  "limite_s": 900,
+  "campos": [
+    { "id": "imagem", "rotulo": "Foto base (image 1)", "tipo": "imagem", "no": "7", "entrada": "image", "obrigatorio": true },
+    { "id": "ref1", "rotulo": "Pessoa a adicionar (image 2)", "tipo": "imagem", "no": "13", "entrada": "image", "obrigatorio": false, "papel": "pessoa a adicionar" },
+    { "id": "positivo", "rotulo": "Instrução (Add the person from image 2 into image 1...)", "tipo": "texto", "no": "8", "entrada": "prompt", "obrigatorio": true },
+    {
+      "id": "negativo", "rotulo": "Negativo", "tipo": "texto", "no": "8", "entrada": "negative_prompt",
+      "padrao": "blurry, lowres, deformed hands, extra fingers, plastic skin, watermark, text, extra people, duplicated person"
+    },
+    { "id": "seed", "rotulo": "Seed", "tipo": "seed", "no": "9", "entrada": "seed", "padrao": "aleatoria" }
+  ],
+  "saida": { "no": "11", "tipo": "imagem" },
+  "envio": { "formato": "image/jpeg", "qualidade": 92, "lado_maior": 2048 }
+}
