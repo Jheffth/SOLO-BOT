@@ -825,7 +825,8 @@ INSTRUCAO_EDICAO = """You convert a short photo-editing request, written in Port
 image-editing model (Qwen Image Edit). The model receives the current photo and your instruction.
 Rules: keep exactly the same content and the same level of nudity or explicitness the user asked for; do not add,
 soften, censor or embellish anything; keep it short and direct (one to three sentences, imperative, e.g. "Make her sit
-on the kitchen counter, ..."); say what changes and, when useful, "keep everything else the same". Adults only.
+on the kitchen counter, ..."); say what changes and, when useful, "keep everything else the same". Never name an
+accessory or object the user did not ask for (naming it, even to keep it, makes the editor add it). Adults only.
 Answer only with the instruction, no quotes, no comments."""
 
 INSTRUCAO_VIDEO = """You convert a short animation request, written in Portuguese, into one English prompt for an
@@ -866,8 +867,10 @@ Write, in this order:
    photo (e.g. "remove the white bunny ears headband with the pink bow and the sheer black tights"); without the
    photo write: "Remove every garment and accessory of the previous outfit that is not part of the new one: headbands,
    ears, hats, gloves, legwear, shoes, bags and costume pieces.";
-3. "Keep her glasses, piercings, small earrings and tattoos" (unless the new outfit brings its own glasses or jewelry:
-   then those replace them); if she wears glasses: "soft natural reflections on the lenses, no bright glare over the
+3. name ONLY the personal items you actually SEE on her in the photo (glasses, piercings, small earrings, tattoos) and
+   say they stay ("Keep her round glasses and her nose piercing"); never mention an item she does not have, because
+   naming it makes the editor add it; without the photo write only "Keep any personal accessories she already has;
+   do not add new ones."; if she wears glasses: "soft natural reflections on the lenses, no bright glare over the
    eyes";
 4. "Keep her face, identity, expression, eye color, hair, makeup, skin tone, body and proportions, pose, hands, camera
    angle, framing, background, lighting and photo quality exactly the same. Do not add or remove objects or people."
@@ -885,8 +888,9 @@ pose, expression, scene). Write, in this order:
    material, color, shine, and where it attaches (wings from the back, horns from the forehead, tail from the base of
    the spine) or how she holds it;
 2. if the costume changes: "Remove" + every piece of her current outfit that is not part of the cosplay, named one by
-   one when you can see the photo; "Keep her glasses, piercings, small earrings and tattoos" unless the cosplay brings
-   its own;
+   one when you can see the photo; then name ONLY the personal items you SEE on her (glasses, piercings, tattoos) as
+   kept, unless the cosplay brings its own; never mention an item she does not have (naming it makes the editor add
+   it); without the photo: "Keep any personal accessories she already has; do not add new ones.";
 3. "Keep her face, identity, skin tone, body and proportions, camera angle and framing exactly the same" plus every
    item the prompt says to keep (hair, eye color, makeup, pose, expression, background and lighting) when it does not
    change them. Do not add or remove people.
@@ -905,8 +909,9 @@ Write, in this order:
    the light, the camera (front smartphone camera selfie look, vertical 9:16, framed from the head to the thighs,
    camera slightly above chest level), her gesture and posture, her expression, and her NEW outfit piece by piece
    (fabric, color, cut, fit);
-2. "Her previous outfit, accessories and background are completely replaced." (keep her glasses, piercings and tattoos
-   only if she already has them, unless the prompt changes them);
+2. "Her previous outfit, accessories and background are completely replaced." Name as kept ONLY the personal items you
+   SEE on her (glasses, piercings, tattoos); never mention an item she does not have, because naming it makes the editor
+   add it;
 3. "Keep her face, identity, eye color and eye shape, skin tone, hair color and hairstyle, body and proportions exactly
    the same." Keep every other fixed rule of the prompt that is about the image (natural skin texture, no studio
    light, no plastic look, legs not crossed).
@@ -967,7 +972,7 @@ def remover_roupa(alvo: str) -> str:
     alvo = re.sub(r"\s+", " ", alvo).strip(" .")
     if _TUDO.match(_sem_acento(alvo)):
         tirar = ("Remova toda a roupa dela, peça por peça, inclusive calçados e meias; ela fica totalmente nua. "
-                 "Mantenha óculos, piercings, brincos pequenos e tatuagens.")
+                 "Acessórios pessoais que ela já tiver continuam; não adicione nenhum acessório ou objeto novo.")
     else:
         tirar = (f"Remova somente: {alvo}. Todas as outras peças continuam exatamente como estão; "
                  "a pele que ficar à mostra é natural e coerente com o corpo dela.")

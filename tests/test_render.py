@@ -808,7 +808,7 @@ def test_removeroupa_e_atalho_do_fotoedit(cliente, solo_prompts, monkeypatch):
     assert [p.titulo for p in pedidos] == ["sem calcinha", "sem roupa"]
     assert all(p.workflow == "edicao" and p.tipo == "imagem" for p in pedidos)
     assert "Remova somente: calcinha" in traducoes[0][0] and traducoes[0][1] == "removeroupa"
-    assert "totalmente nua" in traducoes[1][0] and "óculos" in traducoes[1][0]
+    assert "totalmente nua" in traducoes[1][0] and "óculos" not in traducoes[1][0] and "nenhum acessório" in traducoes[1][0]
     db.close()
     r = cliente.post("/api/render/proximo", headers=_h()).json()
     assert r["comando"] == "removeroupa" and r["base"] is True and r["workflow"] == "edicao"

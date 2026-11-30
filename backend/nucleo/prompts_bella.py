@@ -549,8 +549,8 @@ def modelo_cosplay(itens):
         manter.append("o formato dos olhos")
     campos = "\n".join(COSPLAY_ITENS[k][1] for k in itens)
     tira = ("Tudo o que fazia parte da roupa anterior e não faz parte do cosplay (peças, tiaras, orelhas, chapéus, luvas, meias, "
-            "calçados, bolsas) sai da imagem. Ficam os óculos, piercings, brincos pequenos e tatuagens da pessoa, a não ser que o "
-            "cosplay traga os seus.") if "roupas" in itens else ""
+            "calçados, bolsas) sai da imagem. Acessórios pessoais que a pessoa já tiver continuam, a não ser que o cosplay "
+            "traga os seus; nada novo é adicionado.") if "roupas" in itens else ""
     return (f"Transforme a pessoa da imagem de referência em cosplay da personagem descrita abaixo. Mantenha exatamente "
             f"{', '.join(manter)} e a qualidade da foto original. Só muda o que está descrito abaixo.\n\n{campos}\n\n"
             + (tira + "\n\n" if tira else "")
