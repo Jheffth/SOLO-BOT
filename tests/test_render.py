@@ -835,3 +835,18 @@ def test_cosplay_veste_a_base_com_instrucao_propria(cliente, caixa, solo_prompts
     assert cliente.post(f"/api/render/{pid}/concluir", headers=_h(), json={"base64": FOTO, "mime": "image/jpeg"}).status_code == 200
     assert solo_prompts and solo_prompts[0][0] == "prompts/c1/imagem"
     assert [e for e in caixa if e[0] == "telegram" and "Cosplay pronto" in e[2]]
+
+
+def test_prompt_realismo_recria_a_cena_na_base_sem_a_tag_do_video(cliente, caixa, solo_prompts, models_fake, monkeypatch):
+    from nucleo import prompts_bella
+    chamadas = _roupa_ingles(monkeypatch, "Recreate this same woman in a new photo. A rooftop bar at night...")
+    cid = _conta()
+    texto = "Use a imagem da nova modelo ... não cruzar as pernas.\n" + prompts_bella.TAG_FINAL
+    pid = fila_render.enfileirar(cid, "realismo", "p9", "7", "Bar na cobertura", texto, canal="telegram")
+    assert pid and chamadas[0][0] == fila_render.INSTRUCAO_CENA
+    assert "Spicy mode" not in chamadas[0][1] and "não cruzar as pernas." in chamadas[0][1]
+    r = cliente.post("/api/render/proximo", headers=_h()).json()
+    assert r["comando"] == "realismo" and r["workflow"] == "edicao" and r["base"] is True
+    assert cliente.post(f"/api/render/{pid}/concluir", headers=_h(), json={"base64": FOTO, "mime": "image/jpeg"}).status_code == 200
+    assert solo_prompts[0][0] == "prompts/p9/imagem"
+    assert [e for e in caixa if e[0] == "telegram" and "Cena pronta" in e[2]]

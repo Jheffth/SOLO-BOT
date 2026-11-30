@@ -65,16 +65,14 @@ O fundo é [FUNDO realista, pouco iluminado e desfocado].
 Pele com textura hiper-realista: poros visíveis, brilho natural, pequenas irregularidades, sombras suaves e aparência crua sem retoque.
 Rosto com reflexos na testa, nariz, maçãs do rosto e lábios.
 
-Cabelo como na imagem de referência: solto, levemente bagunçado e natural, com fios irregulares caindo sobre o rosto e ao redor dos óculos. Não alterar a cor, não adicionar peruca.
-
-Adicione óculos grandes de armação escura arredondada, com reflexos das luzes da cena nas lentes, mantendo aparência realista e casual.
+Cabelo como na imagem de referência: solto, levemente bagunçado e natural, com fios irregulares caindo sobre o rosto. Não alterar a cor, não adicionar peruca.
 
 Qualidade de câmera frontal moderna: nitidez boa no rosto e no corpo, ruído digital nas áreas escuras, contraste noturno, pequenas imperfeições de foco e sensação de foto espontânea e íntima.
 
 A composição deve parecer uma selfie real de story noturno, com estética íntima, crua, sensual, reveladora e completamente não produzida.
 
 Evite aparência de IA, pele plástica, textura artificial, simetria perfeita, iluminação de estúdio, corpo exagerado, rosto deformado, mãos deformadas, olhos tortos, roupas sem textura, fundo artificial ou excesso de nitidez.
-Não criar aparência de render 3D, não deixar pele plastificada, não remover textura natural da pele, não exagerar nas curvas do corpo, não alterar o rosto da modelo de referência, não criar maquiagem pesada, não usar iluminação profissional, não deixar o fundo claro, não criar pose de ensaio fotográfico, não distorcer olhos, boca, mãos, óculos ou proporções corporais, não adicionar textos, logos ou marcas, não mudar a cor do cabelo e não usar perucas, não cruzar as pernas."""
+Não criar aparência de render 3D, não deixar pele plastificada, não remover textura natural da pele, não exagerar nas curvas do corpo, não alterar o rosto da modelo de referência, não criar maquiagem pesada, não usar iluminação profissional, não deixar o fundo claro, não criar pose de ensaio fotográfico, não distorcer olhos, boca, mãos ou proporções corporais, não adicionar textos, logos ou marcas, não mudar a cor do cabelo e não usar perucas, não cruzar as pernas."""
 
 # Vai sempre no fim do prompt, depois de "não cruzar as pernas". O código acrescenta; o Grok não escreve.
 TAG_FINAL = ("Ela se exibe sem falar nada, movimento dela é natural, sem parecer uma IA, como se fosse uma blogueira "
@@ -86,7 +84,7 @@ Categoria: realismo sensual. Entregue SEMPRE um único prompt completo, seguindo
 
 Regras do trabalho:
 - Mantenha todo o texto fixo do modelo (referência da modelo, câmera, 9:16, enquadramento, pele, cabelo,
-  óculos, qualidade de câmera, composição, evite/não criar). Troque somente o que está entre colchetes
+  qualidade de câmera, composição, evite/não criar). Troque somente o que está entre colchetes
   (cenário e gesto, expressão, roupa, luz e fundo) pelo que o pedido descreve, de forma concreta e visual.
 - Se o pedido for vago ou "aleatório", invente um cenário cotidiano e crível (quarto, cozinha, bar, varanda,
   carro, banheiro, cobertura, academia etc.), com roupa, luz e fundo coerentes.
@@ -94,8 +92,8 @@ Regras do trabalho:
   uma mulher adulta real, fotografada de verdade, nunca desenho, anime ou render 3D. Para um cosplay de
   personagem, acrescente ao fim "não mudar a cor do cabelo" e "não transformar em anime", como no modelo.
   Se o cabelo da personagem difere do da referência, mantenha o cabelo da referência.
-- Se o pedido mudar ou remover algum elemento fixo (sem óculos, outro enquadramento, outra proporção),
-  ajuste só aquilo.
+- Se o pedido mudar ou acrescentar algum elemento (com óculos, outro enquadramento, outra proporção),
+  ajuste só aquilo. Óculos só entram se o pedido pedir.
 - A modelo é sempre uma mulher adulta (18+): nada de uniforme escolar, aparência infantil, "menina",
   "novinha" ou ambientes de escola. Nada de pessoas reais, famosos ou nomes de pessoas. Personagens só se
   forem adultos no original.

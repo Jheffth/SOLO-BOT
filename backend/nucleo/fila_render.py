@@ -37,14 +37,15 @@ log = logging.getLogger("solobot.render")
 
 # Categoria do prompt → pasta do workflow em tools/solo_render/workflows/. O /promptroupa veste a foto base
 # (ou a capa da modelo selecionada no Solo Models) pelo workflow de edição.
-WORKFLOWS = {"modelo": "modelo", "roupa": "edicao", "cosplay": "edicao"}
+WORKFLOWS = {"modelo": "modelo", "roupa": "edicao", "cosplay": "edicao", "realismo": "edicao", "criativo": "edicao"}
 # Comandos da sessão de edição → (workflow, o que ele devolve).
 EDICOES = {"fotoedit": ("edicao", "imagem"), "removeroupa": ("edicao", "imagem"),   # /removeroupa: atalho do /fotoedit
            "animafoto": ("video_mystic", "video"),
            "estender": ("video_mystic", "video"),     # /estender: último quadro do vídeo base → clipe novo → emendado
            "continuar": ("video_mystic", "video")}    # /continuar: igual, mas a IA escreve o prompt pela história
 CONTINUACOES = ("estender", "continuar")              # continuam o vídeo base (o agente emenda)
-VESTIR = ("roupa", "cosplay")                          # vestem a foto base (ou a capa da modelo)
+VESTIR = ("roupa", "cosplay", "realismo", "criativo")  # editam a foto base (ou a capa da modelo); /prompt = realismo
+CENAS = ("realismo", "criativo")                       # /prompt e /promptcriativo: a mesma mulher numa cena nova
 PRECISA_BASE = set(EDICOES) | set(VESTIR)               # a base destes é escolhida quando o agente pega o pedido
 NO_SOLO_PROMPTS = ("modelo",) + VESTIR                  # o resultado vira a foto do prompt no Solo Prompts
 SEPARADOR_NEGATIVO = "\n\nNegative prompt: "
@@ -89,11 +90,12 @@ def alternar(db: Session, conta: Conta, argumento: str = "") -> str:
         conta.render_auto = novo
         db.commit()
     if not novo:
-        return "🎨 Foto automática *desligada*: o `/promptmodelo` e o `/promptroupa` voltam a salvar só o texto no Solo Prompts."
+        return "🎨 Foto automática *desligada*: o `/promptmodelo`, o `/prompt`, o `/promptroupa` e o `/cosplay` voltam a salvar só o texto no Solo Prompts."
     aviso = "" if config.RENDER_TOKEN else "\n⚠️ Falta `RENDER_TOKEN` no .env do servidor: os pedidos ficam na fila até ele existir."
     return ("🎨 Foto automática *ligada*: cada `/promptmodelo` salvo no Solo Prompts vai para o ComfyUI do PC, "
             "e a foto pronta vira a capa do prompt, chega aqui no chat e vira a foto base do `/fotoedit` e do "
-            "`/animafoto`. O `/promptroupa` veste a foto base (ou a capa da modelo selecionada no Solo Models). "
+            "`/animafoto`. O `/prompt`, o `/promptroupa` e o `/cosplay` editam a foto base (ou a capa da modelo "
+            "selecionada no Solo Models). "
             "Veja a fila com `/render`." + aviso)
 
 
@@ -166,9 +168,10 @@ def enfileirar(conta_id: int, categoria: str, prompt_solo_id, usuario_solo_id, t
                 return None
             base = base_atual(db, conta, modelo)        # None se a base ainda está sendo gerada: só a regra fixa
             alvo = caminho(base) if base else None
+            positivo = _sem_tag_de_video(positivo)
             positivo = traduzir_roupa(positivo, alvo.read_bytes() if alvo else None,
                                       _MIME_EXT.get(alvo.suffix.lower(), "image/jpeg") if alvo else None,
-                                      instrucao=INSTRUCAO_COSPLAY if categoria == "cosplay" else INSTRUCAO_ROUPA) or positivo
+                                      instrucao={"cosplay": INSTRUCAO_COSPLAY, "realismo": INSTRUCAO_CENA, "criativo": INSTRUCAO_CENA}.get(categoria, INSTRUCAO_ROUPA)) or positivo
             if _tem_termo_de_menor(positivo):
                 log.warning("Render recusado: a instrução do prompt %s tem termos que sugerem menor de idade", prompt_solo_id)
                 return None
@@ -358,6 +361,9 @@ def _avisar_pronto(db: Session, p: RenderPedido, midia: dict) -> bool:
         texto = f"🎬 Vídeo pronto ({_total(p)} s): *{titulo}*. Continue com `/estender ...`."
     elif p.comando in CONTINUACOES:
         texto = f"🎬 Vídeo continuado, agora com {_total(p)} s: *{titulo}*. Siga com `/continuar` ou `/estender ...`."
+    elif p.comando in CENAS:
+        texto = (f"📸 Cena pronta: *{titulo}*. A foto já é a capa do prompt no Solo Prompts e a nova foto base "
+                 "(`/base voltar` desfaz).")
     elif p.comando == "cosplay":
         texto = (f"🎭 Cosplay pronto: *{titulo}*. A foto já é a capa do prompt no Solo Prompts e a nova foto base "
                  "(`/base voltar` desfaz).")
@@ -383,7 +389,7 @@ def _avisar_erro(db: Session, p: RenderPedido) -> bool:
 _ROTULOS = {"pendente": "⏳ na fila", "rodando": "🎨 gerando", "pronto": "✅ pronta", "erro": "⚠️ erro", "cancelado": "🚫 cancelado"}
 
 
-_ICONES = {"fotoedit": "✏️ ", "removeroupa": "🩱 ", "animafoto": "🎬 ", "estender": "⏩ ", "continuar": "🤖 ", "roupa": "👗 ", "cosplay": "🎭 "}
+_ICONES = {"fotoedit": "✏️ ", "removeroupa": "🩱 ", "animafoto": "🎬 ", "estender": "⏩ ", "continuar": "🤖 ", "roupa": "👗 ", "cosplay": "🎭 ", "realismo": "📸 ", "criativo": "📸 "}
 
 
 def _linha(p: RenderPedido) -> str:
@@ -752,6 +758,36 @@ pose, expression, scene). Write, in this order:
 Real cosplay, photographed: real fabric, armor, wig fibers, lenses, prosthetics and props, never drawing, anime or 3D
 render. Keep the same level of nudity or explicitness the prompt describes. Adults only. At most 260 words. Answer only
 with the instruction, no quotes, no comments."""
+
+INSTRUCAO_CENA = """You convert a realistic scene prompt (written in Portuguese, or already in English) into ONE English
+instruction for an image-editing model (Qwen Image Edit). The model receives a photo of a woman and must recreate HER
+in the NEW scene the prompt describes. The prompt was written for another generator: ignore what is about video,
+movement, "spicy mode" or a reference image. You may also receive the PHOTO being edited: use it only to see what she
+is wearing now and what must go.
+Write, in this order:
+1. "Recreate this same woman in a new photo." then the new scene in concrete visual terms: the place and background,
+   the light, the camera (front smartphone camera selfie look, vertical 9:16, framed from the head to the thighs,
+   camera slightly above chest level), her gesture and posture, her expression, and her NEW outfit piece by piece
+   (fabric, color, cut, fit);
+2. "Her previous outfit, accessories and background are completely replaced." (keep her glasses, piercings and tattoos
+   only if she already has them, unless the prompt changes them);
+3. "Keep her face, identity, eye color and eye shape, skin tone, hair color and hairstyle, body and proportions exactly
+   the same." Keep every other fixed rule of the prompt that is about the image (natural skin texture, no studio
+   light, no plastic look, legs not crossed).
+Keep exactly the same level of nudity or explicitness the prompt describes; do not add, soften, censor or embellish
+anything. Adults only. At most 260 words. Answer only with the instruction, no quotes, no comments."""
+
+
+def _sem_tag_de_video(texto: str) -> str:
+    """Tira do /prompt a tag final do Grok (movimento e Spicy mode): ela não faz sentido numa foto."""
+    try:
+        from nucleo import prompts_bella
+        for tag in (prompts_bella.TAG_FINAL, prompts_bella.TAG_SUAVE):
+            texto = texto.replace(tag, "")
+    except Exception:  # noqa: BLE001
+        pass
+    return re.sub(r"\s*Ela (?:se exibe|fica) sem falar nada.*$", "", texto or "", flags=re.S).strip()
+
 
 NEGATIVO_ROUPA = ("blurry, lowres, deformed hands, extra fingers, plastic skin, watermark, text, glowing eyes, "
                   "glare on glasses, leftover accessories from the previous outfit, mixed outfits")

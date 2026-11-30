@@ -308,6 +308,20 @@ traje completo da personagem, e pose, expressão e cenário só se o pedido fala
 igual à foto original. Render: workflow `edicao`, como o `/promptroupa`, com instrução própria (`INSTRUCAO_COSPLAY`).
 A Bella.exe precisa ser recompilada (`Compilar.ps1`) para ganhar o botão Cosplay e a caixa nova.
 
+## /prompt e /promptcriativo na foto automática (29/11/2026)
+
+O `/prompt` (realismo) e o `/promptcriativo` não precisam de imagem: criam uma cena nova (local, roupa, gesto, luz,
+fundo). No Grok, o prompt vai junto da foto da modelo; aqui a "foto da modelo" é a base (ou a capa do Solo Models). O
+render usa o workflow `edicao` com a instrução `INSTRUCAO_CENA` ("recrie a mesma mulher numa foto nova"), sem a tag de
+vídeo do Grok (movimento, "Spicy mode"). O resultado vira a capa do prompt e a nova base. Os óculos deixaram de ser
+fixos no modelo do `/prompt`: só entram se o pedido pedir.
+
+**Melhorar a qualidade (a fazer, no PC):** recriar a cena inteira é a edição em que o rosto mais desvia. Candidatos:
+workflow "cena" com várias referências do rosto (Qwen-Image 2.1 Edit aceita image2..N: base + capa/galeria do Solo
+Models); um segundo passe só na cabeça (nó "Qwen 2.1 Ref Head Detailer", com máscaras do SAM3) usando a capa como
+referência; e, a longo prazo, um LoRA de identidade por modelo. Para `/fotoedit`, `/promptroupa` e `/removeroupa`
+(edições no mesmo enquadramento), o "Qwen-Image 2.1 Consistency LoRA" (152 MB, sem nó extra) evita a imagem deslocar.
+
 ## Riscos e cuidados
 
 - **Idioma do prompt:** o workflow "modelo" (Qwen) aceita português. Um workflow futuro baseado em SDXL/Flux precisa
