@@ -273,6 +273,11 @@ Com `/autorender` ligado, a foto do card mostra a roupa vestida:
 - **Texto:** o prompt NÃO passa pela "versão ComfyUI" (aquela é de geração do zero e redesenharia a cena). A IA de
   texto (`INSTRUCAO_ROUPA`) o converte numa instrução de edição em inglês: "Change only her outfit..." + cada peça +
   as travas de preservação. Se a IA falhar, vai o texto como veio (o Qwen lê português).
+- **Peças da roupa anterior (ajuste de 29/11/2026):** a instrução manda trocar a roupa INTEIRA e remover o que não faz
+  parte da nova (o 1º teste manteve as orelhas de coelho da roupa anterior). A IA recebe a foto base junto e nomeia
+  cada peça a remover; sem a foto (base ainda sendo gerada, ou a chamada com imagem falhou) vale uma regra genérica.
+  Ficam óculos, piercings, brincos pequenos e tatuagens, a não ser que a roupa nova traga os seus. Negativo próprio
+  (`NEGATIVO_ROUPA`) contra olhos brilhando, reflexo forte nos óculos e acessórios que sobraram.
 - **Quem é vestida (nesta ordem):** a foto base; senão a capa da modelo selecionada no Solo Models; senão outra foto
   de nível 0 da galeria dela; senão o prompt fica só salvo e o bot avisa.
 - **A foto do Models é copiada na hora do pedido** (`workflow="models"`, `comando="base"`) e vira a base.

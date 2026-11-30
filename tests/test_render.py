@@ -683,7 +683,7 @@ def models_fake(monkeypatch):
 def _roupa_ingles(monkeypatch, saida="Change only her outfit. A black lace slip dress. Keep everything else the same."):
     from nucleo import grok
     chamadas = []
-    monkeypatch.setattr(grok, "gerar", lambda instrucao, texto, **k: chamadas.append((instrucao, texto)) or saida)
+    monkeypatch.setattr(grok, "gerar", lambda instrucao, texto, **k: chamadas.append((instrucao, texto, k.get("imagens"))) or saida)
     return chamadas
 
 
@@ -703,6 +703,7 @@ def test_promptroupa_veste_a_capa_da_modelo_e_vai_ao_solo_prompts(cliente, caixa
     texto = "Vista a pessoa da imagem de referência com a roupa descrita abaixo...\n\nNegative prompt: blurry"
     pid = fila_render.enfileirar(cid, "roupa", "r1", "7", "Vestido de renda", texto, canal="telegram")
     assert pid and chamadas[0][0] == fila_render.INSTRUCAO_ROUPA and "Negative prompt" not in chamadas[0][1]
+    assert chamadas[0][2] == [("image/jpeg", FOTO_MODELS)] and "PHOTO BEING EDITED" in chamadas[0][1]   # a IA vê a base
     assert models_fake["baixadas"] == [("capa-1", False)]                    # a capa, em tamanho cheio
     db, conta = _db_conta(cid)
     base = fila_render.base_atual(db, conta)
@@ -711,7 +712,7 @@ def test_promptroupa_veste_a_capa_da_modelo_e_vai_ao_solo_prompts(cliente, caixa
 
     r = cliente.post("/api/render/proximo", headers=_h()).json()
     assert r["id"] == pid and r["workflow"] == "edicao" and r["comando"] == "roupa" and r["base"] is True
-    assert r["positivo"].startswith("Change only her outfit") and r["negativo"] is None
+    assert r["positivo"].startswith("Change only her outfit") and r["negativo"] == fila_render.NEGATIVO_ROUPA
     assert cliente.get(f"/api/render/{pid}/base", headers=_h()).content[:4] == b"\xff\xd8\xffM"
     assert cliente.post(f"/api/render/{pid}/concluir", headers=_h(), json={"base64": FOTO, "mime": "image/jpeg"}).status_code == 200
     assert solo_prompts == [("prompts/r1/imagem", {"usuario_id": "7", "base64": FOTO, "mime": "image/jpeg"})]
@@ -776,3 +777,18 @@ def test_fotoedit_sem_base_e_sem_models_fora_do_ar(models_fake):
     db, conta = _db_conta(_conta())
     assert "escolha uma modelo no Solo Models" in fila_render.pedir(db, conta, "telegram", "fotoedit", "sentada")
     db.close()
+
+
+def test_promptroupa_sem_foto_na_ia_cai_para_so_texto(models_fake, monkeypatch):
+    from nucleo import grok
+    chamadas = []
+
+    def gerar(instrucao, texto, **k):
+        chamadas.append(k.get("imagens"))
+        return None if k.get("imagens") else "Replace her entire outfit. Remove every garment..."
+    monkeypatch.setattr(grok, "gerar", gerar)
+    pid = fila_render.enfileirar(_conta(), "roupa", "r1", "7", "Vestido", "A roupa é um vestido")
+    db = SessionLocal()
+    assert db.get(RenderPedido, pid).positivo.startswith("Replace her entire outfit")
+    db.close()
+    assert chamadas[0] and chamadas[1] is None

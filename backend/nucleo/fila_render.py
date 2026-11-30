@@ -133,8 +133,8 @@ def enfileirar(conta_id: int, categoria: str, prompt_solo_id, usuario_solo_id, t
         log.info("Render não enfileirado: prompt %s já existia no Solo Prompts", prompt_solo_id)
         return None
     positivo, negativo = separar(texto)
-    if categoria == "roupa":          # edição: instrução curta em inglês, nunca a versão de geração do zero
-        positivo, negativo = traduzir_roupa(positivo) or positivo, None
+    if categoria == "roupa":          # a instrução de edição sai depois, com a foto base à mão
+        negativo = NEGATIVO_ROUPA
     elif negativo is None:            # veio no formato normal: o render usa a versão ComfyUI (decisão de 29/11/2026)
         convertido = _versao_comfy(texto)
         if convertido:
@@ -155,6 +155,13 @@ def enfileirar(conta_id: int, categoria: str, prompt_solo_id, usuario_solo_id, t
                               f"👗 Salvei *{titulo or 'o prompt de roupa'}* no Solo Prompts, mas sem foto: não há foto "
                               "base nem modelo selecionada no Solo Models para vestir. Escolha uma modelo ou mande "
                               "uma foto com a legenda `/base`.")
+                return None
+            base = base_atual(db, conta, modelo)        # None se a base ainda está sendo gerada: só a regra fixa
+            alvo = caminho(base) if base else None
+            positivo = traduzir_roupa(positivo, alvo.read_bytes() if alvo else None,
+                                      _MIME_EXT.get(alvo.suffix.lower(), "image/jpeg") if alvo else None) or positivo
+            if _tem_termo_de_menor(positivo):
+                log.warning("Render recusado: a instrução do prompt %s tem termos que sugerem menor de idade", prompt_solo_id)
                 return None
         pedido = RenderPedido(conta_id=conta_id, workflow=workflow, prompt_solo_id=str(prompt_solo_id)[:64],
                               usuario_solo_id=str(usuario_solo_id)[:64], titulo=(titulo or "")[:120] or None,
@@ -694,30 +701,51 @@ def traduzir(texto: str, comando: str, espera: float = 20) -> Optional[str]:
 
 
 INSTRUCAO_ROUPA = """You convert an outfit-change prompt (written in Portuguese, or already in English) into ONE English
-instruction for an image-editing model (Qwen Image Edit). The model receives a photo of a woman and must change ONLY
-her clothes. The prompt may mention a reference image: ignore it, the model only sees the photo being edited.
+instruction for an image-editing model (Qwen Image Edit). The model receives a photo of a woman and must replace her
+whole outfit with the new one. The prompt may mention a reference image: ignore it, the model only sees the photo
+being edited. You may also receive that PHOTO (the one being edited): use it only to see what she is wearing now.
 Write, in this order:
-1. "Change only her outfit." then describe every garment in concrete visual terms: type, exact color, fabric and its
-   texture, cut, length, neckline, sleeves, fit, prints, lace or embroidery, closures, shoes and the accessories that
-   are part of the outfit; say how it fits her body in the current pose (folds, stretch, shadows following the light);
-2. "Keep her face, identity, expression, hair, makeup, skin tone, body and proportions, pose, hands, camera angle,
-   framing, background, lighting and photo quality exactly the same. Do not add or remove objects or people."
+1. "Replace her entire outfit." then describe every garment of the NEW outfit in concrete visual terms: type, exact
+   color, fabric and its texture, cut, length, neckline, sleeves, fit, prints, lace or embroidery, closures, legwear,
+   shoes and the accessories that are part of it; say how it fits her body in the current pose (folds, stretch,
+   shadows following the light);
+2. "Remove" + every piece of her CURRENT outfit that is not part of the new one, named one by one when you can see the
+   photo (e.g. "remove the white bunny ears headband with the pink bow and the sheer black tights"); without the
+   photo write: "Remove every garment and accessory of the previous outfit that is not part of the new one: headbands,
+   ears, hats, gloves, legwear, shoes, bags and costume pieces.";
+3. "Keep her glasses, piercings, small earrings and tattoos" (unless the new outfit brings its own glasses or jewelry:
+   then those replace them); if she wears glasses: "soft natural reflections on the lenses, no bright glare over the
+   eyes";
+4. "Keep her face, identity, expression, eye color, hair, makeup, skin tone, body and proportions, pose, hands, camera
+   angle, framing, background, lighting and photo quality exactly the same. Do not add or remove objects or people."
 Keep exactly the same level of nudity or explicitness the prompt describes; do not add, soften, censor or embellish
-anything. Adults only. At most 180 words. Answer only with the instruction, no quotes, no comments."""
+anything. Adults only. At most 220 words. Answer only with the instruction, no quotes, no comments."""
+
+NEGATIVO_ROUPA = ("blurry, lowres, deformed hands, extra fingers, plastic skin, watermark, text, glowing eyes, "
+                  "glare on glasses, leftover accessories from the previous outfit, mixed outfits")
+
+_MIME_EXT = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
 
 
-def traduzir_roupa(texto: str, espera: float = 40) -> Optional[str]:
-    """O /promptroupa como instrução de edição em inglês, ou None (aí vai o texto como veio: o Qwen lê português)."""
-    try:
-        from nucleo import grok
-        saida = grok.gerar(INSTRUCAO_ROUPA, (texto or "")[:6000], max_tokens=700, temperatura=.2, timeout=espera)
-    except Exception:  # noqa: BLE001
-        log.exception("Falha ao converter o /promptroupa para a edição")
-        return None
-    saida = re.sub(r"^```[a-z]*\s*|\s*```$", "", (saida or "").strip()).strip().strip('"“”').strip()
-    if not saida or len(saida) > 2500 or saida.upper().startswith("RECUSA"):
-        return None
-    return saida
+def traduzir_roupa(texto: str, foto: Optional[bytes] = None, mime: Optional[str] = None,
+                   espera: float = 40) -> Optional[str]:
+    """O /promptroupa como instrução de edição em inglês, vendo a foto base quando houver (para nomear o que sai).
+    Se a chamada com imagem falhar, tenta só com o texto. None se não deu (aí vai o texto como veio)."""
+    tentativas = [[(mime or "image/jpeg", base64.b64encode(foto).decode("ascii"))], None] if foto else [None]
+    for imagens in tentativas:
+        entrada = ("PHOTO BEING EDITED: attached image\n" if imagens else "") + "PROMPT:\n" + (texto or "")[:6000]
+        try:
+            from nucleo import grok
+            saida = grok.gerar(INSTRUCAO_ROUPA, entrada, max_tokens=800, temperatura=.2, timeout=espera, imagens=imagens)
+        except Exception:  # noqa: BLE001
+            log.exception("Falha ao converter o /promptroupa para a edição")
+            saida = None
+        saida = re.sub(r"^```[a-z]*\s*|\s*```$", "", (saida or "").strip()).strip().strip('"“”').strip()
+        if saida and len(saida) <= 3000 and not saida.upper().startswith("RECUSA"):
+            return saida
+        if imagens:
+            log.info("A instrução do /promptroupa com a foto base não saiu; tento só com o texto")
+    return None
 
 
 def _ha_base_ou_foto_a_caminho(db: Session, conta: Conta, modelo=_SELECIONADA) -> bool:
