@@ -37,15 +37,16 @@ log = logging.getLogger("solobot.render")
 
 # Categoria do prompt → pasta do workflow em tools/solo_render/workflows/. O /promptroupa veste a foto base
 # (ou a capa da modelo selecionada no Solo Models) pelo workflow de edição.
-WORKFLOWS = {"modelo": "modelo", "roupa": "edicao"}
+WORKFLOWS = {"modelo": "modelo", "roupa": "edicao", "cosplay": "edicao"}
 # Comandos da sessão de edição → (workflow, o que ele devolve).
 EDICOES = {"fotoedit": ("edicao", "imagem"), "removeroupa": ("edicao", "imagem"),   # /removeroupa: atalho do /fotoedit
            "animafoto": ("video_mystic", "video"),
            "estender": ("video_mystic", "video"),     # /estender: último quadro do vídeo base → clipe novo → emendado
            "continuar": ("video_mystic", "video")}    # /continuar: igual, mas a IA escreve o prompt pela história
 CONTINUACOES = ("estender", "continuar")              # continuam o vídeo base (o agente emenda)
-PRECISA_BASE = set(EDICOES) | {"roupa"}               # a base destes é escolhida quando o agente pega o pedido
-NO_SOLO_PROMPTS = ("modelo", "roupa")                  # o resultado vira a foto do prompt no Solo Prompts
+VESTIR = ("roupa", "cosplay")                          # vestem a foto base (ou a capa da modelo)
+PRECISA_BASE = set(EDICOES) | set(VESTIR)               # a base destes é escolhida quando o agente pega o pedido
+NO_SOLO_PROMPTS = ("modelo",) + VESTIR                  # o resultado vira a foto do prompt no Solo Prompts
 SEPARADOR_NEGATIVO = "\n\nNegative prompt: "
 ESTADOS_ABERTOS = ("pendente", "rodando")
 
@@ -140,7 +141,7 @@ def enfileirar(conta_id: int, categoria: str, prompt_solo_id, usuario_solo_id, t
         log.info("Render não enfileirado: prompt %s já existia no Solo Prompts", prompt_solo_id)
         return None
     positivo, negativo = separar(texto)
-    if categoria == "roupa":          # a instrução de edição sai depois, com a foto base à mão
+    if categoria in VESTIR:           # a instrução de edição sai depois, com a foto base à mão
         negativo = NEGATIVO_ROUPA
     elif negativo is None:            # veio no formato normal: o render usa a versão ComfyUI (decisão de 29/11/2026)
         convertido = _versao_comfy(texto)
@@ -155,18 +156,19 @@ def enfileirar(conta_id: int, categoria: str, prompt_solo_id, usuario_solo_id, t
         if not conta or not ligado(conta):
             return None
         modelo = None
-        if categoria == "roupa":      # precisa de quem vestir: a base, ou a foto da modelo selecionada
+        if categoria in VESTIR:       # precisa de quem vestir: a base, ou a foto da modelo selecionada
             modelo = _selecionado(conta)
             if not _ha_base_ou_foto_a_caminho(db, conta, modelo) and not base_da_modelo(db, conta, modelo):
                 _avisar_conta(db, conta_id, canal,
-                              f"👗 Salvei *{titulo or 'o prompt de roupa'}* no Solo Prompts, mas sem foto: não há foto "
+                              f"👗 Salvei *{titulo or 'o prompt'}* no Solo Prompts, mas sem foto: não há foto "
                               "base nem modelo selecionada no Solo Models para vestir. Escolha uma modelo ou mande "
                               "uma foto com a legenda `/base`.")
                 return None
             base = base_atual(db, conta, modelo)        # None se a base ainda está sendo gerada: só a regra fixa
             alvo = caminho(base) if base else None
             positivo = traduzir_roupa(positivo, alvo.read_bytes() if alvo else None,
-                                      _MIME_EXT.get(alvo.suffix.lower(), "image/jpeg") if alvo else None) or positivo
+                                      _MIME_EXT.get(alvo.suffix.lower(), "image/jpeg") if alvo else None,
+                                      instrucao=INSTRUCAO_COSPLAY if categoria == "cosplay" else INSTRUCAO_ROUPA) or positivo
             if _tem_termo_de_menor(positivo):
                 log.warning("Render recusado: a instrução do prompt %s tem termos que sugerem menor de idade", prompt_solo_id)
                 return None
@@ -356,6 +358,9 @@ def _avisar_pronto(db: Session, p: RenderPedido, midia: dict) -> bool:
         texto = f"🎬 Vídeo pronto ({_total(p)} s): *{titulo}*. Continue com `/estender ...`."
     elif p.comando in CONTINUACOES:
         texto = f"🎬 Vídeo continuado, agora com {_total(p)} s: *{titulo}*. Siga com `/continuar` ou `/estender ...`."
+    elif p.comando == "cosplay":
+        texto = (f"🎭 Cosplay pronto: *{titulo}*. A foto já é a capa do prompt no Solo Prompts e a nova foto base "
+                 "(`/base voltar` desfaz).")
     elif p.comando == "roupa":
         texto = (f"👗 Roupa vestida: *{titulo}*. A foto já é a capa do prompt no Solo Prompts e a nova foto base "
                  "(`/base voltar` desfaz).")
@@ -378,7 +383,7 @@ def _avisar_erro(db: Session, p: RenderPedido) -> bool:
 _ROTULOS = {"pendente": "⏳ na fila", "rodando": "🎨 gerando", "pronto": "✅ pronta", "erro": "⚠️ erro", "cancelado": "🚫 cancelado"}
 
 
-_ICONES = {"fotoedit": "✏️ ", "removeroupa": "🩱 ", "animafoto": "🎬 ", "estender": "⏩ ", "continuar": "🤖 ", "roupa": "👗 "}
+_ICONES = {"fotoedit": "✏️ ", "removeroupa": "🩱 ", "animafoto": "🎬 ", "estender": "⏩ ", "continuar": "🤖 ", "roupa": "👗 ", "cosplay": "🎭 "}
 
 
 def _linha(p: RenderPedido) -> str:
@@ -728,6 +733,26 @@ Write, in this order:
 Keep exactly the same level of nudity or explicitness the prompt describes; do not add, soften, censor or embellish
 anything. Adults only. At most 220 words. Answer only with the instruction, no quotes, no comments."""
 
+INSTRUCAO_COSPLAY = """You convert a cosplay prompt (written in Portuguese, or already in English) into ONE English
+instruction for an image-editing model (Qwen Image Edit). The model receives a photo of a woman and must turn her into
+the cosplay the prompt describes. The prompt may mention a reference image: ignore it, the model only sees the photo
+being edited. You may also receive that PHOTO: use it only to see what she is wearing now.
+Change ONLY what the prompt describes (it can be: costume, accessories, weapons and props, creature parts such as
+wings, horns, tail, ears or claws, wig shape and/or color, contact lenses, character makeup, face or body paint,
+pose, expression, scene). Write, in this order:
+1. "Turn her into this cosplay." then each described item in concrete visual terms: shape, size compared to her body,
+   material, color, shine, and where it attaches (wings from the back, horns from the forehead, tail from the base of
+   the spine) or how she holds it;
+2. if the costume changes: "Remove" + every piece of her current outfit that is not part of the cosplay, named one by
+   one when you can see the photo; "Keep her glasses, piercings, small earrings and tattoos" unless the cosplay brings
+   its own;
+3. "Keep her face, identity, skin tone, body and proportions, camera angle and framing exactly the same" plus every
+   item the prompt says to keep (hair, eye color, makeup, pose, expression, background and lighting) when it does not
+   change them. Do not add or remove people.
+Real cosplay, photographed: real fabric, armor, wig fibers, lenses, prosthetics and props, never drawing, anime or 3D
+render. Keep the same level of nudity or explicitness the prompt describes. Adults only. At most 260 words. Answer only
+with the instruction, no quotes, no comments."""
+
 NEGATIVO_ROUPA = ("blurry, lowres, deformed hands, extra fingers, plastic skin, watermark, text, glowing eyes, "
                   "glare on glasses, leftover accessories from the previous outfit, mixed outfits")
 
@@ -735,7 +760,7 @@ _MIME_EXT = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", "
 
 
 def traduzir_roupa(texto: str, foto: Optional[bytes] = None, mime: Optional[str] = None,
-                   espera: float = 40) -> Optional[str]:
+                   espera: float = 40, instrucao: Optional[str] = None) -> Optional[str]:
     """O /promptroupa como instrução de edição em inglês, vendo a foto base quando houver (para nomear o que sai).
     Se a chamada com imagem falhar, tenta só com o texto. None se não deu (aí vai o texto como veio)."""
     tentativas = [[(mime or "image/jpeg", base64.b64encode(foto).decode("ascii"))], None] if foto else [None]
@@ -743,7 +768,7 @@ def traduzir_roupa(texto: str, foto: Optional[bytes] = None, mime: Optional[str]
         entrada = ("PHOTO BEING EDITED: attached image\n" if imagens else "") + "PROMPT:\n" + (texto or "")[:6000]
         try:
             from nucleo import grok
-            saida = grok.gerar(INSTRUCAO_ROUPA, entrada, max_tokens=800, temperatura=.2, timeout=espera, imagens=imagens)
+            saida = grok.gerar(instrucao or INSTRUCAO_ROUPA, entrada, max_tokens=800, temperatura=.2, timeout=espera, imagens=imagens)
         except Exception:  # noqa: BLE001
             log.exception("Falha ao converter o /promptroupa para a edição")
             saida = None

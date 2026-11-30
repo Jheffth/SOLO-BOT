@@ -36,6 +36,7 @@ class Recusa(Exception):
 CATEGORIAS = {"realismo": "Realismo sensual (selfie de smartphone, modelo própria)",
               "modelo": "Modelo nova do zero (/promptmodelo)",
               "roupa": "Troca de roupa em imagem externa (/promptroupa)",
+              "cosplay": "Cosplay em imagem externa: traje, adereços, peruca, lentes e, se marcados, pose e cenário (/cosplay)",
               "pose": "Troca de pose em imagem externa (/posehot)",
               "posex": "Vídeo explícito no formato do LoRA do ComfyUI, com a foto da modelo (/posehotex)",
               "mystic": "Pose sexual explícita com parceiro para editar foto (/posemystic)",
@@ -492,6 +493,113 @@ REFERÊNCIA ANEXADA: junto do pedido há uma imagem da roupa que ele quer vestir
 - Se o pedido escrito mandar mudar algo (cor, comprimento, versão sexy), aplique sobre a roupa da imagem.
 - Se a imagem não mostrar roupa utilizável, ou a pessoa nela parecer menor de idade, responda somente com uma
   linha começando por "RECUSA:" e o motivo curto, sem prompt."""
+
+# ── /cosplay: transforma a pessoa da referência em cosplay; o dono escolhe nas caixas o que vem da imagem. ──
+# Diferente do /promptroupa (só a roupa), aqui entram adereços, armas, partes de criatura, peruca, lentes e, se
+# marcados, pose, expressão e cenário. Modelo, posição da câmera e tatuagens são da pessoa da foto, não da
+# personagem: marcados, são ignorados (bloqueio, não caixa desmarcada).
+COSPLAY_ITENS = {
+    "roupas": ("Traje", "O traje é [TRAJE COMPLETO PEÇA POR PEÇA: tipo de cada peça, cor exata, comprimento, decote, mangas, cintura, corte e caimento]. Tecido e acabamento: [TECIDO E TEXTURA reais: brilho, couro, cetim, malha, armadura de EVA ou metal, costuras, fivelas, estampas, bordados, ornamentos]."),
+    "acessorios": ("Acessórios", "Acessórios do traje: [JOIAS, CINTO, LUVAS, MEIAS, CALÇADOS, CHOKER, TIARAS, MÁSCARAS, ou \"nenhum\"]."),
+    "aderecos": ("Armas e adereços", "Armas e adereços: [ESPADAS, ESCUDOS, CAJADOS, ARCOS, LEQUES, LIVROS, ORBES ou outros objetos da personagem: formato, tamanho comparado ao corpo, material, cor, brilho e como ela segura ou onde ficam presos, ou \"nenhum\"]."),
+    "efeitos": ("Partes de personagem e efeitos", "Partes de personagem e efeitos: [ASAS, CHIFRES, CAUDA, ORELHAS, GARRAS, AURA, BRILHO, PARTÍCULAS: formato, tamanho comparado ao corpo, material, cor, brilho e de onde nascem (asas das costas, chifres da testa, cauda da base da coluna), ou \"nenhum\"]."),
+    "penteado": ("Peruca (formato)", "Peruca, formato: [CORTE, COMPRIMENTO, TEXTURA, VOLUME, FRANJA, REPARTIÇÃO, PRESO OU SOLTO]."),
+    "cor": ("Peruca (cor)", "Peruca, cor: [TOM EXATO, REFLEXOS, MECHAS, DEGRADÊ, BRILHO]."),
+    "olhos": ("Lentes de contato", "Lentes de contato: [COR DA ÍRIS, ANEL EXTERNO, PUPILA DIFERENTE SE A PERSONAGEM TIVER, BRILHO]."),
+    "maquiagem": ("Maquiagem da personagem", "Maquiagem da personagem: [BASE, SOMBRA, DELINEADO, CÍLIOS, BATOM, MARCAS DESENHADAS NO ROSTO]."),
+    "pintura": ("Pintura facial e corporal", "Pintura facial e corporal: [DESENHO, CORES, ACABAMENTO E LOCAL EXATO, ou \"nenhuma\"]."),
+    "pose": ("Pose performática", "Pose performática: [POSE DA PERSONAGEM: postura, braços, mãos segurando os adereços, pernas, inclinação da cabeça, de forma natural e anatomicamente correta]."),
+    "expressao": ("Expressão", "Expressão: [EXPRESSÃO DA PERSONAGEM e direção do olhar]."),
+    "cenario": ("Cenário", "Cenário: [CENÁRIO DA PERSONAGEM: lugar, fundo, luz e cor da cena; a luz no rosto e no corpo segue o novo cenário]."),
+}
+COSPLAY_BLOQUEADOS = ("modelo", "camera", "tatuagens")
+# o que fica igual à foto original quando o item NÃO foi escolhido
+_COSPLAY_MANTER = {"penteado": "o formato do cabelo", "cor": "a cor do cabelo", "olhos": "a cor dos olhos",
+                   "maquiagem": "a maquiagem", "pose": "a pose e a posição das mãos e braços", "expressao": "a expressão",
+                   "cenario": "o cenário, o fundo e a iluminação"}
+_PADRAO_SEM_IMAGEM = ("roupas", "acessorios", "aderecos", "efeitos", "penteado", "cor", "olhos", "maquiagem", "pintura")
+_COSPLAY_TERMOS = {"pose": r"\bpos(?:e|es|ando)\b", "expressao": r"\bexpress[aã]o\b", "cenario": r"\b(?:cen[aá]rio|fundo)\b"}
+
+
+def cosplay_itens(pedido, com_imagem):
+    """(pedido limpo, itens escolhidos na ordem de COSPLAY_ITENS). Os bloqueados somem; sem marcação nenhuma
+    (ou "extrair tudo"), com imagem vale tudo o que é permitido; sem imagem, o traje completo da personagem."""
+    achados = set()
+
+    def tira(m):
+        achados.update(p.strip().lower() for p in m.group(1).split(","))
+        return " "
+    limpo = re.sub(r"\s{2,}", " ", _EXTRAIR_SELETIVO.sub(tira, pedido or "")).strip(" ,.;:-–")
+    tudo = bool(_EXTRAIR_TUDO.search(limpo))
+    if tudo:
+        limpo = re.sub(r"\s{2,}", " ", _EXTRAIR_TUDO.sub("", limpo)).strip(" ,.;:-–")
+    achados -= set(COSPLAY_BLOQUEADOS)
+    extras = {k for k, pat in _COSPLAY_TERMOS.items() if re.search(pat, limpo, re.I)}
+    if achados & set(COSPLAY_ITENS) and not tudo:
+        escolhidos = (achados & set(COSPLAY_ITENS)) | extras
+    elif com_imagem:
+        escolhidos = set(COSPLAY_ITENS)
+    else:
+        escolhidos = set(_PADRAO_SEM_IMAGEM) | extras
+    return limpo, [k for k in COSPLAY_ITENS if k in escolhidos]
+
+
+def modelo_cosplay(itens):
+    manter = ["o rosto", "a identidade facial", "o tom de pele", "o corpo", "as proporções", "o ângulo da câmera",
+              "o enquadramento"] + [v for k, v in _COSPLAY_MANTER.items() if k not in itens]
+    if "olhos" in itens:
+        manter.append("o formato dos olhos")
+    campos = "\n".join(COSPLAY_ITENS[k][1] for k in itens)
+    tira = ("Tudo o que fazia parte da roupa anterior e não faz parte do cosplay (peças, tiaras, orelhas, chapéus, luvas, meias, "
+            "calçados, bolsas) sai da imagem. Ficam os óculos, piercings, brincos pequenos e tatuagens da pessoa, a não ser que o "
+            "cosplay traga os seus.") if "roupas" in itens else ""
+    return (f"Transforme a pessoa da imagem de referência em cosplay da personagem descrita abaixo. Mantenha exatamente "
+            f"{', '.join(manter)} e a qualidade da foto original. Só muda o que está descrito abaixo.\n\n{campos}\n\n"
+            + (tira + "\n\n" if tira else "")
+            + "Tudo é cosplay real, fotografado: tecidos, perucas, lentes, próteses e adereços de verdade, com peso, costuras e "
+              "textura, presos ao corpo de forma coerente com a pose, com sombras na mesma luz da cena, nunca desenho, anime ou "
+              "render 3D. Não alterar o rosto nem a identidade; não adicionar nem remover pessoas; não criar aparência de IA, pele "
+              "plástica ou proporções distorcidas; não adicionar textos, logos ou marcas d'água.")
+
+
+INSTRUCAO_COSPLAY = """Você é a Bella e está ajudando seu dono a criar prompts de COSPLAY em português para o Grok Imagine:
+a pessoa de uma imagem externa (que ele vai enviar ao Grok junto do prompt) vira a personagem. Entregue SEMPRE um
+único prompt completo, seguindo exatamente o MODELO abaixo.
+
+Regras do trabalho:
+- Mantenha todo o texto fixo do modelo e troque somente o que está entre colchetes, de forma concreta e visual.
+  Não deixe colchetes no resultado. Nunca descreva o rosto, o corpo ou a identidade de ninguém.
+- Descreva cada item como cosplay real: tecidos, armaduras, perucas, lentes, próteses e adereços de verdade.
+- Se o pedido traz o nome da personagem, use o que você sabe dela para descrever o figurino e os itens do modelo,
+  sem escrever o nome dela nem de quem a criou no prompt.
+- O pedido escrito pode ajustar (mais curto, mais decotado, outra cor, versão sexy): aplique. Versões "sexy" só
+  encurtam, decotam ou afinam o tecido, sempre em traje para mulher adulta.
+- Tudo é para pessoa adulta (18+). Personagem criança ou adolescente, uniforme escolar, colegial, "novinha" ou
+  pessoa que pareça menor de idade: responda somente com uma linha começando por "RECUSA:" e o motivo curto.
+  Nada de nomes de pessoas reais ou famosas.
+- Se o pedido estiver vazio ou for "aleatório", escolha você uma personagem adulta conhecida e descreva o cosplay.
+- Saída: apenas o prompt, em texto simples, sem título, sem explicações, sem Markdown e com no máximo 4000 caracteres.
+
+MODELO:
+"""
+
+INSTRUCAO_REFERENCIA_COSPLAY = """
+
+REFERÊNCIA ANEXADA: junto do pedido há uma imagem de um cosplay ou de uma personagem.
+- Copie da imagem, de forma fiel e concreta, SOMENTE os itens que estão no modelo ({itens}). Cada item que existir na
+  imagem precisa aparecer na descrição; um item que não aparecer vira "nenhum" (não invente).
+- A pessoa da imagem NÃO importa: nunca descreva o rosto, o corpo, a pele nem as tatuagens dela, nem diga quem é,
+  e nunca copie a posição da câmera.
+- Se o pedido escrito mandar mudar algo, aplique sobre o que vem da imagem.
+- Se a imagem não mostrar um cosplay ou personagem utilizável, ou a pessoa nela parecer menor de idade, responda
+  somente com uma linha começando por "RECUSA:" e o motivo curto, sem prompt."""
+
+
+def instrucao_cosplay(itens, com_imagem):
+    nomes = ", ".join(COSPLAY_ITENS[k][0].lower() for k in itens)
+    return (INSTRUCAO_COSPLAY + modelo_cosplay(itens)
+            + (INSTRUCAO_REFERENCIA_COSPLAY.replace("{itens}", nomes) if com_imagem else ""))
+
 
 MODELO_POSE = """Recrie a pessoa da imagem de referência na pose descrita abaixo, mudando SOMENTE a pose. Mantenha exatamente o mesmo rosto, identidade, cabelo (cor, corte e estilo), maquiagem, tom de pele, corpo, proporções, roupa, acessórios, cenário, fundo, iluminação, cores e qualidade da foto original. Nada além da pose e do que ela exige (posição do corpo, dos braços, das pernas e da cabeça) muda.
 
@@ -1233,6 +1341,11 @@ _PEDIDO_ROUPA = re.compile(
     r"mont[ae]r?|escrev[ae]r?|quero|preciso\s+d[eoa])\s+(?:um\s+|o\s+|outro\s+|novo\s+|mais\s+um\s+)?"
     r"prompt\s+(?:de\s+|da\s+|para\s+)(?:roupas?|vestimentas?|figurinos?)\b)"
     r"[\s:,\-–]*(.*)$", re.IGNORECASE | re.DOTALL)
+_PEDIDO_COSPLAY = re.compile(
+    r"^\s*(?:/cosplay\b|(?:(?:por\s+favor|bella)[,\s]+)?(?:me\s+)?(?:cri[ae]r?|ger[ae]r?|gera|faz(?:er)?|fa[cç]a|"
+    r"mont[ae]r?|escrev[ae]r?|quero|preciso\s+d[eoa])\s+(?:um\s+|o\s+|outro\s+|novo\s+|mais\s+um\s+)?"
+    r"prompt\s+(?:de\s+|da\s+|para\s+)(?:cosplays?)\b)"
+    r"[\s:,\-–]*(.*)$", re.IGNORECASE | re.DOTALL)
 _PEDIDO_CRIATIVO = re.compile(
     r"^\s*(?:/promptcriativo\b|(?:(?:por\s+favor|bella)[,\s]+)?(?:me\s+)?(?:cri[ae]r?|ger[ae]r?|gera|faz(?:er)?|fa[cç]a|"
     r"mont[ae]r?|escrev[ae]r?|quero|preciso\s+d[eoa])\s+(?:um\s+|o\s+|outro\s+|novo\s+|mais\s+um\s+)?"
@@ -1271,7 +1384,7 @@ def solicitacao(texto, chave=None):
     texto = (texto or "").strip()
     if not texto:
         return None
-    for categoria, regra in (("estilo", _PEDIDO_ESTILO), ("ficha2", _PEDIDO_FICHA2), ("ficha", _PEDIDO_FICHA), ("criativo", _PEDIDO_CRIATIVO), ("mystic", _PEDIDO_MYSTIC), ("posex", _PEDIDO_POSEX), ("pose", _PEDIDO_POSE), ("roupa", _PEDIDO_ROUPA), ("modelo", _PEDIDO_MODELO), ("realismo", _PEDIDO)):
+    for categoria, regra in (("estilo", _PEDIDO_ESTILO), ("ficha2", _PEDIDO_FICHA2), ("ficha", _PEDIDO_FICHA), ("criativo", _PEDIDO_CRIATIVO), ("mystic", _PEDIDO_MYSTIC), ("posex", _PEDIDO_POSEX), ("pose", _PEDIDO_POSE), ("cosplay", _PEDIDO_COSPLAY), ("roupa", _PEDIDO_ROUPA), ("modelo", _PEDIDO_MODELO), ("realismo", _PEDIDO)):
         m = regra.match(texto)
         if m:
             pedido = m.group(1).strip()
@@ -1357,9 +1470,14 @@ def criar(pedido, chave=None, categoria="realismo", referencia_anexa=None, suave
             limpar_referencia(chave)
         pedido = sem.group(1).strip()
     modelo_novo = categoria == "modelo"
-    pedido, elementos = elementos_extrair(pedido)
+    cosplay = categoria == "cosplay"
+    itens_cosplay = []
+    if cosplay:                 # caixas próprias, com bloqueio; nada do extrair comum
+        ref_previa = (referencia_anexa or (referencia(chave) if chave is not None else None)) if not sem else None
+        pedido, itens_cosplay = cosplay_itens(pedido, bool(ref_previa))
+    pedido, elementos = elementos_extrair(pedido) if not cosplay else (pedido, [])
     pedido, parceiro = parceiro_pedido(pedido) if categoria == "pose" else (_PARCEIRO_RE.sub(" ", pedido).strip(), "")
-    tudo = bool(_EXTRAIR_TUDO.search(pedido)) or len(elementos) == len(_ELEMENTOS_EXTRAIR)
+    tudo = (bool(_EXTRAIR_TUDO.search(pedido)) or len(elementos) == len(_ELEMENTOS_EXTRAIR)) and not cosplay
     if tudo:
         pedido = re.sub(r"\s{2,}", " ", _EXTRAIR_TUDO.sub("", pedido)).strip(" ,.;:-–")
     roupa = categoria == "roupa"
@@ -1476,6 +1594,12 @@ def criar(pedido, chave=None, categoria="realismo", referencia_anexa=None, suave
                 base += instrucao_parceiro(parceiro)
             if ref and not pedido:
                 entrada = "Pedido: copie fielmente a pose da imagem de referência."
+    elif cosplay:
+        base = instrucao_cosplay(itens_cosplay, bool(ref))
+        if ref and not pedido:
+            entrada = "Pedido: copie fielmente da imagem de referência os itens do modelo."
+        elif not pedido:
+            entrada = "Pedido: aleatório. Escolha uma personagem adulta conhecida e marcante, diferente das últimas."
     elif roupa:
         base = INSTRUCAO_ROUPA + (INSTRUCAO_REFERENCIA_ROUPA if ref else "")
         if ref and not pedido:
@@ -1484,7 +1608,7 @@ def criar(pedido, chave=None, categoria="realismo", referencia_anexa=None, suave
         base = INSTRUCAO_MODELO + (INSTRUCAO_REFERENCIA_MODELO if ref else "") + (INSTRUCAO_REFERENCIA_MODELO_TOTAL if tudo_ativo else "") + (instrucao_seletiva(elementos) if seletivo_ativo else "")
     else:
         base = INSTRUCAO + (INSTRUCAO_REFERENCIA if ref else "") + (EXTRA_CRIATIVO if criativo else "") + (instrucao_seletiva(elementos) if seletivo_ativo else "")
-    if not (roupa or pose or ficha or estilo):          # nudez adulta explícita liberada (fora do "Sem sensualização")
+    if not (roupa or pose or ficha or estilo or cosplay):          # nudez adulta explícita liberada (fora do "Sem sensualização")
         from nucleo import prompts_nudez
         base += prompts_nudez.regra(categoria, suave)
     if criatura and not (roupa or pose or ficha):
@@ -1543,9 +1667,10 @@ def criar(pedido, chave=None, categoria="realismo", referencia_anexa=None, suave
         inventario = []
         if criatura:
             saida, inventario = separar_inventario(saida)
-        if roupa or pose or ficha or estilo:   # troca de roupa/pose, ficha e estilo: sem 9:16 e sem a tag de movimento
+        if roupa or pose or ficha or estilo or cosplay:   # troca de roupa/pose, ficha e estilo: sem 9:16 e sem a tag de movimento
             inicios = (("transforme a imagem de referência", "transforme a imagem", "transform the reference image") if estilo
                        else ("crie uma prancha de personagem",) if ficha else ("vista a pessoa", "dress the person") if roupa
+                       else ("transforme a pessoa", "transform the person") if cosplay
                        else ("recrie a pessoa", "recrie as pessoas", "recrie a cena", "recrie o casal", "recrie a modelo", "recreate the person", "recreate the scene", "recreate the people"))
             motivo = ("curto demais" if len(saida) < (900 if ficha else 600) else "longo demais" if len(saida) > MAX_PROMPT
                       else "não começa pelo texto fixo do modelo" if not saida.lower().startswith(inicios)

@@ -17,7 +17,7 @@ def prompt_explicito(texto, chave):
         return False
     if (texto or '').strip().lower() in LEGENDAS_AUTOMATICAS:
         return False
-    return bool(re.search(r'\b(?:prompt(?:modelo|roupa|criativo)?|charactersheet|posehot)\b', texto or '', re.I)
+    return bool(re.search(r'\b(?:prompt(?:modelo|roupa|criativo)?|charactersheet|posehot|cosplay)\b', texto or '', re.I)
                 or prompts_bella.solicitacao(texto or '', chave) is not None)
 
 

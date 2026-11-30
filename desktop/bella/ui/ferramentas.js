@@ -8,6 +8,7 @@
     { cmd: "/prompt", nome: "Prompt", dica: "Foto realista sensual" },
     { cmd: "/promptmodelo", nome: "Modelo", dica: "Cria a modelo (use com imagem de referência)" },
     { cmd: "/promptroupa", nome: "Roupa", dica: "Veste uma roupa em uma imagem de referência" },
+    { cmd: "/cosplay", nome: "Cosplay", dica: "Cosplay da imagem anexa: marque traje, adereços, peruca, lentes, pose ou cenário (modelo, câmera e tatuagens são ignorados)" },
     { cmd: "/posehot", nome: "Pose", dica: "Pose sensual" },
     { cmd: "/posehotex", nome: "Pose EX", dica: "Vídeo explícito no formato do LoRA do ComfyUI, com a modelo da foto anexa" },
     { cmd: "/posemystic", nome: "Mystic", dica: "Vídeo hot gravado no celular num lugar misterioso, com a foto da modelo anexa" },
@@ -151,7 +152,7 @@
   function enviar(cmd, corpo) {
     const api = window.bellaApi; if (!api) return;
     if (api.ocupada()) return aviso("Espere eu terminar o pedido anterior.");
-    const comExtracao = cmd === "/promptmodelo" || cmd === "/prompt" || cmd === "/posehot";
+    const comExtracao = cmd === "/promptmodelo" || cmd === "/prompt" || cmd === "/posehot" || cmd === "/cosplay";
     const tudo = $("extrair-tudo") && $("extrair-tudo").checked && comExtracao;
     if (tudo && !api.temAnexo()) return aviso("Anexe a imagem de referência para extrair tudo dela.");
     const itensExtrair = tudo || !comExtracao ? [] : Array.from(document.querySelectorAll(".extrair-item:checked")).map(c => c.dataset.el);
@@ -201,7 +202,7 @@
       if (window.bellaApi) {
         const c = atual();
         const corpo = corpoDe(c, texto());
-        const comExtracao = c.cmd === "/promptmodelo" || c.cmd === "/prompt" || c.cmd === "/posehot";
+        const comExtracao = c.cmd === "/promptmodelo" || c.cmd === "/prompt" || c.cmd === "/posehot" || c.cmd === "/cosplay";
         const tudo = $("extrair-tudo") && $("extrair-tudo").checked && comExtracao;
         const itensExtrair = tudo || !comExtracao ? [] : Array.from(document.querySelectorAll(".extrair-item:checked")).map(x => x.dataset.el);
         const parceiroFoto = $("posehot-parceiro-foto") && $("posehot-parceiro-foto").checked && (c.cmd === "/posehot" || c.cmd === "/posehotex");

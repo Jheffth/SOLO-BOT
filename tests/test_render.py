@@ -823,3 +823,15 @@ def test_removeroupa_pelo_roteador():
     ajuda = "\n".join(m["texto"] for m in roteador._ajuda_hub(db, db.get(Conta, cid)).mensagens)
     assert "/removeroupa" in ajuda
     db.close()
+
+
+def test_cosplay_veste_a_base_com_instrucao_propria(cliente, caixa, solo_prompts, models_fake, monkeypatch):
+    chamadas = _roupa_ingles(monkeypatch, "Turn her into this cosplay. Purple kimono, katana in her right hand.")
+    cid = _conta()
+    pid = fila_render.enfileirar(cid, "cosplay", "c1", "7", "Shogun", "Transforme a pessoa ... katana", canal="telegram")
+    assert pid and chamadas[0][0] == fila_render.INSTRUCAO_COSPLAY and chamadas[0][2]
+    r = cliente.post("/api/render/proximo", headers=_h()).json()
+    assert r["comando"] == "cosplay" and r["workflow"] == "edicao" and r["base"] is True
+    assert cliente.post(f"/api/render/{pid}/concluir", headers=_h(), json={"base64": FOTO, "mime": "image/jpeg"}).status_code == 200
+    assert solo_prompts and solo_prompts[0][0] == "prompts/c1/imagem"
+    assert [e for e in caixa if e[0] == "telegram" and "Cosplay pronto" in e[2]]

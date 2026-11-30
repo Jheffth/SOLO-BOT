@@ -314,6 +314,7 @@ def _ajuda_hub(db: Session, conta: Conta) -> Resposta:
         "▸ `/prompt` — realismo sensual: `/prompt cozinha, cosplay de odalisca`",
         "▸ `/promptmodelo` — modelo adulta: `/promptmodelo ruiva, biquíni`. Com foto: *extrair tudo* ou `[[extrair: pose, cenario]]`",
         "▸ `/promptroupa` — roupa (da foto ou pedido): `/promptroupa lingerie preta`",
+        "▸ `/cosplay` — cosplay: `/cosplay Raiden Shogun`",
         "▸ `/posehot` — pose sensual: `/posehot de bruços`. Com foto: *extrair tudo*, `[[extrair: cenario, roupas]]` ou `[[parceiro: da imagem]]`",
         "▸ `/posehotex` — (Arquiteto) vídeo para LoRA do ComfyUI com a modelo anexa: `/posehotex de quatro, ele por trás`",
         "▸ `/posemystic` — pose sexual explícita com parceiro (para editar foto): `/posemystic`",
@@ -323,7 +324,7 @@ def _ajuda_hub(db: Session, conta: Conta) -> Resposta:
         "▸ `/estilo GTA V` — a foto anexa vira arte nesse estilo (mesma pessoa, roupa e pose)",
         "▸ `/comfymode` — Modo ComfyUI: prompts em inglês com negative prompt (`ligar`, `desligar`, `status`)",
         *(["▸ `/autorender` — o `/promptmodelo` gera a foto no ComfyUI · `/render` fila (`cancelar N`)",
-           "▸ `/fotoedit ...` edita a foto base · `/removeroupa tudo|peça` · `/animafoto [8s] ...` anima · `/estender [8s] ...` continua o vídeo · `/continuar` a IA continua · `/base` (`voltar`, `limpar`)"] if conta.admin else []),
+           "▸ `/fotoedit ...` edita a foto base · `/removeroupa ...` · `/animafoto [8s] ...` anima · `/estender [8s] ...` continua o vídeo · `/continuar` a IA continua · `/base` (`voltar`, `limpar`)"] if conta.admin else []),
         "    _A opção *Sem sensualização* (prompts neutros) fica no painel do Solo Bot._",
     ])
     bloco("🔊 VOZ DAS RESPOSTAS", [
@@ -678,8 +679,8 @@ def atender_texto(db: Session, canal: str, origem: str, texto: str,
         from nucleo import fila_render
         texto_base, midia_base = fila_render.comando_base(db, conta, resto)
         return Resposta().diz(texto_base, midia=midia_base)
-    if cmd in ("/prompt", "/promptmodelo", "/promptroupa", "/posehot", "/posehotex", "/posemystic", "/promptcriativo", "/charactersheet", "/fichapersonagem", "/charactersheet2", "/fichapersonagem2", "/estilo", "/style"):
-        padrao = {"/estilo": "estilo", "/style": "estilo", "/promptmodelo": "modelo", "/promptroupa": "roupa", "/posehot": "pose", "/posehotex": "posex", "/posemystic": "mystic", "/promptcriativo": "criativo",
+    if cmd in ("/prompt", "/promptmodelo", "/promptroupa", "/cosplay", "/posehot", "/posehotex", "/posemystic", "/promptcriativo", "/charactersheet", "/fichapersonagem", "/charactersheet2", "/fichapersonagem2", "/estilo", "/style"):
+        padrao = {"/estilo": "estilo", "/style": "estilo", "/promptmodelo": "modelo", "/promptroupa": "roupa", "/cosplay": "cosplay", "/posehot": "pose", "/posehotex": "posex", "/posemystic": "mystic", "/promptcriativo": "criativo",
                   "/charactersheet": "ficha", "/fichapersonagem": "ficha", "/charactersheet2": "ficha2", "/fichapersonagem2": "ficha2"}.get(cmd, "realismo")
         pedido = prompts_bella_pedido(txt, canal, conta) or (padrao, "")
         return _prompt_responder(db, conta, canal, pedido[1], pedido[0])
@@ -1600,6 +1601,7 @@ def atender_imagem(db: Session, canal: str, origem: str, conteudo: bytes, mime: 
         "`/prompt use o penteado e o cenário da foto`.\n"
         "`/promptmodelo` cria uma modelo nova a partir das características da foto.\n"
         "`/promptroupa` descreve toda a roupa da foto para vestir em outra imagem.\n"
+        "`/cosplay` transforma em cosplay da foto (traje, adereços, peruca, lentes; pose e cenário se pedir).\n"
         "`/posehotex` põe a modelo da foto num vídeo explícito no formato do LoRA do ComfyUI.\n"
         "`/posemystic` põe a modelo da foto numa cena hot gravada no celular, num lugar misterioso.\n"
         "`/posehot` copia a pose da foto (ou use *extrair tudo*, `[[extrair: cenario, roupas]]` para capturar itens da foto/casal, e `[[parceiro: da imagem]]` para o parceiro).\n"

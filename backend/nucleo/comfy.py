@@ -15,7 +15,7 @@ import unicodedata
 
 log = logging.getLogger("solobot.comfy")
 
-CATEGORIAS = {"realismo", "modelo", "roupa", "pose", "criativo", "ficha", "ficha2", "estilo"}
+CATEGORIAS = {"realismo", "modelo", "roupa", "cosplay", "pose", "criativo", "ficha", "ficha2", "estilo"}
 MAX_TEXTO = 7000
 
 INSTRUCAO = """Você converte prompts de imagem para o ComfyUI (Stable Diffusion XL, Flux e modelos parecidos).

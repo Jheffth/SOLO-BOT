@@ -297,6 +297,17 @@ só o que foi pedido e mantém o resto. O texto passa pela mesma conversão para
 como toda a sessão de edição. O filtro de menor agora também lê português (`_MENORES_PT`: criança, menina, adolescente,
 novinha, "15 anos" etc.) em todos os pedidos digitados.
 
+## /cosplay (29/11/2026)
+
+Prompt novo (`prompts_bella`, categoria `cosplay`; no Solo Prompts vai em "roupa" com a tag `cosplay`). Diferente do
+`/promptroupa`, permite adereços. As caixas da Bella.exe (`[[extrair: ...]]`) escolhem o que vem da imagem: traje,
+acessórios, **armas e adereços** (caixa nova), partes de criatura e efeitos, peruca (formato e/ou cor), lentes, maquiagem,
+pintura, pose, expressão e cenário. **Bloqueados** (marcados, são ignorados): modelo, posição da câmera e tatuagens. Sem
+nenhuma caixa (ou "extrair tudo"), com imagem vale tudo o que é permitido; sem imagem (`/cosplay Raiden Shogun`), o
+traje completo da personagem, e pose, expressão e cenário só se o pedido falar deles. O que não foi escolhido fica
+igual à foto original. Render: workflow `edicao`, como o `/promptroupa`, com instrução própria (`INSTRUCAO_COSPLAY`).
+A Bella.exe precisa ser recompilada (`Compilar.ps1`) para ganhar o botão Cosplay e a caixa nova.
+
 ## Riscos e cuidados
 
 - **Idioma do prompt:** o workflow "modelo" (Qwen) aceita português. Um workflow futuro baseado em SDXL/Flux precisa
