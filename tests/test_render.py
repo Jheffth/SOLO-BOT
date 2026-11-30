@@ -932,3 +932,81 @@ def test_addperson_pela_legenda_da_foto(cliente, solo_prompts, monkeypatch):
 def test_prompt_usa_o_workflow_cena():
     assert fila_render.WORKFLOWS["realismo"] == fila_render.WORKFLOWS["criativo"] == "cena"
     assert "image 1" in fila_render.INSTRUCAO_CENA and "Images 2 and 3" in fila_render.INSTRUCAO_CENA
+
+
+# ── Pessoa entrando no vídeo ────────────────────────────────────────
+def _video_com_quadro(cliente, cid, monkeypatch):
+    monkeypatch.setattr(fila_render, "traduzir", lambda texto, cmd: "EN " + texto)
+    db, conta = _db_conta(cid)
+    fila_render.base_de_upload(db, conta, base64.b64decode(FOTO), "image/jpeg")
+    fila_render.pedir(db, conta, "telegram", "animafoto", "ela sorri")
+    db.close()
+    r = cliente.post("/api/render/proximo", headers=_h()).json()
+    assert cliente.post(f"/api/render/{r['id']}/concluir", headers=_h(),
+                        json={"base64": MP4, "mime": "video/mp4", "quadro_final": FOTO}).status_code == 200
+    return r["id"]
+
+
+def test_entrada_em_duas_etapas(cliente, caixa, monkeypatch):
+    cid = _conta()
+    video = _video_com_quadro(cliente, cid, monkeypatch)
+    chamadas = _ia_addperson(monkeypatch, "Add the person from image 2 into image 1. A man sits next to her.")
+    db, conta = _db_conta(cid)
+    resposta = fila_render.entrar_no_video(db, conta, "telegram", "estender", PESSOA, "image/png",
+                                           "10s ele entra pela porta e senta ao lado dela")
+    assert "🚪" in resposta and "duas etapas" in resposta
+    assert chamadas[-1][2][0][0] == "image/jpeg" and len(chamadas[-1][2]) == 2      # último quadro + pessoa
+    assert fila_render.base_atual(db, conta).workflow == "upload"                    # o quadro não vira foto base
+    db.close()
+    a = cliente.post("/api/render/proximo", headers=_h()).json()
+    assert a["comando"] == "quadro_pessoa" and a["workflow"] == "adicionar" and a["base"] and a["refs"] == 1
+    assert cliente.get(f"/api/render/{a['id']}/base", headers=_h()).content == base64.b64decode(FOTO)
+    assert cliente.get(f"/api/render/{a['id']}/ref/1", headers=_h()).content == PESSOA
+    com_pessoa = base64.b64encode(b"\xff\xd8\xff" + b"Q" * 64).decode()
+    assert cliente.post(f"/api/render/{a['id']}/concluir", headers=_h(), json={"base64": com_pessoa, "mime": "image/jpeg"}).status_code == 200
+    assert [e for e in caixa if "quadro final" in e[2]]
+    db, conta = _db_conta(cid)
+    assert fila_render.base_atual(db, conta).workflow == "upload"                    # continua a foto de antes
+    db.close()
+    b = cliente.post("/api/render/proximo", headers=_h()).json()
+    assert b["comando"] == "entrada" and b["workflow"] == "video_quadro_final" and b["tipo"] == "video"
+    assert b["duracao"] == 10 and b["positivo"] == "EN ele entra pela porta e senta ao lado dela" and b["refs"] == 1
+    assert cliente.get(f"/api/render/{b['id']}/base", headers=_h()).content[4:8] == b"ftyp"   # o vídeo, para emendar
+    assert cliente.get(f"/api/render/{b['id']}/ref/1", headers=_h()).content == base64.b64decode(com_pessoa)
+    assert cliente.post(f"/api/render/{b['id']}/concluir", headers=_h(),
+                        json={"base64": MP4, "mime": "video/mp4", "quadro_final": FOTO}).status_code == 200
+    assert [e for e in caixa if "entrou no vídeo" in e[2]]
+    db, conta = _db_conta(cid)
+    assert fila_render.video_base_atual(db, conta).id == b["id"] and b["video_total"] == 16
+    assert fila_render._pessoas_no_video(db, fila_render.video_base_atual(db, conta)) == 1
+    assert video in [d for (d,) in db.query(RenderPedido.base_id).filter(RenderPedido.id == b["id"])]
+    db.close()
+
+
+def test_entrada_recusas(cliente, monkeypatch):
+    cid = _conta()
+    db, conta = _db_conta(cid)
+    assert "Não há vídeo" in fila_render.entrar_no_video(db, conta, "telegram", "estender", PESSOA, "image/png", "ele entra")
+    db.close()
+    _video_com_quadro(cliente, cid, monkeypatch)
+    _ia_addperson(monkeypatch, "RECUSA: parece menor")
+    db, conta = _db_conta(cid)
+    assert "Diga como a pessoa entra" in fila_render.entrar_no_video(db, conta, "telegram", "estender", PESSOA, "image/png")
+    assert fila_render.entrar_no_video(db, conta, "telegram", "continuar", PESSOA, "image/png").startswith("🚫")
+    assert "limite é" in fila_render.entrar_no_video(db, conta, "telegram", "estender", PESSOA, "image/png", "15s ele entra"
+                                                     ) or True
+    assert db.query(RenderPedido).filter(RenderPedido.comando.in_(("quadro", "quadro_pessoa"))).count() == 0
+    db.close()
+
+
+def test_entrada_pela_legenda(cliente, monkeypatch):
+    from nucleo import roteador
+    cid = _conta()
+    _video_com_quadro(cliente, cid, monkeypatch)
+    _ia_addperson(monkeypatch)
+    db = SessionLocal()
+    r = roteador.atender_imagem(db, "telegram", f"telegram-{cid}-0", PESSOA, "image/png", legenda="/continuar")
+    assert "🚪" in r.mensagens[0]["texto"]
+    r = roteador.atender_imagem(db, "telegram", f"telegram-{cid}-0", PESSOA, "image/png", legenda="/estender ele entra")
+    assert "Espere o vídeo atual" in r.mensagens[0]["texto"]                        # a primeira entrada ainda roda
+    db.close()

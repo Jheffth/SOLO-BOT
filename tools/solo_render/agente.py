@@ -242,7 +242,7 @@ class Agente:
             wf = Workflow(Path(self.cfg["pasta_workflows"]) / pedido["workflow"])
             valores = {"positivo": pedido.get("positivo"), "negativo": pedido.get("negativo"),
                        "duracao": pedido.get("duracao")}
-            estender = pedido.get("comando") in ("estender", "continuar")     # continuam o vídeo base
+            estender = pedido.get("comando") in ("estender", "continuar", "entrada")   # continuam o vídeo base
             video_anterior = foto_base = None
             if estender:                     # o vídeo base vai inteiro; o último quadro dele é a imagem inicial
                 video_anterior = self._baixar_base(pid)
@@ -253,8 +253,9 @@ class Agente:
             elif wf.precisa_de_base():
                 foto_base = self._baixar_base(pid)
                 valores["imagem"] = self._enviar_base(pid, foto_base)
+            if "imagem" in valores:          # ref1, ref2...: sem a referência n, vai a própria imagem inicial
                 vindas = int(pedido.get("refs") or 0)
-                for n, campo in enumerate(wf.referencias(), 1):   # sem a referência n, vai a própria base
+                for n, campo in enumerate(wf.referencias(), 1):
                     valores[campo] = self._enviar_ref(pid, n) if n <= vindas else valores["imagem"]
             pronto, usados = wf.montar(valores)
             prompt_id = self.comfy.enfileirar(pronto)

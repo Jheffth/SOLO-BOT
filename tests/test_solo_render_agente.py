@@ -779,3 +779,30 @@ def test_referencia_que_veio_sobe_e_a_outra_repete_a_base(tmp_path):
     assert ("ref", 5, 1) in bot.chamadas and ("ref1_5.png", b"\x89PN") in comfy.subidas
     assert enviado["13"]["inputs"]["image"] == "solo_render/ref1_5.png"
     assert enviado["14"]["inputs"]["image"] == "solo_render/base_5.jpg" and bot.chamadas[-1][0] == "concluir"
+
+
+def test_agente_entrada_usa_o_ultimo_quadro_e_o_quadro_final(tmp_path):
+    """Pessoa entrando: 1º quadro = último quadro do vídeo base, ref1 = o quadro com a pessoa, e o clipe é emendado."""
+    import shutil
+    a = _mp4(tmp_path, "a", 3)
+    b = _mp4(tmp_path, "b", 2, fonte="testsrc2")
+    raiz = _workflows_de_edicao(tmp_path / "wf")
+    shutil.copytree(PASTA_WF / "video_quadro_final", raiz / "video_quadro_final")
+
+    class ComfyQF(ComfyDeEdicao):
+        def baixar(self, item):
+            return b
+
+        def esperar(self, prompt_id, limite, ao_progredir=None, relogio=None, dormir=None):
+            return {"outputs": {"18": {"images": [{"filename": "qf_00001_.mp4", "subfolder": "solo_render", "type": "output"}]}}}
+
+    bot = BotComRefs([dict(PEDIDO, workflow="video_quadro_final", comando="entrada", tipo="video", base=True, refs=1,
+                           positivo="a man walks in", duracao=8, video_total=11)], base=(200, a))
+    enviados = {}
+    bot.concluir = lambda pid, b64, mime, seed=None, segundos=None, **k: enviados.update(video=base64.b64decode(b64)) or (200, {})
+    comfy = ComfyQF(video=True)
+    agente.Agente(_cfg(tmp_path, pasta_workflows=str(raiz)), bot, comfy, dormir=lambda s: None).uma_volta()
+    enviado = comfy.enfileirados[0]
+    assert enviado["7"]["inputs"]["image"] == "solo_render/ultimo_5.png"
+    assert enviado["20"]["inputs"]["image"] == "solo_render/ref1_5.png"
+    assert _quadros_e_som(enviados["video"])[0] == 72 + 47                       # emendado no vídeo base

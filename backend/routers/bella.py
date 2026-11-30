@@ -383,12 +383,15 @@ def conversa(p: PedidoConversa, x_bella_chave: str = Header(""), db: Session = D
             else:
                 saida.update(_preparar_voz(treino.mensagens, falado, False, True))
             return saida
-        m_render = re.match(r"^\s*/(addperson|base)\b[\s:,\-–]*(.*)$", p.texto or "", re.I | re.S)
+        m_render = re.match(r"^\s*/(addperson|base|estender|continuar)\b[\s:,\-–]*(.*)$", p.texto or "", re.I | re.S)
         if m_render:                  # Solo Render: a pessoa entra na foto base / esta foto vira a base
             from nucleo import fila_render
             tipo = (p.imagem_mime or "").split(";")[0].strip().lower().replace("image/jpg", "image/jpeg")
             if m_render.group(1).lower() == "addperson":
                 aviso = fila_render.adicionar_pessoa(db, conta, "bella", conteudo, tipo, m_render.group(2))
+            elif m_render.group(1).lower() in ("estender", "continuar"):
+                aviso = fila_render.entrar_no_video(db, conta, "bella", m_render.group(1).lower(), conteudo, tipo,
+                                                    m_render.group(2))
             else:
                 aviso = fila_render.base_de_upload(db, conta, conteudo, tipo)
             texto_aviso = _sem_marcacao(aviso)

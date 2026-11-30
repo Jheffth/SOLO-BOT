@@ -343,8 +343,49 @@ A IA de texto vê a foto base e a da pessoa e escreve a instrução ("Add the pe
 descrita, posição e interação; sem pedido, ela escolhe uma posição natural). A foto da pessoa vai como `ref1` para o
 workflow `adicionar` (a fazer pelo Claude Code). Uma pessoa por comando, até 3 adicionadas na corrente da base (4 na
 foto); `/base voltar` desfaz. Não vai para o Solo Prompts; o resultado vira a base. Pessoa que pareça menor: recusa.
-**A fazer:** pessoa entrando num vídeo (`/estender` ou `/continuar` + foto): o último quadro ganha a pessoa pelo
-`adicionar` e o trecho novo vai do último quadro ao quadro editado (MiniMax `fl2va`, primeiro e último quadro).
+**Pessoa entrando no vídeo (30/11/2026):** foto da pessoa com a legenda `/estender [8s] <como ela entra>` ou
+`/continuar` (sem texto: a IA põe a pessoa chegando de forma natural). Duas etapas: (1) `quadro_pessoa` no workflow
+`adicionar`: o último quadro do vídeo base (guardado como pedido interno `quadro`, que nunca vira foto base) ganha a
+pessoa na posição final; (2) quando fica pronto, entra sozinho o trecho `entrada` no `video_quadro_final`: do último
+quadro real até o quadro com a pessoa, emendado no vídeo (correção de cor incluída). 8 s por padrão (no teste, 6 s
+ficou corrido). Precisa do vídeo pronto (com o último quadro guardado) e nada de vídeo na fila; conta no limite de 3
+pessoas adicionadas (as do `/addperson` na foto do `/animafoto` + as entradas) e nos 70 s.
+**A fazer:** âncora de rosto (rosto escondido num trecho, como de costas, e mostrado no seguinte): foto-chave pelo
+`adicionar` com a foto base como referência de rosto + trecho no `video_quadro_final`.
+
+## /Story (plano de 30/11/2026, ainda não implementado)
+
+Vídeo longo automático a partir da foto base: `/Story <o que acontece>` (pode trazer o nº de trechos de cada parte).
+Sem aprovação do roteiro; os trechos chegam no chat conforme ficam prontos; duração sem limite fixo.
+
+- **Roteiro em cenas e trechos:** a IA divide o pedido em cenas; cada cena dura vários trechos de 6–8 s (mínimo 2,
+  3 nos momentos principais; o número dado pelo usuário vale). 1º trecho da cena = instrução da ação nova, com
+  transição gradual; os seguintes = "continuar sem instrução" (mesma ação, variações de ritmo, olhar, respiração),
+  como no teste manual que ficou natural. Câmera fixa por padrão.
+- **Visão:** a IA lê a foto inicial antes do roteiro e o último quadro antes de cada trecho. Com isso ela sabe a roupa
+  e decide ações coerentes (calcinha de lado, saia sem calcinha, tira o short, sobe a blusa). O servidor guarda o
+  **estado da cena** entre trechos (peças tiradas, afastadas ou mantidas, quem está em cena, posição) para nada voltar
+  ou sumir sem motivo.
+- **Elenco aberto:** personagem principal = a modelo da foto base; parceiros = sem foto (a IA descreve e varia), com
+  foto anexa (entrada pelo `video_quadro_final`) e, no futuro, escolhidos no Solo Models (o perfil do Jefferson e as
+  modelos como personagens, com foto de referência e descrição de lá).
+- **Trechos guardados separados:** o agente gera a partir do último quadro, sem baixar o vídeo inteiro; correção de
+  cor por trecho; cada trecho vai ao chat ("cena 3 · trecho 2/3"); o vídeo final é montado uma vez só no fim. Se
+  passar do limite do canal (Telegram 50 MB; WhatsApp conforme a integração), vai um link privado da VPS com prazo.
+- **Elenco:** foto com a legenda `/elenco <nome ou papel>` (uma por mensagem, até 3, guardado por 1 h para o próximo
+  `/Story`; `/elenco` lista, `/elenco limpar` zera). Quem está na foto base começa em cena; quem está só no elenco
+  entra na cena em que o texto o cita pela 1ª vez, num trecho de entrada (`video_quadro_final`). Para começar junto:
+  `/addperson` antes. Citado sem foto: a IA cria. Foto que o texto nunca cita: avisado no roteiro.
+- **Sem roteiro (`/Story` sozinho ou só com o tom):** a IA usa um arsenal próprio, como a biblioteca do `/prompt`:
+  situações (chegando em casa, banho, provador, acordando, live para a câmera...), arcos (provocação → exposição →
+  toque → ponto alto → final), formatos (sozinha, com parceiro do elenco ou criado) e ganchos visuais; combina com a
+  roupa e o lugar da foto base e evita repetir as últimas histórias (memória das últimas 24, por conta).
+- **Decisões do aleatório (30/11/2026):** sempre explícito, evoluindo até um clímax; tudo é decisão da IA (inclusive pôr
+  ou não um parceiro criado por ela); duração de vídeo de 1 a 5 min (≈ 8 a 40 trechos), escolhida pela IA conforme a
+  história, que é planejada para chegar naturalmente ao clímax dentro desse tempo. Geração: ~45 min a ~3h30.
+- **Controles:** `/story status`, `/render cancelar` (o que saiu vira o vídeo base), 3 tentativas por trecho,
+  retomada com `/continuar`. Reancoragem do rosto a cada 3–4 trechos como opção (desligada no começo).
+- **Tempo:** 4–6 min por trecho; 15 trechos ≈ 1h–1h30.
 
 ## Riscos e cuidados
 

@@ -244,6 +244,7 @@ class RenderPedido(Base):
     duracao = Column(Integer, nullable=True)                    # vídeo: segundos do clipe gerado
     video_total = Column(Integer, nullable=True)                # vídeo: segundos do arquivo entregue (/estender soma ao anterior)
     modelo_id = Column(String(64), nullable=True)               # Solo Models: de quem é o rosto (vazio = de nenhuma modelo)
+    seguinte = Column(Text, nullable=True)                      # pedido em 2 etapas: o que entra na fila quando este ficar pronto (JSON)
     arquivo = Column(String(200), nullable=True)                # resultado guardado em RENDER_DIR (relativo)
     prompt_solo_id = Column(String(64), nullable=False)         # id do prompt no Solo Prompts
     usuario_solo_id = Column(String(64), nullable=False)        # o usuário dono no Solo Prompts (vínculo `prompts`)
@@ -413,7 +414,7 @@ def _migrar():
             rp = {c["name"] for c in insp.get_columns("render_pedidos")}
             for nome, tipo in (("comando", "VARCHAR(16)"), ("tipo", "VARCHAR(8)"), ("base_id", "INTEGER"),
                                ("duracao", "INTEGER"), ("arquivo", "VARCHAR(200)"), ("video_total", "INTEGER"),
-                               ("modelo_id", "VARCHAR(64)")):
+                               ("modelo_id", "VARCHAR(64)"), ("seguinte", "TEXT")):
                 if nome not in rp:
                     con.execute(text(f"ALTER TABLE render_pedidos ADD COLUMN {nome} {tipo}"))
         if engine.dialect.name == "postgresql" and not colunas.get("email", {}).get("nullable", True):

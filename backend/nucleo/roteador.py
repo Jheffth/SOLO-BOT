@@ -1580,6 +1580,11 @@ def atender_imagem(db: Session, canal: str, origem: str, conteudo: bytes, mime: 
     conta = conta_de(db, canal, origem)
     if not conta:
         return _boas_vindas()
+    m_ent = re.match(r"^\s*/(estender|continuar)\b[\s:,\-–]*(.*)$", legenda or "", re.I | re.S)
+    if m_ent:                                                 # Solo Render: a pessoa da foto entra no vídeo base
+        from nucleo import fila_render
+        return Resposta().diz(fila_render.entrar_no_video(db, conta, canal, m_ent.group(1).lower(), conteudo, mime,
+                                                          m_ent.group(2)))
     m_add = re.match(r"^\s*/addperson\b[\s:,\-–]*(.*)$", legenda or "", re.I | re.S)
     if m_add:                                                 # Solo Render: a pessoa da foto entra na foto base
         from nucleo import fila_render

@@ -20,6 +20,7 @@ base, as edições e o /promptroupa usam a capa da modelo selecionada (ou outra 
 copiada para cá na hora do pedido.
 """
 import base64
+import json
 import logging
 import re
 import unicodedata
@@ -44,10 +45,11 @@ EDICOES = {"fotoedit": ("edicao", "imagem"), "removeroupa": ("edicao", "imagem")
            "animafoto": ("video_mystic", "video"),
            "estender": ("video_mystic", "video"),     # /estender: último quadro do vídeo base → clipe novo → emendado
            "continuar": ("video_mystic", "video")}    # /continuar: igual, mas a IA escreve o prompt pela história
-CONTINUACOES = ("estender", "continuar")              # continuam o vídeo base (o agente emenda)
+CONTINUACOES = ("estender", "continuar", "entrada")   # continuam o vídeo base (o agente emenda); entrada = pessoa entrando
+INTERNOS = ("quadro", "quadro_pessoa")                 # etapas da entrada no vídeo: nunca viram foto base
 VESTIR = ("roupa", "cosplay", "realismo", "criativo")  # editam a foto base (ou a capa da modelo); /prompt = realismo
 CENAS = ("realismo", "criativo")                       # /prompt e /promptcriativo: a mesma mulher numa cena nova
-PRECISA_BASE = set(EDICOES) | set(VESTIR)               # a base destes é escolhida quando o agente pega o pedido
+PRECISA_BASE = set(EDICOES) | set(VESTIR) | {"entrada"}               # a base destes é escolhida quando o agente pega o pedido
 NO_SOLO_PROMPTS = ("modelo",) + VESTIR                  # o resultado vira a foto do prompt no Solo Prompts
 SEPARADOR_NEGATIVO = "\n\nNegative prompt: "
 ESTADOS_ABERTOS = ("pendente", "rodando")
@@ -299,13 +301,18 @@ def concluir(db: Session, pedido_id: int, b64: str, mime: str, seed=None, segund
     _guardar(p, base64.b64decode(midia["base64"]), midia["mime"])
     if esperado == "video" and quadro_final and p.arquivo:     # o último quadro, para a IA do /continuar ver
         _guardar_quadro(p, quadro_final)
-    if esperado == "imagem" and p.arquivo:     # a foto pronta vira a base da sessão de edição
+    if esperado == "imagem" and p.arquivo and p.comando not in INTERNOS:   # a foto pronta vira a base da edição
         conta = db.get(Conta, p.conta_id)
         if conta:
             conta.render_base_id = p.id
+    proximo = _etapa_seguinte(db, p) if p.comando == "quadro_pessoa" else None
     db.commit()
     limpar_arquivos(db, p.conta_id)
-    _avisar_pronto(db, p, midia)
+    if proximo:
+        _avisar_conta(db, p.conta_id, p.canal, f"👥 A pessoa já está no quadro final. Agora o trecho `#{proximo.id}` "
+                      f"com a entrada ({proximo.duracao} s) está na fila.", midia)
+    else:
+        _avisar_pronto(db, p, midia)
     return p
 
 
@@ -360,6 +367,9 @@ def _avisar_pronto(db: Session, p: RenderPedido, midia: dict) -> bool:
         texto = f"📸 Edição pronta: *{titulo}*. Ela é a nova foto base (`/base voltar` desfaz)."
     elif p.comando == "animafoto":
         texto = f"🎬 Vídeo pronto ({_total(p)} s): *{titulo}*. Continue com `/estender ...`."
+    elif p.comando == "entrada":
+        texto = (f"🎬 A pessoa entrou no vídeo, agora com {_total(p)} s: *{titulo}*. Siga com `/continuar` ou "
+                 "`/estender ...`.")
     elif p.comando in CONTINUACOES:
         texto = f"🎬 Vídeo continuado, agora com {_total(p)} s: *{titulo}*. Siga com `/continuar` ou `/estender ...`."
     elif p.comando in CENAS:
@@ -380,7 +390,8 @@ def _avisar_pronto(db: Session, p: RenderPedido, midia: dict) -> bool:
 def _avisar_erro(db: Session, p: RenderPedido) -> bool:
     titulo = p.titulo or "seu prompt"
     if p.comando in EDICOES:
-        oque = {"fotoedit": "a edição", "removeroupa": "a edição", "addperson": "a pessoa nova", "estender": "a extensão do vídeo", "continuar": "a continuação do vídeo"}.get(p.comando, "o vídeo")
+        oque = {"fotoedit": "a edição", "removeroupa": "a edição", "addperson": "a pessoa nova",
+                "quadro_pessoa": "a pessoa no último quadro", "entrada": "a entrada da pessoa", "estender": "a extensão do vídeo", "continuar": "a continuação do vídeo"}.get(p.comando, "o vídeo")
         return _entregar(db, p, f"⚠️ Não consegui fazer {oque} *{titulo}* no ComfyUI: {p.erro or 'erro desconhecido'}.")
     return _entregar(db, p, f"⚠️ Não consegui gerar a foto de *{titulo}* no ComfyUI: {p.erro or 'erro desconhecido'}. "
                             "O prompt continua salvo no Solo Prompts.")
@@ -390,7 +401,7 @@ def _avisar_erro(db: Session, p: RenderPedido) -> bool:
 _ROTULOS = {"pendente": "⏳ na fila", "rodando": "🎨 gerando", "pronto": "✅ pronta", "erro": "⚠️ erro", "cancelado": "🚫 cancelado"}
 
 
-_ICONES = {"fotoedit": "✏️ ", "removeroupa": "🩱 ", "animafoto": "🎬 ", "estender": "⏩ ", "continuar": "🤖 ", "roupa": "👗 ", "cosplay": "🎭 ", "addperson": "👥 ", "realismo": "📸 ", "criativo": "📸 "}
+_ICONES = {"fotoedit": "✏️ ", "removeroupa": "🩱 ", "animafoto": "🎬 ", "estender": "⏩ ", "continuar": "🤖 ", "roupa": "👗 ", "cosplay": "🎭 ", "addperson": "👥 ", "quadro_pessoa": "👥 ", "entrada": "🚪 ", "realismo": "📸 ", "criativo": "📸 "}
 
 
 def _linha(p: RenderPedido) -> str:
@@ -533,7 +544,7 @@ def _selecionado(conta: Optional[Conta]) -> Optional[str]:
 def _foto_valida(p: Optional[RenderPedido], conta_id: int, modelo=None) -> bool:
     """Foto pronta da conta, com arquivo, e sem o rosto de OUTRA modelo (vazio serve para qualquer uma)."""
     return bool(p and p.conta_id == conta_id and p.status == "pronto" and (p.tipo or "imagem") == "imagem"
-                and (not p.modelo_id or p.modelo_id == modelo) and caminho(p))
+                and p.comando not in INTERNOS and (not p.modelo_id or p.modelo_id == modelo) and caminho(p))
 
 
 def base_atual(db: Session, conta: Optional[Conta], modelo=_SELECIONADA) -> Optional[RenderPedido]:
@@ -628,6 +639,9 @@ def limpar_arquivos(db: Session, conta_id: int) -> int:
     A base atual nunca é apagada."""
     conta = db.get(Conta, conta_id)
     protegidos = {p.id for p in (base_atual(db, conta), video_base_atual(db, conta)) if p}
+    protegidos |= {b for (b,) in db.query(RenderPedido.base_id).filter(RenderPedido.conta_id == conta_id,   # bases da fila
+                                                                       RenderPedido.status.in_(ESTADOS_ABERTOS),
+                                                                       RenderPedido.base_id.isnot(None))}
     limite = _agora() - timedelta(days=config.RENDER_VALIDADE_DIAS)
     guardados = (db.query(RenderPedido).filter(RenderPedido.conta_id == conta_id, RenderPedido.arquivo.isnot(None))
                  .order_by(RenderPedido.id.desc()).all())
@@ -818,6 +832,119 @@ def adicionar_pessoa(db: Session, conta: Conta, canal: str, conteudo: bytes, mim
     fila = f" ({na_frente} na frente)" if na_frente else ""
     extra = f" Sem foto base, usei a {usou.titulo}." if usou else ""
     return f"👥 Pessoa `#{p.id}` na fila{fila}: a foto com ela chega aqui quando o ComfyUI terminar.{extra}"
+
+
+# ── Pessoa entrando no vídeo: /estender ou /continuar + foto ────────
+# Etapa 1 (`quadro_pessoa`, workflow "adicionar"): o último quadro do vídeo base ganha a pessoa (posição final).
+# Etapa 2 (`entrada`, workflow "video_quadro_final"): do último quadro real até esse quadro; o agente emenda no vídeo.
+ENTRADA_PADRAO_S = 8          # no teste do Claude Code, 8 s deram folga para a ação; 6 s ficou corrido
+ENTRADA_IDEIA = "uma pessoa entra na cena e chega até ela de forma natural"
+
+
+def _pessoas_no_video(db: Session, video: Optional[RenderPedido]) -> int:
+    n, p, passos = 0, video, 0
+    while p and passos < 60:
+        if p.comando == "entrada":
+            n += 1
+        if p.comando == "animafoto":
+            return n + _pessoas_adicionadas(db, db.get(RenderPedido, p.base_id) if p.base_id else None)
+        p = db.get(RenderPedido, p.base_id) if p.base_id else None
+        passos += 1
+    return n
+
+
+def _etapa_seguinte(db: Session, p: RenderPedido) -> Optional[RenderPedido]:
+    """Quadro com a pessoa pronto: põe na fila o trecho de vídeo que leva até ele."""
+    try:
+        dados = json.loads(p.seguinte or "{}")
+    except ValueError:
+        dados = {}
+    alvo = caminho(p)
+    if not dados or not alvo:
+        return None
+    b = RenderPedido(conta_id=p.conta_id, workflow="video_quadro_final", comando="entrada", tipo="video",
+                     prompt_solo_id="", usuario_solo_id="", titulo=(dados.get("titulo") or "")[:120] or None,
+                     positivo=dados.get("positivo") or "", duracao=int(dados.get("duracao") or ENTRADA_PADRAO_S),
+                     canal=p.canal, modelo_id=p.modelo_id)
+    db.add(b)
+    db.flush()
+    _guardar_ref(b, 1, alvo.read_bytes(), _MIME_EXT.get(alvo.suffix.lower(), "image/jpeg"))
+    p.seguinte = None
+    return b
+
+
+def entrar_no_video(db: Session, conta: Conta, canal: str, comando: str, conteudo: bytes, mime: str,
+                    texto: str = "") -> str:
+    """/estender ou /continuar com a foto de uma pessoa: ela entra no vídeo base (até 3 pessoas adicionadas)."""
+    if not conta.admin:
+        return "🔒 A sessão de edição do ComfyUI é só do Arquiteto, por enquanto."
+    if not ligado(conta):
+        return "🎨 Ligue antes a foto automática com `/autorender ligar`."
+    from canais import midia as _midia
+    foto = _midia.validar({"base64": base64.b64encode(conteudo).decode("ascii"), "mime": mime})
+    if not foto or foto["tipo"] != "imagem":
+        return "🖼️ A foto da pessoa precisa ser JPG, PNG ou WebP."
+    texto = re.sub(r"\s+", " ", texto or "").strip()
+    duracao, m = ENTRADA_PADRAO_S, _DURACAO.match(texto)
+    if m:
+        duracao, texto = int(m.group(1)), texto[m.end():].strip()
+        if not config.RENDER_VIDEO_MIN_S <= duracao <= config.RENDER_VIDEO_MAX_S:
+            return f"⏱️ A duração vai de {config.RENDER_VIDEO_MIN_S} a {config.RENDER_VIDEO_MAX_S} s."
+    if _tem_termo_de_menor(texto):
+        return "🚫 Não faço edições que sugiram menor de idade."
+    abertos = db.query(RenderPedido).filter(RenderPedido.conta_id == conta.id, RenderPedido.tipo == "video",
+                                            RenderPedido.status.in_(ESTADOS_ABERTOS)).count()
+    abertos += db.query(RenderPedido).filter(RenderPedido.conta_id == conta.id, RenderPedido.comando == "quadro_pessoa",
+                                             RenderPedido.status.in_(ESTADOS_ABERTOS)).count()
+    video = video_base_atual(db, conta)
+    if abertos or not video:
+        return ("🎬 Espere o vídeo atual ficar pronto: a pessoa entra a partir do último quadro dele."
+                if abertos else "🎬 Não há vídeo para a pessoa entrar. Gere um com `/animafoto`.")
+    quadro = quadro_final(video)
+    if not quadro or not quadro.is_file():
+        return "🎬 Este vídeo é anterior ao último quadro guardado. Faça um `/continuar` nele antes."
+    if _total(video) + duracao > config.RENDER_VIDEO_TOTAL_MAX_S:
+        return f"🎬 O vídeo ficaria com {_total(video) + duracao} s; o limite é {config.RENDER_VIDEO_TOTAL_MAX_S} s."
+    if _pessoas_no_video(db, video) >= MAX_PESSOAS:
+        return f"👥 Este vídeo já tem {MAX_PESSOAS} pessoas adicionadas (4 com a modelo), o limite."
+    ideia = texto or (ENTRADA_IDEIA if comando == "continuar" else "")
+    if not ideia:
+        return "🎬 Diga como a pessoa entra: `/estender 8s ele entra pela porta e a abraça por trás` com a foto."
+    imagens = [("image/jpeg", base64.b64encode(quadro.read_bytes()).decode("ascii")), (foto["mime"], foto["base64"])]
+    try:
+        from nucleo import grok
+        edicao = grok.gerar(INSTRUCAO_ADDPERSON, "Request (where the person ends up at the end of the entrance): " + ideia,
+                            max_tokens=700, temperatura=.3, timeout=45, imagens=imagens)
+    except Exception:  # noqa: BLE001
+        log.exception("Falha ao escrever o quadro final da entrada")
+        edicao = None
+    edicao = re.sub(r"^```[a-z]*\s*|\s*```$", "", (edicao or "").strip()).strip().strip('"“”').strip()
+    if edicao.upper().startswith("RECUSA"):
+        return "🚫 Não dá para pôr essa pessoa: " + edicao.split(":", 1)[-1].strip()
+    movimento = traduzir(ideia, "estender")
+    if not edicao or len(edicao) > 3000 or not movimento:
+        return "⚠️ A IA não conseguiu preparar a entrada agora. Tente de novo em instantes."
+    if _tem_termo_de_menor(edicao) or _tem_termo_de_menor(movimento):
+        return "🚫 Não faço edições que sugiram menor de idade."
+    base = RenderPedido(conta_id=conta.id, workflow="quadro", comando="quadro", tipo="imagem", prompt_solo_id="",
+                        usuario_solo_id="", titulo=f"último quadro do vídeo #{video.id}", positivo="", status="pronto",
+                        progresso=100, concluido_em=_agora(), modelo_id=video.modelo_id)
+    db.add(base)
+    db.flush()
+    _guardar(base, quadro.read_bytes(), "image/jpeg")
+    titulo = ("entra: " + ideia)[:120]
+    etapa = RenderPedido(conta_id=conta.id, workflow="adicionar", comando="quadro_pessoa", tipo="imagem",
+                         prompt_solo_id="", usuario_solo_id="", titulo=titulo, positivo=edicao, base_id=base.id,
+                         canal=(canal or None) and canal[:16], modelo_id=video.modelo_id,
+                         seguinte=json.dumps({"positivo": movimento, "duracao": duracao, "titulo": titulo}))
+    db.add(etapa)
+    db.flush()
+    if not base.arquivo or not _guardar_ref(etapa, 1, base64.b64decode(foto["base64"]), foto["mime"]):
+        db.rollback()
+        return "⚠️ Não consegui guardar as imagens da entrada no servidor."
+    db.commit()
+    return (f"🚪 Entrada `#{etapa.id}` na fila, em duas etapas: a pessoa no último quadro (~3 min) e o trecho de "
+            f"{duracao} s com ela entrando (~{max(4, duracao // 2 + 1)} min). Os avisos chegam aqui.")
 
 
 # ── /fotoedit e /animafoto ──────────────────────────────────────────
