@@ -39,7 +39,8 @@ log = logging.getLogger("solobot.render")
 # (ou a capa da modelo selecionada no Solo Models) pelo workflow de edição.
 WORKFLOWS = {"modelo": "modelo", "roupa": "edicao"}
 # Comandos da sessão de edição → (workflow, o que ele devolve).
-EDICOES = {"fotoedit": ("edicao", "imagem"), "animafoto": ("video_mystic", "video"),
+EDICOES = {"fotoedit": ("edicao", "imagem"), "removeroupa": ("edicao", "imagem"),   # /removeroupa: atalho do /fotoedit
+           "animafoto": ("video_mystic", "video"),
            "estender": ("video_mystic", "video"),     # /estender: último quadro do vídeo base → clipe novo → emendado
            "continuar": ("video_mystic", "video")}    # /continuar: igual, mas a IA escreve o prompt pela história
 CONTINUACOES = ("estender", "continuar")              # continuam o vídeo base (o agente emenda)
@@ -105,9 +106,15 @@ def separar(texto: str) -> Tuple[str, Optional[str]]:
     return texto, None
 
 
+# O filtro do comfy é para prompts em inglês; os pedidos digitados no chat chegam em português.
+_MENORES_PT = re.compile(
+    r"\b(?:crian[cç]as?|menin[ao]s?|garotinh[ao]s?|adolescentes?|pr[eé][- ]?adolescentes?|beb[eê]s?|infantil|"
+    r"colegiais?|novinh[ao]s?|ninfetas?)\b|\b(?:[0-9]|1[0-7])\s*anos?\b(?!\s+(?:atr[aá]s|depois|antes|juntos))", re.I)
+
+
 def _tem_termo_de_menor(texto: str) -> bool:
     from nucleo import comfy
-    return bool(comfy._MENORES.search(texto or ""))
+    return bool(comfy._MENORES.search(texto or "") or _MENORES_PT.search(texto or ""))
 
 
 def _versao_comfy(texto: str) -> Optional[str]:
@@ -343,7 +350,7 @@ def _entregar(db: Session, p: RenderPedido, texto: str, midia=None) -> bool:
 
 def _avisar_pronto(db: Session, p: RenderPedido, midia: dict) -> bool:
     titulo = p.titulo or "seu prompt"
-    if p.comando == "fotoedit":
+    if p.comando in ("fotoedit", "removeroupa"):
         texto = f"📸 Edição pronta: *{titulo}*. Ela é a nova foto base (`/base voltar` desfaz)."
     elif p.comando == "animafoto":
         texto = f"🎬 Vídeo pronto ({_total(p)} s): *{titulo}*. Continue com `/estender ...`."
@@ -361,7 +368,7 @@ def _avisar_pronto(db: Session, p: RenderPedido, midia: dict) -> bool:
 def _avisar_erro(db: Session, p: RenderPedido) -> bool:
     titulo = p.titulo or "seu prompt"
     if p.comando in EDICOES:
-        oque = {"fotoedit": "a edição", "estender": "a extensão do vídeo", "continuar": "a continuação do vídeo"}.get(p.comando, "o vídeo")
+        oque = {"fotoedit": "a edição", "removeroupa": "a edição", "estender": "a extensão do vídeo", "continuar": "a continuação do vídeo"}.get(p.comando, "o vídeo")
         return _entregar(db, p, f"⚠️ Não consegui fazer {oque} *{titulo}* no ComfyUI: {p.erro or 'erro desconhecido'}.")
     return _entregar(db, p, f"⚠️ Não consegui gerar a foto de *{titulo}* no ComfyUI: {p.erro or 'erro desconhecido'}. "
                             "O prompt continua salvo no Solo Prompts.")
@@ -371,7 +378,7 @@ def _avisar_erro(db: Session, p: RenderPedido) -> bool:
 _ROTULOS = {"pendente": "⏳ na fila", "rodando": "🎨 gerando", "pronto": "✅ pronta", "erro": "⚠️ erro", "cancelado": "🚫 cancelado"}
 
 
-_ICONES = {"fotoedit": "✏️ ", "animafoto": "🎬 ", "estender": "⏩ ", "continuar": "🤖 ", "roupa": "👗 "}
+_ICONES = {"fotoedit": "✏️ ", "removeroupa": "🩱 ", "animafoto": "🎬 ", "estender": "⏩ ", "continuar": "🤖 ", "roupa": "👗 "}
 
 
 def _linha(p: RenderPedido) -> str:
@@ -755,6 +762,22 @@ def _ha_base_ou_foto_a_caminho(db: Session, conta: Conta, modelo=_SELECIONADA) -
                                          or_(RenderPedido.tipo.is_(None), RenderPedido.tipo != "video")).count() > 0
 
 
+_TUDO = re.compile(r"^(?:tudo|toda|todas|a roupa toda|toda a roupa|completo|completa)$", re.I)
+
+
+def remover_roupa(alvo: str) -> str:
+    """O pedido do /removeroupa como instrução de edição em português (o /fotoedit converte para o inglês)."""
+    alvo = re.sub(r"\s+", " ", alvo).strip(" .")
+    if _TUDO.match(_sem_acento(alvo)):
+        tirar = ("Remova toda a roupa dela, peça por peça, inclusive calçados e meias; ela fica totalmente nua. "
+                 "Mantenha óculos, piercings, brincos pequenos e tatuagens.")
+    else:
+        tirar = (f"Remova somente: {alvo}. Todas as outras peças continuam exatamente como estão; "
+                 "a pele que ficar à mostra é natural e coerente com o corpo dela.")
+    return (tirar + " Mantenha o mesmo rosto, expressão, cabelo, corpo e proporções, pose, mãos, ângulo da câmera, "
+            "enquadramento, cenário e iluminação.")
+
+
 def pedir(db: Session, conta: Conta, canal: Optional[str], comando: str, texto: str) -> str:
     """/fotoedit <instrução> · /animafoto [8s] <instrução> · /estender [8s] <instrução>. Põe na fila e responde na hora."""
     if comando not in EDICOES:
@@ -771,6 +794,12 @@ def pedir(db: Session, conta: Conta, canal: Optional[str], comando: str, texto: 
             texto = texto[m.end():].strip()
     if comando == "continuar":
         return _continuar(db, conta, canal, texto, duracao)
+    rotulo = None
+    if comando == "removeroupa":
+        if not texto:
+            return "Diga o que tirar: `/removeroupa tudo` ou `/removeroupa calcinha` (pode ser mais de uma peça)."
+        rotulo = "sem roupa" if _TUDO.match(_sem_acento(texto.strip(" ."))) else f"sem {texto.strip(' .')}"
+        texto = remover_roupa(texto)
     if not texto:
         return {"fotoedit": "Diga o que mudar: `/fotoedit sentada no balcão`.",
                 "animafoto": "Diga o que acontece: `/animafoto ela vira de costas, a câmera não se move` (6 s; `/animafoto 8s ...` para mais).",
@@ -800,7 +829,7 @@ def pedir(db: Session, conta: Conta, canal: Optional[str], comando: str, texto: 
         return "🚫 Não faço isso: o pedido tem termos que sugerem menor de idade."
     workflow, tipo = EDICOES[comando]
     p = RenderPedido(conta_id=conta.id, workflow=workflow, comando=comando, tipo=tipo, prompt_solo_id="",
-                     usuario_solo_id="", titulo=original[:120], positivo=instrucao, duracao=duracao,
+                     usuario_solo_id="", titulo=(rotulo or original)[:120], positivo=instrucao, duracao=duracao,
                      video_total=duracao if comando == "animafoto" else None, canal=(canal or None) and canal[:16],
                      modelo_id=modelo)
     db.add(p)
@@ -809,6 +838,8 @@ def pedir(db: Session, conta: Conta, canal: Optional[str], comando: str, texto: 
     fila = f" ({na_frente} na frente)" if na_frente else ""
     if usou:
         fila += f" — sem foto base, usei a {usou.titulo}"
+    if comando == "removeroupa":
+        return f"🩱 Edição `#{p.id}` na fila{fila}: a foto chega aqui quando o ComfyUI terminar."
     if comando == "fotoedit":
         return f"✏️ Edição `#{p.id}` na fila{fila}: a foto chega aqui quando o ComfyUI terminar."
     if comando == "estender":

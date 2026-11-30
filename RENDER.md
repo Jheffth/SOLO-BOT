@@ -289,6 +289,14 @@ Com `/autorender` ligado, a foto do card mostra a roupa vestida:
 - **Depois:** salvar os resultados direto na galeria da modelo no Solo Models (precisa de endpoint de envio no Models
   e da decisão do nível de cada foto).
 
+## /removeroupa (29/11/2026)
+
+Atalho do `/fotoedit` (mesmo workflow `edicao`, mesma fila, resultado vira a nova base). `/removeroupa tudo` tira a
+roupa inteira, mantendo óculos, piercings, brincos pequenos e tatuagens; `/removeroupa calcinha` (ou várias peças) tira
+só o que foi pedido e mantém o resto. O texto passa pela mesma conversão para inglês do `/fotoedit`. Só o Arquiteto,
+como toda a sessão de edição. O filtro de menor agora também lê português (`_MENORES_PT`: criança, menina, adolescente,
+novinha, "15 anos" etc.) em todos os pedidos digitados.
+
 ## Riscos e cuidados
 
 - **Idioma do prompt:** o workflow "modelo" (Qwen) aceita português. Um workflow futuro baseado em SDXL/Flux precisa

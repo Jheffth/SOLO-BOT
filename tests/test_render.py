@@ -792,3 +792,34 @@ def test_promptroupa_sem_foto_na_ia_cai_para_so_texto(models_fake, monkeypatch):
     assert db.get(RenderPedido, pid).positivo.startswith("Replace her entire outfit")
     db.close()
     assert chamadas[0] and chamadas[1] is None
+
+
+def test_removeroupa_e_atalho_do_fotoedit(cliente, solo_prompts, monkeypatch):
+    traducoes = []
+    monkeypatch.setattr(fila_render, "traduzir", lambda texto, cmd: traducoes.append((texto, cmd)) or "EN " + texto)
+    cid = _conta()
+    _pronto(cliente, _pedido(cid))
+    db, conta = _db_conta(cid)
+    assert "Diga o que tirar" in fila_render.pedir(db, conta, "telegram", "removeroupa", "")
+    assert "🩱" in fila_render.pedir(db, conta, "telegram", "removeroupa", "calcinha")
+    assert "🩱" in fila_render.pedir(db, conta, "telegram", "removeroupa", "Tudo")
+    assert "🚫" in fila_render.pedir(db, conta, "telegram", "removeroupa", "da menina")
+    pedidos = db.query(RenderPedido).filter(RenderPedido.comando == "removeroupa").order_by(RenderPedido.id).all()
+    assert [p.titulo for p in pedidos] == ["sem calcinha", "sem roupa"]
+    assert all(p.workflow == "edicao" and p.tipo == "imagem" for p in pedidos)
+    assert "Remova somente: calcinha" in traducoes[0][0] and traducoes[0][1] == "removeroupa"
+    assert "totalmente nua" in traducoes[1][0] and "óculos" in traducoes[1][0]
+    db.close()
+    r = cliente.post("/api/render/proximo", headers=_h()).json()
+    assert r["comando"] == "removeroupa" and r["base"] is True and r["workflow"] == "edicao"
+
+
+def test_removeroupa_pelo_roteador():
+    from nucleo import roteador
+    cid = _conta()
+    db = SessionLocal()
+    r = roteador.atender_texto(db, "telegram", f"telegram-{cid}-0", "/removeroupa sutiã")
+    assert "Não há foto base" in r.mensagens[0]["texto"]
+    ajuda = "\n".join(m["texto"] for m in roteador._ajuda_hub(db, db.get(Conta, cid)).mensagens)
+    assert "/removeroupa" in ajuda
+    db.close()
