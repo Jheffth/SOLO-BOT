@@ -1191,3 +1191,75 @@ def test_video_enviado_recusa_formato_errado_e_quem_nao_e_admin(cliente, solo_pr
     db, conta = _db_conta(_conta(admin=False))
     assert "só do Arquiteto" in fila_render.video_de_upload(db, conta, _mp4_com_duracao(5), "video/mp4")
     db.close()
+
+
+# ── /corte: troca de câmera ─────────────────────────────────────────
+def _ia_corte(monkeypatch, resposta):
+    from nucleo import grok
+    chamadas = []
+    monkeypatch.setattr(grok, "gerar", lambda instr, texto, imagens=None, **k: chamadas.append((instr, texto, imagens)) or resposta)
+    return chamadas
+
+
+def test_corte_em_duas_etapas_com_o_menu_de_camera(cliente, caixa, monkeypatch):
+    cid = _conta()
+    video = _video_com_quadro(cliente, cid, monkeypatch)
+    chamadas = _ia_corte(monkeypatch, '```json\n{"azimute": "Back-Left Quarter View", "elevacao": "elevated", '
+                                      '"distancia": "close up?", "video": "She looks over her shoulder at him, static camera", '
+                                      '"titulo": "close por trás"}\n```')
+    db, conta = _db_conta(cid)
+    r = fila_render.pedir(db, conta, "telegram", "corte", "8s close nela")
+    assert "🎥" in r and "<qma> back-left quarter view elevated shot medium shot" in r          # "close up?" não vale
+    instr, texto, imagens = chamadas[-1]
+    assert "180-degree" in instr and imagens == [("image/jpeg", FOTO)] and "close nela" in texto and "8 seconds" in texto
+    assert fila_render.base_atual(db, conta).workflow == "upload"                   # o quadro não vira foto base
+    db.close()
+    a = cliente.post("/api/render/proximo", headers=_h()).json()
+    assert (a["comando"], a["workflow"], a["tipo"]) == ("quadro_corte", "corte_quadro", "imagem") and a["base"]
+    assert a["positivo"] == "<qma> back-left quarter view elevated shot medium shot"
+    assert cliente.get(f"/api/render/{a['id']}/base", headers=_h()).content == base64.b64decode(FOTO)   # o último quadro
+    angulo = base64.b64encode(b"\xff\xd8\xff" + b"A" * 64).decode()
+    assert cliente.post(f"/api/render/{a['id']}/concluir", headers=_h(), json={"base64": angulo, "mime": "image/jpeg"}).status_code == 200
+    assert [e for e in caixa if "Câmera nova pronta" in e[2]]
+    b = cliente.post("/api/render/proximo", headers=_h()).json()
+    assert (b["comando"], b["workflow"], b["tipo"], b["duracao"]) == ("corte", "video_ref", "video", 8)
+    assert b["positivo"] == "She looks over her shoulder at him, static camera" and b["refs"] == 2
+    assert cliente.get(f"/api/render/{b['id']}/base", headers=_h()).content[4:8] == b"ftyp"   # o vídeo, para juntar
+    assert cliente.get(f"/api/render/{b['id']}/ref/1", headers=_h()).content == base64.b64decode(FOTO)  # o rosto
+    assert cliente.get(f"/api/render/{b['id']}/ref/2", headers=_h()).content == base64.b64decode(angulo)  # o ângulo novo
+    assert cliente.post(f"/api/render/{b['id']}/concluir", headers=_h(),
+                        json={"base64": MP4, "mime": "video/mp4", "quadro_final": FOTO}).status_code == 200
+    assert [e for e in caixa if "Corte de câmera feito" in e[2]]
+    db, conta = _db_conta(cid)
+    assert fila_render.video_base_atual(db, conta).id == b["id"] and b["video_total"] == 14
+    assert db.get(RenderPedido, b["id"]).base_id == video
+    assert [i[2] for i in fila_render.historia(db, conta)][-1] == "She looks over her shoulder at him, static camera"
+    db.close()
+
+
+def test_corte_recusas_e_falhas(cliente, monkeypatch):
+    cid = _conta()
+    db, conta = _db_conta(cid)
+    assert "Não há vídeo para cortar" in fila_render.pedir(db, conta, "telegram", "corte", "")
+    db.close()
+    _video_com_quadro(cliente, cid, monkeypatch)
+    db, conta = _db_conta(cid)
+    _ia_corte(monkeypatch, "RECUSA")
+    assert "Não consegui planejar" in fila_render.pedir(db, conta, "telegram", "corte", "")
+    _ia_corte(monkeypatch, '{"azimute": "front view"}')                             # sem o trecho: não serve
+    assert "Não consegui planejar" in fila_render.pedir(db, conta, "telegram", "corte", "")
+    assert "menor de idade" in fila_render.pedir(db, conta, "telegram", "corte", "a novinha olha")
+    _ia_corte(monkeypatch, '{"azimute": "x", "elevacao": "y", "distancia": "z", "video": "She smiles, static camera"}')
+    assert "<qma> front-right quarter view eye-level shot medium shot" in fila_render.pedir(db, conta, "telegram", "corte", "")
+    assert "Espere o vídeo atual" in fila_render.pedir(db, conta, "telegram", "corte", "")   # já tem um corte na fila
+    db.close()
+
+
+def test_corte_pelo_roteador_e_na_ajuda():
+    from nucleo import roteador
+    cid = _conta()
+    db = SessionLocal()
+    r = roteador.atender_texto(db, "telegram", f"telegram-{cid}-0", "/corte 8s close nela")
+    assert "Não há vídeo para cortar" in r.mensagens[0]["texto"]
+    assert "/corte" in "\n".join(m["texto"] for m in roteador._ajuda_hub(db, db.get(Conta, cid)).mensagens)
+    db.close()

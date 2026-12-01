@@ -448,15 +448,25 @@ variantes `video_ref*` também recebem a foto do rosto. Falta o Claude Code mont
 **A fazer:** reancoragem a cada 3–4 trechos (tarefa 38): passar o quadro-semente pelo Qwen para "refrescar" pele e
 nitidez, se a âncora de cor e o PNG não bastarem.
 
-## Cortes de câmera estilo novela (ideia de 01/12/2026, planejado)
+## Cortes de câmera estilo novela: `/corte` (01/12/2026; servidor e agente prontos, falta o workflow)
 
-Comando `/corte [ideia]`: a mesma IA do `/continuar` (vê o último quadro e a história) escolhe o ângulo num menu fixo
-que o LoRA de múltiplos ângulos do Qwen entende e escreve o prompt do trecho. Etapa 1: o Qwen gera o último quadro por
-outro ângulo; etapa 2: o `video_ref` anima a partir dele com a foto da modelo como rosto; o agente junta como corte (sem
-tirar quadro repetido, cor só levemente ajustada). Regras: o corte nunca traz gente nova, varia os planos, respeita o
-eixo de 180°. Lições do Arquiteto: pessoa por foto no meio do vídeo fica ruim; entrar pelo prompt ou estar junto desde a
-foto inicial fica ótimo; corte com cara de colagem não vai para produção. Depende do LoRA de ângulos (tarefas 23 e 35
-do PENDENCIAS.json).
+`/corte [8s] [ideia]` (admin, `/autorender` ligado, vídeo base com último quadro guardado). A mesma IA do `/continuar`
+(`fila_render.criar_corte`, `INSTRUCAO_CORTE`) vê o último quadro e a história e devolve JSON: a câmera num menu fixo
+que o LoRA QMA do Qwen-Image 2.1 entende — `<qma> {azimute} {elevação} {distância}` (8 × 4 × 3; `CORTE_AZIMUTES`,
+`CORTE_ELEVACOES`, `CORTE_DISTANCIAS`; o que vier fora do menu cai no padrão) — e o prompt do trecho visto dessa
+câmera. Regras de direção: ângulo claramente diferente, close para emoção, eixo de 180°, nunca trazer gente nova.
+
+- **Etapa 1 (`quadro_corte`, workflow `corte_quadro`):** base = o último quadro do vídeo; `positivo` = o prompt `<qma>`.
+  Interno: nunca vira foto base.
+- **Etapa 2 (`corte`, o workflow de vídeo atual):** criada quando a 1 termina; a ref2 é o quadro do ângulo novo e a ref1
+  a foto do rosto (como no `/estender`). O agente usa a ref2 como imagem inicial, não carrega latente e junta como corte
+  (`emendar(..., repete_primeiro=False, corrigir_cor=False)`). Aparece na história do `/continuar` como qualquer trecho.
+- **Falta (Claude Code):** o workflow `corte_quadro` a partir do `qwen21_multicamera` do ComfyUI: Qwen-Image 2.1 + LoRA
+  `qwen-image-2.1-qma-camera-angles` + Unlocked V1 + Consistency, entrada = imagem, prompt = campo `positivo`, saída no
+  MESMO tamanho/proporção do quadro de entrada (o trecho é escalado para 512×896).
+
+Lições do Arquiteto: pessoa por foto no meio do vídeo fica ruim; entrar pelo prompt ou estar junto desde a foto inicial
+fica ótimo; corte com cara de colagem não vai para produção.
 
 ## /Story (plano de 30/11/2026, ainda não implementado)
 

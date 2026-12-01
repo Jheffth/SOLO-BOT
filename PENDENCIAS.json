@@ -358,10 +358,9 @@
       "titulo": "Cortes de câmera estilo novela (multi-ângulo do Qwen + video_ref)",
       "descricao": "Ideia do Jefferson (01/12/2026). Etapa 1: o último quadro do vídeo passa pelo Qwen Image Edit com o LoRA de múltiplos ângulos (girar a câmera, close, sobre o ombro, plongée) e vira um quadro novo da MESMA cena por outro ângulo. Etapa 2: o video_ref anima a partir desse quadro, com a foto da modelo como rosto, continuando a ação. O agente junta como CORTE (sem tirar o quadro repetido e com correção de cor só leve), não como emenda. Comando possível: '/camera <ângulo> [ação]' ou 'corta para...' dentro do /continuar; no /Story, a IA escolhe os cortes (plano geral → close → contraplano). Mesmo fluxo de duas etapas do quadro_pessoa → entrada. Depende de achar o LoRA de ângulos compatível com o nosso Qwen (pesquisa da tarefa 23). DECISÃO (01/12/2026): comando '/corte [ideia]'; a MESMA IA do /continuar (vê o último quadro e a história) decide o corte e devolve JSON {camera, video}: 'camera' é escolhido de um MENU FIXO de ângulos que o LoRA entende (definido depois do teste do LoRA), 'video' é o prompt do trecho. Regras de direção: variar os planos, não repetir o mesmo corte seguido, respeitar o eixo de 180° (os dois personagens não trocam de lado), preferir close em momentos de emoção e plano aberto em mudanças de posição. CUIDADO (01/12/2026): o corte só muda o ângulo das pessoas que JÁ estão na cena, nunca traz gente nova. O teste do Code precisa comparar o corte com um /continuar normal e medir rosto, cor e 'cara de colagem'; se o quadro do novo ângulo sair ruim, o corte não vai para produção (ou fica com prévia do quadro para aprovar antes de animar).",
       "responsavel": "Claude / Claude Code",
-      "status": "pendente",
-      "depende_de": [
-        23
-      ]
+      "status": "em_andamento",
+      "depende_de": [],
+      "resultado": "01/12/2026: o LoRA certo já existe no PC (qwen-image-2.1-qma-camera-angles, gramática <qma> azimute elevação distância). Servidor e agente prontos (/corte, etapas quadro_corte → corte, ref2 = quadro do ângulo novo, junção como corte). Falta o Claude Code montar o workflow corte_quadro (Qwen + QMA + Unlocked + Consistency) e testar com quadros reais de casal."
     },
     {
       "id": 36,

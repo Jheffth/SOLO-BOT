@@ -1073,3 +1073,59 @@ def test_latente_de_outro_workflow_nao_vale(tmp_path):
     (pasta / "render_9.json").write_text(json.dumps({"workflow": "video_ref", "valores": {"latente": 9}}))
     ag.cfg["pasta_resultados"] = str(tmp_path / "res")
     assert [ag._latente_de(n, "video_ref") for n in (7, 8, 9, None)] == [0, 0, 9, 0]
+
+
+def test_corte_de_camera_ponta_a_ponta(cliente, caixa, monkeypatch, tmp_path):
+    """/corte: o Qwen gera o quadro do ângulo novo, o vídeo parte dele e entra como corte (nada sai, cor intacta)."""
+    import shutil
+    import config
+    from database import CanalVinculo, Conta, RenderPedido, SessionLocal
+    from nucleo import fila_render, grok
+    a = _mp4(tmp_path, "a", 3)
+    b = _mp4(tmp_path, "b", 2, fonte="testsrc2")
+    monkeypatch.setattr(config, "RENDER_TOKEN", "tok")
+    monkeypatch.setattr(config, "RENDER_DIR", str(tmp_path / "render"))
+    monkeypatch.setattr(fila_render, "traduzir", lambda texto, cmd: "EN " + texto)
+    monkeypatch.setattr(grok, "gerar", lambda *x, **k: '{"azimute": "right side view", "elevacao": "eye-level shot", '
+                        '"distancia": "close-up", "video": "She smiles at him, static camera", "titulo": "close de perfil"}')
+    db = SessionLocal()
+    conta = Conta(nome="Arquiteto", usuario="arq-corte", senha_hash="x", admin=True, render_auto=True)
+    db.add(conta)
+    db.commit()
+    db.add(CanalVinculo(conta_id=conta.id, canal="telegram", origem="tg-corte"))
+    db.commit()
+    cid = conta.id
+    fila_render.base_de_upload(db, db.get(Conta, cid), _png(), "image/png")
+    fila_render.pedir(db, db.get(Conta, cid), "telegram", "animafoto", "3s ela sorri")
+    db.close()
+
+    angulo = _png(41, 71)                                                        # outro tamanho: outra imagem
+
+    class ComfyCorte(ComfyDeEdicao):
+        def esperar(self, prompt_id, limite, ao_progredir=None, relogio=None, dormir=None):
+            self.video = len(self.enfileirados) != 2                                # o 2º é a foto do ângulo novo
+            return super().esperar(prompt_id, limite)
+
+        def baixar(self, item):
+            return {1: a, 2: angulo}.get(len(self.enfileirados), b)
+
+    pasta = _workflows_de_edicao(tmp_path / "wf")
+    shutil.copytree(pasta / "edicao", pasta / "corte_quadro")
+    comfy = ComfyCorte(video=True)
+    ag = agente.Agente(_cfg(tmp_path, pasta_workflows=str(pasta)), SoloBotDoTeste(cliente, "tok"), comfy, dormir=lambda s: None)
+    assert ag.uma_volta() == 0                                                   # o /animafoto
+    db = SessionLocal()
+    assert "🎥" in fila_render.pedir(db, db.get(Conta, cid), "telegram", "corte", "")
+    db.close()
+    assert [ag.uma_volta() for _ in range(3)] == [0, 0, 10]                                                   # câmera nova, depois o trecho
+    db = SessionLocal()
+    quadro, corte = (db.query(RenderPedido).filter(RenderPedido.conta_id == cid, RenderPedido.comando.in_(("quadro_corte", "corte")))
+                     .order_by(RenderPedido.id).all())
+    assert (quadro.status, corte.status, corte.workflow) == ("pronto", "pronto", "video_ref")
+    assert comfy.enfileirados[1]["2"]["inputs"]["prompt"] == "<qma> right side view eye-level shot close-up"
+    # o trecho parte do ângulo novo (o JPEG que o servidor guardou), não do último quadro do vídeo (PNG)
+    assert comfy.subidas[-2] == (f"ultimo_{corte.id}.png", b"\xff\xd8\xff")
+    final = fila_render.caminho(corte).read_bytes()
+    assert _quadros_e_som(final)[0] == 72 + 48                                  # corte: nenhum quadro sai
+    assert any("Corte de câmera feito" in e[2] for e in caixa if e[0] == "telegram")
+    db.close()

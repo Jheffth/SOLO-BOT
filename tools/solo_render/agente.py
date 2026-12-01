@@ -243,7 +243,8 @@ class Agente:
             wf = Workflow(Path(self.cfg["pasta_workflows"]) / pedido["workflow"])
             valores = {"positivo": pedido.get("positivo"), "negativo": pedido.get("negativo"),
                        "duracao": pedido.get("duracao")}
-            estender = pedido.get("comando") in ("estender", "continuar", "entrada")   # continuam o vídeo base
+            estender = pedido.get("comando") in ("estender", "continuar", "entrada", "corte")   # continuam o vídeo base
+            corte = pedido.get("comando") == "corte"    # câmera nova: o trecho parte do quadro do ângulo novo (ref2)
             video_anterior = foto_base = None
             if estender:                     # o vídeo base vai inteiro; o último quadro dele é a imagem inicial
                 # a cópia local tem a qualidade cheia; a do servidor pode ter sido comprimida para caber na entrega
@@ -253,6 +254,10 @@ class Agente:
                 if video_anterior[4:8] != b"ftyp":
                     raise ErroComfy("a base do /estender não é um vídeo .mp4")
                 import video_util
+                if corte:
+                    st, semente = self.bot.baixar_ref(pid, 2)
+                    if st != 200 or not semente:
+                        raise ErroComfy(f"não consegui baixar o quadro da câmera nova (HTTP {st})")
                 # o PNG que o workflow salvou (sem a compressão do mp4); sem ele, o quadro tirado do mp4
                 semente = semente or video_util.ultimo_quadro(video_anterior)
                 valores["imagem"] = self.comfy.enviar_imagem(semente, f"ultimo_{pid}.png")
@@ -265,7 +270,8 @@ class Agente:
             if salvar:
                 valores[salvar] = pid
             if carregar:
-                indice = self._latente_de(pedido.get("base_id"), pedido.get("workflow"), wf) if estender else 0
+                # no corte a imagem muda de ângulo: o latente do trecho anterior não serve
+                indice = self._latente_de(pedido.get("base_id"), pedido.get("workflow"), wf) if estender and not corte else 0
                 valores[carregar] = indice
                 com_latente = bool(indice)
                 if com_latente:
@@ -294,7 +300,10 @@ class Agente:
             if estender:
                 import video_util
                 repete = not com_latente or (wf.manifesto.get("latente") or {}).get("repete_primeiro_quadro", True)
-                original = video_util.emendar(video_anterior, original, repete_primeiro=repete)   # já acerta a cor
+                if corte:                    # corte: o 1º quadro é o ângulo novo, nada se repete nem se "emenda" a cor
+                    original = video_util.emendar(video_anterior, original, repete_primeiro=False, corrigir_cor=False)
+                else:
+                    original = video_util.emendar(video_anterior, original, repete_primeiro=repete)   # já acerta a cor
             elif wf.tipo_saida == "video" and foto_base:
                 original = self._acertar_cor(pid, original, foto_base)
             quadro = ultimo_png = None

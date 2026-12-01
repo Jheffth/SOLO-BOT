@@ -45,14 +45,15 @@ EDICOES = {"fotoedit": ("edicao", "imagem"), "removeroupa": ("edicao", "imagem")
            # vídeos: "video_ref" (rosto travado pela foto base, ref1) ou "video_mystic"; ver RENDER_VIDEO_WORKFLOW
            "animafoto": (config.RENDER_VIDEO_WORKFLOW, "video"),
            "estender": (config.RENDER_VIDEO_WORKFLOW, "video"),     # último quadro do vídeo base → clipe novo → emendado
-           "continuar": (config.RENDER_VIDEO_WORKFLOW, "video")}    # igual, mas a IA escreve o prompt pela história
-CONTINUACOES = ("estender", "continuar", "entrada")   # continuam o vídeo base (o agente emenda); entrada = pessoa entrando
-COM_ROSTO = ("estender", "continuar")
+           "continuar": (config.RENDER_VIDEO_WORKFLOW, "video"),
+           "corte": (config.RENDER_VIDEO_WORKFLOW, "video")}        # 2ª etapa do /corte (a 1ª é o quadro_corte)    # igual, mas a IA escreve o prompt pela história
+CONTINUACOES = ("estender", "continuar", "entrada", "corte")   # continuam o vídeo base (o agente emenda); entrada = pessoa entrando
+COM_ROSTO = ("estender", "continuar", "corte")
 INICIOS_DE_VIDEO = ("animafoto", "video_base")        # onde começa a corrente de um vídeo (gerado ou enviado)              # no video_ref, levam a foto do rosto da modelo como ref1
-INTERNOS = ("quadro", "quadro_pessoa")                 # etapas da entrada no vídeo: nunca viram foto base
+INTERNOS = ("quadro", "quadro_pessoa", "quadro_corte")                 # etapas da entrada no vídeo: nunca viram foto base
 VESTIR = ("roupa", "cosplay", "realismo", "criativo")  # editam a foto base (ou a capa da modelo); /prompt = realismo
 CENAS = ("realismo", "criativo")                       # /prompt e /promptcriativo: a mesma mulher numa cena nova
-PRECISA_BASE = set(EDICOES) | set(VESTIR) | {"entrada"}               # a base destes é escolhida quando o agente pega o pedido
+PRECISA_BASE = set(EDICOES) | set(VESTIR) | {"entrada", "corte"}               # a base destes é escolhida quando o agente pega o pedido
 NO_SOLO_PROMPTS = ("modelo",) + VESTIR                  # o resultado vira a foto do prompt no Solo Prompts
 SEPARADOR_NEGATIVO = "\n\nNegative prompt: "
 ESTADOS_ABERTOS = ("pendente", "rodando")
@@ -314,10 +315,14 @@ def concluir(db: Session, pedido_id: int, b64: str, mime: str, seed=None, segund
         conta = db.get(Conta, p.conta_id)
         if conta:
             conta.render_video_id = p.id
-    proximo = _etapa_seguinte(db, p) if p.comando == "quadro_pessoa" else None
+    proximo = (_etapa_seguinte(db, p) if p.comando == "quadro_pessoa"
+               else _corte_seguinte(db, p) if p.comando == "quadro_corte" else None)
     db.commit()
     limpar_arquivos(db, p.conta_id)
-    if proximo:
+    if proximo and proximo.comando == "corte":
+        _avisar_conta(db, p.conta_id, p.canal, f"🎥 Câmera nova pronta. Agora o trecho `#{proximo.id}` "
+                      f"desse ângulo ({proximo.duracao} s) está na fila.", midia)
+    elif proximo:
         _avisar_conta(db, p.conta_id, p.canal, f"👥 A pessoa já está no quadro final. Agora o trecho `#{proximo.id}` "
                       f"com a entrada ({proximo.duracao} s) está na fila.", midia)
     else:
@@ -376,6 +381,9 @@ def _avisar_pronto(db: Session, p: RenderPedido, midia: dict) -> bool:
         texto = f"📸 Edição pronta: *{titulo}*. Ela é a nova foto base (`/base voltar` desfaz)."
     elif p.comando == "animafoto":
         texto = f"🎬 Vídeo pronto ({_total(p)} s): *{titulo}*. Continue com `/estender ...`."
+    elif p.comando == "corte":
+        texto = (f"🎥 Corte de câmera feito, o vídeo agora tem {_total(p)} s: *{titulo}*. Siga com `/continuar`, "
+                 "`/estender ...` ou outro `/corte`.")
     elif p.comando == "entrada":
         texto = (f"🎬 A pessoa entrou no vídeo, agora com {_total(p)} s: *{titulo}*. Siga com `/continuar` ou "
                  "`/estender ...`.")
@@ -400,7 +408,8 @@ def _avisar_erro(db: Session, p: RenderPedido) -> bool:
     titulo = p.titulo or "seu prompt"
     if p.comando in EDICOES:
         oque = {"fotoedit": "a edição", "removeroupa": "a edição", "addperson": "a pessoa nova",
-                "quadro_pessoa": "a pessoa no último quadro", "entrada": "a entrada da pessoa", "estender": "a extensão do vídeo", "continuar": "a continuação do vídeo"}.get(p.comando, "o vídeo")
+                "quadro_pessoa": "a pessoa no último quadro", "entrada": "a entrada da pessoa",
+                "quadro_corte": "a câmera nova", "corte": "o trecho do corte de câmera", "estender": "a extensão do vídeo", "continuar": "a continuação do vídeo"}.get(p.comando, "o vídeo")
         return _entregar(db, p, f"⚠️ Não consegui fazer {oque} *{titulo}* no ComfyUI: {p.erro or 'erro desconhecido'}.")
     return _entregar(db, p, f"⚠️ Não consegui gerar a foto de *{titulo}* no ComfyUI: {p.erro or 'erro desconhecido'}. "
                             "O prompt continua salvo no Solo Prompts.")
@@ -410,7 +419,7 @@ def _avisar_erro(db: Session, p: RenderPedido) -> bool:
 _ROTULOS = {"pendente": "⏳ na fila", "rodando": "🎨 gerando", "pronto": "✅ pronta", "erro": "⚠️ erro", "cancelado": "🚫 cancelado"}
 
 
-_ICONES = {"fotoedit": "✏️ ", "removeroupa": "🩱 ", "animafoto": "🎬 ", "estender": "⏩ ", "continuar": "🤖 ", "roupa": "👗 ", "cosplay": "🎭 ", "addperson": "👥 ", "quadro_pessoa": "👥 ", "entrada": "🚪 ", "realismo": "📸 ", "criativo": "📸 "}
+_ICONES = {"fotoedit": "✏️ ", "removeroupa": "🩱 ", "animafoto": "🎬 ", "estender": "⏩ ", "continuar": "🤖 ", "roupa": "👗 ", "cosplay": "🎭 ", "addperson": "👥 ", "quadro_pessoa": "👥 ", "entrada": "🚪 ", "quadro_corte": "🎥 ", "corte": "🎥 ", "realismo": "📸 ", "criativo": "📸 "}
 
 
 def _linha(p: RenderPedido) -> str:
@@ -1097,6 +1106,143 @@ def entrar_no_video(db: Session, conta: Conta, canal: str, comando: str, conteud
             f"{duracao} s com ela entrando (~{max(4, duracao // 2 + 1)} min). Os avisos chegam aqui.")
 
 
+# ── /corte: troca de câmera estilo novela ───────────────────────────
+# Etapa 1 (`quadro_corte`, workflow "corte_quadro": Qwen-Image 2.1 + LoRA QMA camera angles + Unlocked + Consistency):
+# o último quadro do vídeo base por outro ângulo, mesma cena e mesmas pessoas.
+# Etapa 2 (`corte`, o workflow de vídeo atual): o trecho animado a partir desse quadro, com a foto da modelo como rosto;
+# o agente junta como CORTE (o quadro novo não repete o último do anterior, e não há correção de cor da emenda).
+# Quem escolhe a câmera é a IA do /continuar, num menu fixo que o LoRA entende: <qma> {azimute} {elevação} {distância}.
+REF_QUADRO_CORTE = 2           # a ref1 é o rosto da modelo; a ref2 é o quadro do ângulo novo (imagem inicial do trecho)
+CORTE_AZIMUTES = ("front view", "front-right quarter view", "right side view", "back-right quarter view", "back view",
+                  "back-left quarter view", "left side view", "front-left quarter view")
+CORTE_ELEVACOES = ("low-angle shot", "eye-level shot", "elevated shot", "high-angle shot")
+CORTE_DISTANCIAS = ("close-up", "medium shot", "wide shot")
+
+INSTRUCAO_CORTE = """You are the director of an adult image-to-video sequence (MiniMax). The user asked for a CAMERA CUT:
+the next segment shows the SAME scene, the SAME people and the SAME moment from a different camera angle, like a cut in
+a TV drama. You receive the story so far, sometimes a short idea from the user (Portuguese) and the LAST FRAME of the
+video (attached image; it is the ground truth for who is there, poses, outfit or state of undress, place and light).
+Choose the new camera with these exact options (one of each):
+- azimuth (where the camera is, relative to the main woman): front view | front-right quarter view | right side view |
+  back-right quarter view | back view | back-left quarter view | left side view | front-left quarter view
+- elevation: low-angle shot | eye-level shot | elevated shot | high-angle shot
+- distance: close-up | medium shot | wide shot
+Directing rules: pick an angle clearly different from the current framing (a cut to almost the same shot looks like an
+error); prefer close-ups for emotion, faces and kisses, and medium or wide shots when bodies change position; respect
+the 180-degree rule: with two people, keep the camera on the same side so they do not swap sides on screen; never add,
+remove or replace people; if the user asked for a specific shot, use it.
+Then write the English prompt of the next segment (MiniMax), of the given duration, as seen FROM THE NEW CAMERA: the
+action continues from the same moment (a natural next action, or the user's idea), present tense, one short paragraph,
+same tone and the same level of nudity or explicitness as the story, not softened and not escalated beyond the user's
+idea; end with "static camera". Adults only.
+Answer ONLY with JSON: {"azimute": "...", "elevacao": "...", "distancia": "...", "video": "...", "titulo": "<3 to 6
+Portuguese words naming the shot, e.g. close no rosto dela>"}. If you cannot do it, answer only RECUSA."""
+
+
+def _uma_das(valor, opcoes, padrao):
+    v = re.sub(r"\s+", " ", str(valor or "")).strip().lower()
+    return (next((o for o in opcoes if o == v), None) or next((o for o in opcoes if o in v), None)
+            or (next((o for o in opcoes if len(v) >= 4 and o.startswith(v)), None)) or padrao)   # "elevated" → "elevated shot"
+
+
+def criar_corte(itens: list, ideia: str, duracao: int, quadro: bytes, espera: float = 40) -> Optional[dict]:
+    """A IA escolhe a câmera nova e escreve o trecho visto dela: {qma, video, titulo}. None se não deu."""
+    linhas = ["STORY SO FAR:"]
+    for n, (papel, titulo, prompt) in enumerate(itens, 1):
+        linhas.append(f"{n}. [{papel}] {prompt}" + (f"  (user's words: {titulo})" if titulo and titulo != prompt else ""))
+    linhas.append(f"\nNEXT SEGMENT DURATION: {duracao} seconds")
+    linhas.append(f"USER IDEA (Portuguese): {ideia}" if ideia else "USER IDEA: none — choose the best cut yourself")
+    linhas.append("LAST FRAME: attached image")
+    try:
+        from nucleo import grok
+        saida = grok.gerar(INSTRUCAO_CORTE, "\n".join(linhas)[:9000], max_tokens=800, temperatura=.5, timeout=espera,
+                           imagens=[("image/jpeg", base64.b64encode(quadro).decode("ascii"))])
+    except Exception:  # noqa: BLE001
+        log.exception("Falha ao criar o corte de câmera")
+        return None
+    saida = re.sub(r"^```[a-z]*\s*|\s*```$", "", (saida or "").strip()).strip()
+    if not saida or saida.upper().startswith("RECUSA"):
+        return None
+    m = re.search(r"\{.*\}", saida, re.S)
+    try:
+        dados = json.loads(m.group(0)) if m else {}
+    except ValueError:
+        return None
+    video = re.sub(r"\s+", " ", str(dados.get("video") or "")).strip()
+    if not video or len(video) > 2500:
+        return None
+    qma = "<qma> {} {} {}".format(_uma_das(dados.get("azimute"), CORTE_AZIMUTES, "front-right quarter view"),
+                                  _uma_das(dados.get("elevacao"), CORTE_ELEVACOES, "eye-level shot"),
+                                  _uma_das(dados.get("distancia"), CORTE_DISTANCIAS, "medium shot"))
+    titulo = re.sub(r"\s+", " ", str(dados.get("titulo") or "")).strip()[:60] or "corte de câmera"
+    return {"qma": qma, "video": video, "titulo": titulo}
+
+
+def _cortar(db: Session, conta: Conta, canal: Optional[str], ideia: str, duracao: int) -> str:
+    """/corte [8s] [ideia]: a câmera muda de ângulo (mesma cena, mesmas pessoas) e a ação continua dali."""
+    if not ligado(conta):
+        return "🎨 Ligue antes a foto automática com `/autorender ligar`."
+    if ideia and _tem_termo_de_menor(ideia):
+        return "🚫 Não faço isso: o pedido tem termos que sugerem menor de idade."
+    abertos = db.query(RenderPedido).filter(RenderPedido.conta_id == conta.id,
+                                            (RenderPedido.tipo == "video") | RenderPedido.comando.in_(INTERNOS),
+                                            RenderPedido.status.in_(ESTADOS_ABERTOS)).count()
+    video = video_base_atual(db, conta)
+    if abertos or not video:
+        return ("🎥 Espere o vídeo atual ficar pronto: o corte parte do último quadro dele."
+                if abertos else "🎥 Não há vídeo para cortar. Gere um com `/animafoto ...`.")
+    quadro = quadro_final(video)
+    if not quadro or not quadro.is_file():
+        return "🎥 Este vídeo ainda não tem o último quadro guardado. Faça um `/continuar` ou `/estender` nele antes."
+    if _passa_do_limite(_total(video) + duracao):
+        return (f"🎥 O vídeo tem {_total(video)} s; com mais {duracao} s passaria do limite de "
+                f"{config.RENDER_VIDEO_TOTAL_MAX_S} s.")
+    corte = criar_corte(historia(db, conta), ideia, duracao, quadro.read_bytes())
+    if not corte:
+        return "🎥 Não consegui planejar o corte agora (a IA não respondeu ou recusou). Tente de novo em instantes."
+    if _tem_termo_de_menor(corte["video"]):
+        return "🚫 O trecho criado tinha termos que sugerem menor de idade; não enviei."
+    base = RenderPedido(conta_id=conta.id, workflow="quadro", comando="quadro", tipo="imagem", prompt_solo_id="",
+                        usuario_solo_id="", titulo=f"último quadro do vídeo #{video.id}", positivo="", status="pronto",
+                        progresso=100, concluido_em=_agora(), modelo_id=video.modelo_id)
+    db.add(base)
+    db.flush()
+    _guardar(base, quadro.read_bytes(), "image/jpeg")
+    if not base.arquivo:
+        db.rollback()
+        return "⚠️ Não consegui guardar o último quadro no servidor."
+    titulo = ("corte: " + (ideia or corte["titulo"]))[:120]
+    etapa = RenderPedido(conta_id=conta.id, workflow="corte_quadro", comando="quadro_corte", tipo="imagem",
+                         prompt_solo_id="", usuario_solo_id="", titulo=titulo, positivo=corte["qma"], base_id=base.id,
+                         canal=(canal or None) and canal[:16], modelo_id=video.modelo_id,
+                         seguinte=json.dumps({"positivo": corte["video"], "duracao": duracao, "titulo": titulo}))
+    db.add(etapa)
+    db.commit()
+    return (f"🎥 Corte `#{etapa.id}` na fila: *{corte['titulo']}* (`{corte['qma']}`). Duas etapas: a câmera nova (~2 min) "
+            f"e o trecho de {duracao} s desse ângulo (~{max(3, duracao // 2)} min).\n_{corte['video']}_")
+
+
+def _corte_seguinte(db: Session, p: RenderPedido) -> Optional[RenderPedido]:
+    """Quadro do ângulo novo pronto: põe na fila o trecho animado a partir dele (o vídeo base é escolhido ao reservar)."""
+    try:
+        dados = json.loads(p.seguinte or "{}")
+    except ValueError:
+        dados = {}
+    alvo = caminho(p)
+    if not dados or not alvo:
+        return None
+    workflow, tipo = EDICOES["corte"]
+    b = RenderPedido(conta_id=p.conta_id, workflow=workflow, comando="corte", tipo=tipo, prompt_solo_id="",
+                     usuario_solo_id="", titulo=(dados.get("titulo") or "")[:120] or None,
+                     positivo=dados.get("positivo") or "", duracao=int(dados.get("duracao") or config.RENDER_VIDEO_PADRAO_S),
+                     canal=p.canal)
+    db.add(b)
+    db.flush()
+    _guardar_ref(b, REF_QUADRO_CORTE, alvo.read_bytes(), _MIME_EXT.get(alvo.suffix.lower(), "image/jpeg"))
+    p.seguinte = None
+    return b
+
+
 # ── /fotoedit e /animafoto ──────────────────────────────────────────
 INSTRUCAO_EDICAO = """You convert a short photo-editing request, written in Portuguese, into one English instruction for an
 image-editing model (Qwen Image Edit). The model receives the current photo and your instruction.
@@ -1273,6 +1419,8 @@ def pedir(db: Session, conta: Conta, canal: Optional[str], comando: str, texto: 
             texto = texto[m.end():].strip()
     if comando == "continuar":
         return _continuar(db, conta, canal, texto, duracao)
+    if comando == "corte":
+        return _cortar(db, conta, canal, texto, duracao)
     rotulo = None
     if comando == "removeroupa":
         if not texto:
