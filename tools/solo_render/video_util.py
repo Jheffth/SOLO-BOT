@@ -168,7 +168,11 @@ def emendar(anterior: bytes, novo: bytes, crf: int = 16, corrigir_cor: bool = Tr
     """`anterior` + `novo` num .mp4 só. O 1º quadro do novo é o último do anterior: sai, para não "travar" na emenda.
     Na continuação em latente o workflow já corta a cabeça repetida: `repete_primeiro=False` mantém todos os quadros.
     O som segue a imagem: o do anterior é cortado ou completado com silêncio até o fim dos quadros dele.
-    Com `corrigir_cor`, o trecho novo ganha as cores do último quadro do anterior (ver `correcao`)."""
+    Com `corrigir_cor`, o trecho novo ganha as cores do último quadro do anterior (ver `correcao`).
+    A imagem do anterior é copiada sem recodificar (ver `_emendar_copiando`); só o trecho novo passa pelo codificador."""
+    copia = _emendar_copiando(anterior, novo, crf, corrigir_cor, repete_primeiro)
+    if copia is not None:
+        return copia
     return _compor(anterior, novo, None, crf, corrigir_cor, repete_primeiro)
 
 
@@ -191,8 +195,203 @@ def corrigir_cor(video: bytes, imagem: bytes, crf: int = 16) -> bytes:
     return _compor(None, video, ref, crf, True)
 
 
+def _codificador(av, saida, fps, largura: int, altura: int, crf: int):
+    """A trilha de imagem H.264 da saída. Sempre as mesmas opções: é isso que deixa copiar trechos já codificados."""
+    vs = None
+    for codec in CODECS_VIDEO:
+        try:
+            vs = saida.add_stream(codec, rate=fps)
+            break
+        except (av.FFmpegError, ValueError):
+            continue
+    if vs is None:
+        raise ErroComfy("o PyAV deste Python não tem codificador H.264")
+    vs.width, vs.height, vs.pix_fmt = largura, altura, "yuv420p"
+    if vs.codec_context.name in ("libx264", "h264"):
+        vs.options = {"crf": str(crf), "preset": "veryfast"}
+    return vs
+
+
+class _Som:
+    """A trilha de som da saída (AAC), contando as amostras para o som seguir a imagem."""
+
+    def __init__(self, av, saida, taxa: int, com_som: bool):
+        self.av, self.saida, self.taxa, self.amostras = av, saida, taxa, 0
+        self.aud = None
+        if com_som:
+            self.aud = saida.add_stream("aac", rate=taxa)
+            self.aud.layout = "stereo"
+
+    def _por(self, quadro):
+        quadro.pts, quadro.time_base = self.amostras, Fraction(1, self.taxa)
+        self.amostras += quadro.samples
+        for pacote in self.aud.encode(quadro):
+            self.saida.mux(pacote)
+
+    def de(self, entrada, pular: int = 0, ate: int = None):
+        """Manda o som de `entrada`, pulando as primeiras `pular` amostras e parando em `ate` (total da saída)."""
+        if not self.aud or not entrada.streams.audio:
+            return
+        reamostra = self.av.AudioResampler(format="fltp", layout="stereo", rate=self.taxa)   # um por entrada
+        entrada.seek(0)
+
+        def brutos():
+            for bruto in entrada.decode(audio=0):
+                yield bruto
+            yield None                                        # esvazia o reamostrador
+
+        for bruto in brutos():
+            for q in reamostra.resample(bruto) or []:
+                if pular > 0:
+                    pular -= q.samples
+                    continue
+                if ate is not None and self.amostras >= ate:
+                    return
+                self._por(q)
+
+    def completar_ate(self, alvo: int):
+        if self.aud and self.amostras < alvo:
+            self._por(_silencio(self.av, alvo - self.amostras, self.taxa))
+
+    def fechar(self):
+        if self.aud:
+            for pacote in self.aud.encode(None):
+                self.saida.mux(pacote)
+
+
+def _taxa_som(*entradas) -> int:
+    for e in entradas:
+        if e is not None and e.streams.audio:
+            return e.streams.audio[0].rate or 48000
+    return 48000
+
+
+def _ajustes_do_novo(av, novos, referencia, ancora, largura: int, altura: int):
+    """(ajuste do 1º quadro, ajuste do último) do trecho novo: começa com as cores da `referencia` (o último quadro
+    do anterior, ou a foto base) e, numa emenda, termina puxado em direção à `ancora` (o 1º quadro do vídeo)."""
+    if not novos or referencia is None:
+        return None, None
+    amostra = _rgb(novos[0].reformat(width=largura, height=altura))
+    bruto = correcao(referencia, amostra)
+    inicio = _sem_vies(av, bruto, amostra)
+    if ancora is not None and len(novos) > 2:          # emenda: a rampa leva o fim de volta em direção à âncora
+        ultima = _rgb(novos[-1].reformat(width=largura, height=altura))
+        puxao = correcao_ancorada(ancora, ultima, bruto)
+        return inicio, (_sem_vies(av, puxao, ultima) if puxao else inicio)
+    return inicio, inicio
+
+
+def _quadros_novos(av, novos, inicio, fim_aj, pular_primeiro: bool):
+    """Os quadros do trecho novo já com a rampa de cor; sem o 1º quando ele repete o último do anterior."""
+    total = max(1, len(novos) - 1)
+    for i, q in enumerate(novos):
+        if i == 0 and pular_primeiro:
+            continue
+        yield _aplicar(av, q, _rampa(inicio, fim_aj, i / total) if (inicio or fim_aj) else None)
+
+
+# ── Emenda sem recodificar o anterior (01/12/2026). Recodificar o vídeo inteiro a cada /estender tirava ~4% da
+# nitidez dos trechos antigos por emenda (#189: 61,8 → 55,4 em 4 emendas). Agora só o trecho novo é codificado, com
+# as mesmas opções de sempre, e a imagem do anterior é copiada pacote a pacote. Só vale quando o H.264 do anterior
+# saiu deste mesmo codificador (mesmos SPS/PPS e mesmo tamanho); senão (vídeo do ComfyUI sem correção de cor, vídeo
+# enviado com /base), volta para a recodificação inteira, uma vez: o resultado já serve para a emenda seguinte.
+# O som (pouco) continua recodificado inteiro, para seguir a imagem quadro a quadro.
+
+def _emendar_copiando(anterior: bytes, novo: bytes, crf: int, corrigir: bool, repete_primeiro: bool):
+    """A emenda copiando a imagem do anterior, ou None quando não dá para copiar (aí o chamador recodifica tudo)."""
+    av = _av()
+    try:
+        ea = av.open(io.BytesIO(anterior))
+    except av.FFmpegError:
+        return None
+    eb = et = None
+    try:
+        if not ea.streams.video:
+            return None
+        va = ea.streams.video[0]
+        if va.codec_context.name != "h264" or not va.codec_context.extradata:
+            return None
+        fps = Fraction(va.average_rate or 24).limit_denominator(1001)
+        largura, altura = va.codec_context.width, va.codec_context.height
+
+        n, ancora, ultimo = 0, None, None
+        for q in ea.decode(video=0):
+            if ancora is None and corrigir:
+                ancora = _rgb(q.reformat(width=largura, height=altura))
+            ultimo, n = q, n + 1
+        if not n:
+            return None
+        referencia = _rgb(ultimo.reformat(width=largura, height=altura)) if corrigir else None
+
+        eb = av.open(io.BytesIO(novo))
+        novos = list(eb.decode(video=0))
+        inicio, fim_aj = _ajustes_do_novo(av, novos, referencia, ancora, largura, altura)
+
+        # 1) só o trecho novo, codificado à parte com as opções de sempre
+        tmp = io.BytesIO()
+        tb_video = Fraction(fps.denominator, fps.numerator)
+        with av.open(tmp, "w", format="mp4") as t:
+            vt = _codificador(av, t, fps, largura, altura, crf)
+            k = 0
+            for q in _quadros_novos(av, novos, inicio, fim_aj, repete_primeiro):
+                f = q.reformat(width=largura, height=altura, format="yuv420p")
+                f.pts, f.time_base = k, tb_video
+                k += 1
+                for p in vt.encode(f):
+                    t.mux(p)
+            for p in vt.encode(None):
+                t.mux(p)
+        if not k:
+            return None
+        et = av.open(io.BytesIO(tmp.getvalue()))
+        tv = et.streams.video[0]
+        if (bytes(tv.codec_context.extradata or b"") != bytes(va.codec_context.extradata)
+                or (tv.codec_context.width, tv.codec_context.height) != (largura, altura)):
+            return None                                   # codificado de outro jeito: não dá para juntar
+
+        ea.seek(0)
+        pacotes_a = [p for p in ea.demux(va) if p.dts is not None]
+        pacotes_b = [p for p in et.demux(tv) if p.dts is not None]
+        if len(pacotes_a) != n or len(pacotes_b) != k:
+            return None
+        desloc = Fraction(n) / fps                        # o trecho novo começa onde a imagem do anterior acaba
+        for p in pacotes_b:
+            d = desloc / p.time_base
+            if d.denominator != 1:
+                return None
+            p.pts, p.dts = p.pts + int(d), p.dts + int(d)
+        if pacotes_b[0].dts * pacotes_b[0].time_base <= max(p.dts * p.time_base for p in pacotes_a):
+            return None                                   # a ordem de decodificação não ficaria crescente
+
+        # 2) a saída: imagem copiada (anterior + novo) e o som recodificado seguindo a imagem
+        buf = io.BytesIO()
+        saida = av.open(buf, "w", format="mp4")
+        vs = saida.add_stream_from_template(va)
+        som = _Som(av, saida, _taxa_som(ea, eb), bool(ea.streams.audio) or bool(eb.streams.audio))
+        for p in pacotes_a + pacotes_b:
+            p.stream = vs
+            saida.mux(p)
+        fim_anterior = round(n / fps * som.taxa)
+        som.de(ea, ate=fim_anterior)
+        som.completar_ate(fim_anterior)
+        fim = round((n + k) / fps * som.taxa)
+        som.de(eb, pular=round(som.taxa / fps) if repete_primeiro else 0, ate=fim)
+        som.completar_ate(fim)
+        som.fechar()
+        saida.close()
+        return buf.getvalue()
+    except av.FFmpegError:
+        return None
+    finally:
+        for c in (ea, eb, et):
+            if c is not None:
+                c.close()
+
+
 def _compor(anterior: Optional[bytes], novo: bytes, referencia, crf: int, corrigir: bool,
             repete_primeiro: bool = True) -> bytes:
+    """Recodifica tudo: `anterior` (se houver) + `novo`. É o caminho do 1º trecho (correção de cor contra a foto) e
+    da emenda quando a imagem do anterior não pode ser copiada."""
     av = _av()
     try:
         ea = av.open(io.BytesIO(anterior)) if anterior else None
@@ -203,68 +402,20 @@ def _compor(anterior: Optional[bytes], novo: bytes, referencia, crf: int, corrig
         va = (ea or eb).streams.video[0]
         fps = Fraction(va.average_rate or 24).limit_denominator(1001)
         largura, altura = va.codec_context.width, va.codec_context.height
-        com_som = bool(ea and ea.streams.audio) or bool(eb.streams.audio)
-        taxa = (ea.streams.audio[0].rate if ea and ea.streams.audio else eb.streams.audio[0].rate if eb.streams.audio else 48000) or 48000
 
         buf = io.BytesIO()
         saida = av.open(buf, "w", format="mp4")
-        vs = None
-        for codec in CODECS_VIDEO:
-            try:
-                vs = saida.add_stream(codec, rate=fps)
-                break
-            except (av.FFmpegError, ValueError):
-                continue
-        if vs is None:
-            raise ErroComfy("o PyAV deste Python não tem codificador H.264")
-        vs.width, vs.height, vs.pix_fmt = largura, altura, "yuv420p"
-        if vs.codec_context.name in ("libx264", "h264"):
-            vs.options = {"crf": str(crf), "preset": "veryfast"}
+        vs = _codificador(av, saida, fps, largura, altura, crf)
         tb_video = Fraction(fps.denominator, fps.numerator)
+        som = _Som(av, saida, _taxa_som(ea, eb), bool(ea and ea.streams.audio) or bool(eb.streams.audio))
+        estado = {"quadros": 0}
 
-        aud = None
-        if com_som:
-            aud = saida.add_stream("aac", rate=taxa)
-            aud.layout = "stereo"
-        estado = {"quadros": 0, "amostras": 0}
-
-        def por_video(quadro, ajuste=None):
-            q = _aplicar(av, quadro, ajuste).reformat(width=largura, height=altura, format="yuv420p")
+        def por_video(quadro):
+            q = quadro.reformat(width=largura, height=altura, format="yuv420p")
             q.pts, q.time_base = estado["quadros"], tb_video
             estado["quadros"] += 1
             for pacote in vs.encode(q):
                 saida.mux(pacote)
-
-        def por_audio(quadro):
-            quadro.pts, quadro.time_base = estado["amostras"], Fraction(1, taxa)
-            estado["amostras"] += quadro.samples
-            for pacote in aud.encode(quadro):
-                saida.mux(pacote)
-
-        def audio_de(entrada, pular: int = 0, ate: int = None):
-            """Manda o som de `entrada`, pulando as primeiras `pular` amostras e parando em `ate` (total da saída)."""
-            if not aud or not entrada.streams.audio:
-                return
-            reamostra = av.AudioResampler(format="fltp", layout="stereo", rate=taxa)   # um por entrada: taxas diferem
-            entrada.seek(0)
-
-            def brutos():
-                for bruto in entrada.decode(audio=0):
-                    yield bruto
-                yield None                                    # esvazia o reamostrador
-
-            for bruto in brutos():
-                for q in reamostra.resample(bruto) or []:
-                    if pular > 0:
-                        pular -= q.samples
-                        continue
-                    if ate is not None and estado["amostras"] >= ate:
-                        return
-                    por_audio(q)
-
-        def completar_ate(alvo: int):
-            if aud and estado["amostras"] < alvo:
-                por_audio(_silencio(av, alvo - estado["amostras"], taxa))
 
         # 1) o vídeo anterior inteiro (o último quadro dele é a referência de cor do trecho novo)
         ancora = None
@@ -278,38 +429,22 @@ def _compor(anterior: Optional[bytes], novo: bytes, referencia, crf: int, corrig
                 ultimo = q
             if ultimo is not None and corrigir:
                 referencia = _rgb(ultimo.reformat(width=largura, height=altura))
-            fim_anterior = round(estado["quadros"] / fps * taxa)
-            audio_de(ea, ate=fim_anterior)
-            completar_ate(fim_anterior)
+            fim_anterior = round(estado["quadros"] / fps * som.taxa)
+            som.de(ea, ate=fim_anterior)
+            som.completar_ate(fim_anterior)
 
         # 2) o novo; numa emenda, sem o 1º quadro (repete o último do anterior)
         novos = list(eb.decode(video=0))
-        inicio = fim_aj = None
-        if novos and corrigir and referencia is not None:
-            amostra = _rgb(novos[0].reformat(width=largura, height=altura))
-            bruto = correcao(referencia, amostra)
-            inicio = _sem_vies(av, bruto, amostra)
-            if ancora is not None and len(novos) > 2:   # emenda: a rampa leva o fim de volta em direção à âncora
-                ultima = _rgb(novos[-1].reformat(width=largura, height=altura))
-                puxao = correcao_ancorada(ancora, ultima, bruto)
-                fim_aj = _sem_vies(av, puxao, ultima) if puxao else inicio
-            else:
-                fim_aj = inicio
-        total = max(1, len(novos) - 1)
-        for i, q in enumerate(novos):
-            if i == 0 and ea and repete_primeiro:
-                continue                                  # repete o último quadro do anterior
-            ajuste = _rampa(inicio, fim_aj, i / total) if (inicio or fim_aj) else None
-            por_video(q, ajuste)
-        fim = round(estado["quadros"] / fps * taxa)
-        audio_de(eb, pular=round(taxa / fps) if ea and repete_primeiro else 0, ate=fim)
-        completar_ate(fim)
+        inicio, fim_aj = _ajustes_do_novo(av, novos, referencia if corrigir else None, ancora, largura, altura)
+        for q in _quadros_novos(av, novos, inicio, fim_aj, bool(ea) and repete_primeiro):
+            por_video(q)
+        fim = round(estado["quadros"] / fps * som.taxa)
+        som.de(eb, pular=round(som.taxa / fps) if ea and repete_primeiro else 0, ate=fim)
+        som.completar_ate(fim)
 
         for pacote in vs.encode(None):
             saida.mux(pacote)
-        if aud:
-            for pacote in aud.encode(None):
-                saida.mux(pacote)
+        som.fechar()
         saida.close()
         return buf.getvalue()
     except av.FFmpegError as e:

@@ -631,6 +631,32 @@ def test_emenda_tira_o_quadro_repetido_e_alinha_o_som(tmp_path):
     assert _quadros_e_som(abb)[0] == 119 + 47
 
 
+def test_emenda_copia_a_imagem_do_anterior_sem_recodificar(tmp_path):
+    """Recodificar o vídeo inteiro a cada /estender tirava ~4% da nitidez dos trechos antigos por emenda. Depois da
+    1ª emenda (que recodifica o vídeo vindo de fora), as seguintes copiam a imagem do anterior pacote a pacote."""
+    np = pytest.importorskip("numpy")
+    a = _mp4(tmp_path, "a", 3)                                   # pula sem ffmpeg ou sem o PyAV
+    b = _mp4(tmp_path, "b", 2, fonte="testsrc2", tom=880)
+    import av
+    import video_util
+
+    def quadros(v):
+        with av.open(io.BytesIO(v)) as c:
+            return [f.to_ndarray(format="rgb24") for f in c.decode(video=0)]
+
+    ab = video_util.emendar(a, b)
+    abb = video_util._emendar_copiando(ab, b, 16, True, True)
+    assert abb is not None                                        # mesmo codificador: copia
+    q_ab, q_abb = quadros(ab), quadros(abb)
+    assert len(q_abb) == 119 + 47
+    assert all(np.array_equal(x, y) for x, y in zip(q_ab, q_abb[:119]))    # o anterior sai idêntico, bit a bit
+    n, som = _quadros_e_som(abb)
+    assert abs(som - n / 24) < 0.03                               # o som continua terminando junto com a imagem
+    sem_repetir = video_util._emendar_copiando(ab, b, 16, True, False)
+    assert len(quadros(sem_repetir)) == 119 + 48                  # latente: o 1º quadro do novo fica
+    assert _quadros_e_som(video_util.emendar(abb, b))[0] == 166 + 47
+
+
 def test_agente_estende_com_o_ultimo_quadro(tmp_path):
     a = _mp4(tmp_path, "a", 3)
     b = _mp4(tmp_path, "b", 2, fonte="testsrc2")

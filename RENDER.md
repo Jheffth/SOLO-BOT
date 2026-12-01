@@ -250,6 +250,13 @@ as 10 fotos mais novas de cada conta e nada com mais de 7 dias (a base atual nun
   a emenda acerta média e desvio de cada canal do trecho novo pelo último quadro do anterior (degrau de ~0,5 nível) e o
   `/animafoto` acerta o vídeo pela foto base. A emenda recodifica em CRF 16 (antes 18), para perder menos a cada trecho.
 
+- **Emenda sem recodificar o anterior (01/12/2026):** recodificar o vídeo inteiro a cada `/estender` tirava ~4% da
+  nitidez dos trechos antigos por emenda (corrente real #189–#193: o 1º trecho caiu de 65,1 para 55,4 em 4 emendas).
+  Agora o `video_util.emendar` codifica só o trecho novo, com as opções de sempre, e copia a imagem do anterior pacote
+  a pacote (o 1º trecho fica em 65,1 nas 4 emendas, idêntico bit a bit). Só copia quando o H.264 do anterior saiu do
+  mesmo codificador (mesmos SPS/PPS); um vídeo de fora (`/base`, saída do ComfyUI sem correção de cor) é recodificado
+  inteiro na 1ª emenda e daí em diante copia. O som continua recodificado inteiro, para seguir a imagem.
+
 - **Escolher o vídeo base (30/11/2026):** `/video` lista os últimos 10 vídeos prontos (número, duração, data, ◀ base);
   `/video <n>` faz o vídeo n voltar a ser o vídeo base (`contas.render_video_id`), mesmo que o arquivo já tenha saído
   do servidor: o `/api/render/proximo` manda o `base_id` e o agente emenda a partir da cópia em qualidade cheia do PC
