@@ -47,7 +47,8 @@ EDICOES = {"fotoedit": ("edicao", "imagem"), "removeroupa": ("edicao", "imagem")
            "estender": (config.RENDER_VIDEO_WORKFLOW, "video"),     # último quadro do vídeo base → clipe novo → emendado
            "continuar": (config.RENDER_VIDEO_WORKFLOW, "video")}    # igual, mas a IA escreve o prompt pela história
 CONTINUACOES = ("estender", "continuar", "entrada")   # continuam o vídeo base (o agente emenda); entrada = pessoa entrando
-COM_ROSTO = ("estender", "continuar")              # no video_ref, levam a foto do rosto da modelo como ref1
+COM_ROSTO = ("estender", "continuar")
+INICIOS_DE_VIDEO = ("animafoto", "video_base")        # onde começa a corrente de um vídeo (gerado ou enviado)              # no video_ref, levam a foto do rosto da modelo como ref1
 INTERNOS = ("quadro", "quadro_pessoa")                 # etapas da entrada no vídeo: nunca viram foto base
 VESTIR = ("roupa", "cosplay", "realismo", "criativo")  # editam a foto base (ou a capa da modelo); /prompt = realismo
 CENAS = ("realismo", "criativo")                       # /prompt e /promptcriativo: a mesma mulher numa cena nova
@@ -818,6 +819,74 @@ def base_de_upload(db: Session, conta: Conta, conteudo: bytes, mime: str) -> str
     return "🖼️ Pronto: esta é a foto base. Agora `/fotoedit ...` edita e `/animafoto ...` anima."
 
 
+def _duracao_mp4(conteudo: bytes) -> Optional[float]:
+    """Segundos de um .mp4, lidos do cabeçalho (moov/mvhd). None se não achar."""
+    def caixas(dados, ini, fim):
+        i = ini
+        while i + 8 <= fim:
+            tam, tipo = int.from_bytes(dados[i:i + 4], "big"), dados[i + 4:i + 8]
+            cab = 8
+            if tam == 1 and i + 16 <= fim:
+                tam, cab = int.from_bytes(dados[i + 8:i + 16], "big"), 16
+            elif tam == 0:
+                tam = fim - i
+            if tam < cab:
+                return
+            yield tipo, i + cab, min(i + tam, fim)
+            i += tam
+    try:
+        for tipo, ini, fim in caixas(conteudo, 0, len(conteudo)):
+            if tipo != b"moov":
+                continue
+            for sub, a, b in caixas(conteudo, ini, fim):
+                if sub != b"mvhd":
+                    continue
+                if conteudo[a] == 1:
+                    escala, dur = int.from_bytes(conteudo[a + 20:a + 24], "big"), int.from_bytes(conteudo[a + 24:a + 32], "big")
+                else:
+                    escala, dur = int.from_bytes(conteudo[a + 12:a + 16], "big"), int.from_bytes(conteudo[a + 16:a + 20], "big")
+                return dur / escala if escala else None
+    except (IndexError, ValueError):
+        return None
+    return None
+
+
+def video_de_upload(db: Session, conta: Conta, conteudo: bytes, mime: str, descricao: str = "") -> str:
+    """Vídeo enviado com a legenda `/base [descrição]`: vira o vídeo base do /estender e do /continuar.
+    O rosto do video_ref vem da foto base da modelo selecionada (o vídeo não nasceu de uma foto nossa)."""
+    if not conta.admin:
+        return "🔒 A sessão de edição do ComfyUI é só do Arquiteto, por enquanto."
+    from canais import midia as _midia
+    video = _midia.validar({"base64": base64.b64encode(conteudo).decode("ascii"), "mime": (mime or "").split(";")[0].strip()})
+    if not video or video["tipo"] != "video":
+        return ("🎬 O vídeo base precisa ser .mp4 de até "
+                f"{_midia.VIDEO_MAX // 1048576} MB. Vídeos .mov (iPhone) precisam ser convertidos para .mp4 antes.")
+    descricao = (descricao or "").strip()
+    if descricao and _tem_termo_de_menor(descricao):
+        return "🚫 Não faço isso: a descrição tem termos que sugerem menor de idade."
+    segundos = _duracao_mp4(conteudo)
+    total = max(1, round(segundos)) if segundos else None
+    p = RenderPedido(conta_id=conta.id, workflow="upload", comando="video_base", tipo="video", prompt_solo_id="",
+                     usuario_solo_id="", titulo=(descricao or "vídeo enviado")[:120], positivo=descricao[:_CAMPOS_HISTORIA],
+                     duracao=total, video_total=total, status="pronto", progresso=100, concluido_em=_agora(),
+                     modelo_id=_selecionado(conta))
+    db.add(p)
+    db.flush()
+    _guardar(p, conteudo, "video/mp4")
+    if not p.arquivo:
+        db.rollback()
+        return "⚠️ Não consegui guardar o vídeo no servidor."
+    conta.render_video_id = p.id
+    db.commit()
+    limpar_arquivos(db, conta.id)
+    tempo = f" ({total} s)" if total else ""
+    rosto = "" if base_atual(db, conta, p.modelo_id) else (
+        "\n⚠️ Sem foto base da modelo, os trechos novos saem sem a trava de rosto. Mande uma foto dela com `/base`.")
+    dica = "" if descricao else " Dica: `/base <o que acontece no vídeo>` na legenda ajuda o `/continuar` a entender a cena."
+    return (f"🎬 Pronto: o vídeo `#{p.id}`{tempo} é o vídeo base. Continue com `/estender ...` ou `/continuar`."
+            f"{dica}{rosto}")
+
+
 # ── /addperson: põe a pessoa de uma foto na foto base ───────────────
 MAX_PESSOAS = 3              # pessoas adicionadas na corrente de uma base (4 na foto, com a modelo)
 
@@ -1223,7 +1292,7 @@ def pedir(db: Session, conta: Conta, canal: Optional[str], comando: str, texto: 
         video = video_base_atual(db, conta)
         a_caminho = _video_a_caminho(db, conta)
         if not video and not a_caminho:
-            return "🎬 Não há vídeo para estender. Gere um com `/animafoto ...`."
+            return "🎬 Não há vídeo para estender. Gere um com `/animafoto ...` ou mande um vídeo com a legenda `/base`."
         if video and not a_caminho and _passa_do_limite(_total(video) + duracao):
             return (f"🎬 O vídeo tem {_total(video)} s; com mais {duracao} s passaria do limite de "
                     f"{config.RENDER_VIDEO_TOTAL_MAX_S} s. Comece outro com `/animafoto ...`.")
@@ -1287,22 +1356,28 @@ def historia(db: Session, conta: Conta) -> list:
     """A corrente de vídeo atual, do começo ao fim: [(papel, titulo, prompt)]. Começa no último /animafoto que não
     falhou, com a cena da foto base dele, e segue com cada /estender e /continuar (prontos ou ainda na fila)."""
     validos = ("pronto",) + ESTADOS_ABERTOS
-    inicio = (db.query(RenderPedido).filter(RenderPedido.conta_id == conta.id, RenderPedido.comando == "animafoto",
-                                           RenderPedido.status.in_(validos))
+    inicio = (db.query(RenderPedido).filter(RenderPedido.conta_id == conta.id,
+                                           RenderPedido.comando.in_(INICIOS_DE_VIDEO), RenderPedido.status.in_(validos))
               .order_by(RenderPedido.id.desc()).first())
     if not inicio:
         return []
     itens = []
-    cena = db.get(RenderPedido, inicio.base_id) if inicio.base_id else base_atual(db, conta)
-    if cena and (cena.positivo or "").strip():
-        itens.append(("cena inicial (foto)", cena.titulo or "", cena.positivo[:_CAMPOS_HISTORIA]))
+    if inicio.comando == "video_base":            # vídeo enviado: a descrição da legenda (ou só o último quadro)
+        itens.append(("vídeo enviado pelo usuário", "", (inicio.positivo or "").strip()
+                      or "a video uploaded by the user, no description: rely on the last frame"))
+    else:
+        cena = db.get(RenderPedido, inicio.base_id) if inicio.base_id else base_atual(db, conta)
+        if cena and (cena.positivo or "").strip():
+            itens.append(("cena inicial (foto)", cena.titulo or "", cena.positivo[:_CAMPOS_HISTORIA]))
     trechos = (db.query(RenderPedido).filter(RenderPedido.conta_id == conta.id, RenderPedido.id >= inicio.id,
-                                            RenderPedido.comando.in_(("animafoto",) + CONTINUACOES),
+                                            RenderPedido.comando.in_(INICIOS_DE_VIDEO + CONTINUACOES),
                                             RenderPedido.status.in_(validos))
                .order_by(RenderPedido.id).all())
     for p in trechos:
-        if p.comando == "animafoto" and p.id != inicio.id:
+        if p.comando in INICIOS_DE_VIDEO and p.id != inicio.id:
             break
+        if p.comando == "video_base":
+            continue
         itens.append((f"trecho de {p.duracao or '?'} s", p.titulo or "", (p.positivo or "")[:_CAMPOS_HISTORIA]))
     return itens
 

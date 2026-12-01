@@ -20,6 +20,7 @@ from nucleo import roteador
 from seguranca import iguais
 
 log = logging.getLogger("solobot.webhooks")
+TELEGRAM_BAIXAR_MAX = 20 * 1024 * 1024        # a API dos bots só deixa baixar arquivos até 20 MB
 router = APIRouter(prefix="/api", tags=["webhooks"])
 
 # O último QR que a Evolution mandou — o painel admin mostra.
@@ -66,6 +67,17 @@ def _processar_telegram(update: dict):
                 r = roteador.atender_imagem(db, "telegram", str(chat["id"]), telegram.baixar(foto.get("file_id", "")),
                                             foto.get("mime_type") or "image/jpeg", msg.get("caption") or "", rotulo,
                                             enviado_em=msg.get("date"))
+                entrega.entregar(db, "telegram", str(chat["id"]), r)
+                return
+            doc = msg.get("document") or {}
+            video = msg.get("video") or (doc if str(doc.get("mime_type", "")).startswith("video/") else None)
+            if video and not texto:                  # vídeo (ou vídeo como documento): /base vira o vídeo base
+                if not roteador.conta_de(db, "telegram", str(chat["id"])) and not config.RESPONDER_DESCONHECIDOS:
+                    return
+                grande = int(video.get("file_size") or 0) > TELEGRAM_BAIXAR_MAX     # o bot só baixa até 20 MB
+                conteudo = b"" if grande else telegram.baixar(video.get("file_id", ""))
+                r = roteador.atender_video(db, "telegram", str(chat["id"]), conteudo,
+                                           video.get("mime_type") or "video/mp4", msg.get("caption") or "", rotulo)
                 entrega.entregar(db, "telegram", str(chat["id"]), r)
                 return
             contato = msg.get("contact")
@@ -198,6 +210,21 @@ def _processar_whatsapp(evento: dict, recebido_em=None):
             with _tempo_whatsapp("rotear_imagem"):
                 r = roteador.atender_imagem(db, "whatsapp", jid, conteudo, mime, imagem.get("caption") or "", data.get("pushName"),
                                              enviado_em=data.get("messageTimestamp"))
+            with _tempo_whatsapp("entrega"):
+                entrega.entregar(db, "whatsapp", jid, r)
+            return
+        doc = mensagem.get("documentMessage") or (mensagem.get("documentWithCaptionMessage") or {}).get("message", {}).get("documentMessage") or {}
+        video = mensagem.get("videoMessage") or (doc if str(doc.get("mimetype", "")).startswith("video/") else None)
+        if jid and video and not chave.get("fromMe"):   # vídeo (ou vídeo como documento): /base vira o vídeo base
+            if roteador.ja_processada(db, "whatsapp", chave.get("id")):
+                return
+            if not roteador.conta_de(db, "whatsapp", jid) and not config.RESPONDER_DESCONHECIDOS:
+                return
+            with _tempo_whatsapp("baixar_video"):
+                conteudo, mime = _bytes_do_audio(data, mensagem, {**video, "mimetype": video.get("mimetype") or "video/mp4"})
+            with _tempo_whatsapp("rotear_video"):
+                r = roteador.atender_video(db, "whatsapp", jid, conteudo, mime, video.get("caption") or "",
+                                           data.get("pushName"))
             with _tempo_whatsapp("entrega"):
                 entrega.entregar(db, "whatsapp", jid, r)
             return

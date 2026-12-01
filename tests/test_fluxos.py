@@ -398,3 +398,45 @@ def test_promptmodelo_no_hub(logado, sistemas, caixa, monkeypatch):
     assert visto[-1] == ("", "modelo")
     _tg(logado, "/prompt bar")
     assert visto[-1] == ("bar", "realismo")
+
+
+def test_video_com_legenda_base_no_telegram_e_no_whatsapp(logado, sistemas, caixa, monkeypatch):
+    import base64
+    from canais import telegram
+    from nucleo import fila_render
+    logado.post("/api/conectar", json={"app": "fin", "codigo": "CODFIN1"})
+    _ligar_telegram(logado)
+    recebidos = []
+    monkeypatch.setattr(fila_render, "video_de_upload",
+                        lambda db, conta, conteudo, mime, descricao="": recebidos.append((conteudo[:4], mime, descricao)) or "VIDEO-BASE-OK")
+    monkeypatch.setattr(telegram, "baixar", lambda f: b"MP4!" + f.encode())
+
+    def tg(msg, uid=[91000]):
+        uid[0] += 1
+        return logado.post("/api/telegram/webhook", headers=TG, json={"update_id": uid[0], "message": {
+            "chat": {"id": 777, "type": "private"}, "from": {"username": "jeff"}, **msg}})
+
+    tg({"video": {"file_id": "v1", "mime_type": "video/mp4", "file_size": 1000}, "caption": "/base ela dança"})
+    assert recebidos[-1] == (b"MP4!", "video/mp4", "ela dança") and "VIDEO-BASE-OK" in caixa[-1][2]
+    tg({"document": {"file_id": "v2", "mime_type": "video/mp4", "file_size": 1000}, "caption": "/base"})   # como arquivo
+    assert recebidos[-1] == (b"MP4!", "video/mp4", "")
+    tg({"video": {"file_id": "v3", "mime_type": "video/mp4", "file_size": 30 * 1024 * 1024}, "caption": "/base"})
+    assert len(recebidos) == 2 and "20 MB" in caixa[-1][2]                     # grande demais para o bot baixar
+    tg({"video": {"file_id": "v4", "mime_type": "video/mp4", "file_size": 1000}})
+    assert len(recebidos) == 2 and "legenda `/base`" in caixa[-1][2]           # sem legenda: só explica
+
+    jid = "5561988887777@s.whatsapp.net"
+    codigo = logado.post("/api/conta/canais/whatsapp/codigo").json()["codigo"]
+    _wa(logado, f"SOLO {codigo}", jid)
+
+    def wa(mensagem, mid=[8000]):
+        mid[0] += 1
+        return logado.post("/api/whatsapp/webhook/wa-secreto", json={
+            "event": "messages.upsert", "data": {"key": {"remoteJid": jid, "id": f"vid{mid[0]}", "fromMe": False},
+                                                 "pushName": "Jeff", "message": {
+                **mensagem, "base64": base64.b64encode(b"WAMP4").decode()}}})
+
+    wa({"videoMessage": {"mimetype": "video/mp4", "caption": "/base no sofá"}})
+    assert recebidos[-1] == (b"WAMP", "video/mp4", "no sofá")
+    wa({"documentMessage": {"mimetype": "video/mp4", "caption": "/base"}})                     # vídeo como documento
+    assert recebidos[-1] == (b"WAMP", "video/mp4", "")

@@ -1127,3 +1127,67 @@ def test_video_ref_manda_a_foto_que_comecou_o_video_como_rosto(cliente, solo_pro
     foto = db.query(RenderPedido).filter(RenderPedido.conta_id == cid, RenderPedido.comando == "base").first()
     assert rosto.status_code == 200 and rosto.content == fila_render.caminho(foto).read_bytes()
     db.close()
+
+
+# ── vídeo enviado como base (/base na legenda de um vídeo) ──────────
+def _mp4_com_duracao(segundos: float, versao: int = 0) -> bytes:
+    ftyp = (24).to_bytes(4, "big") + b"ftypmp42" + b"\x00" * 4 + b"mp42isom"
+    if versao == 1:
+        corpo = b"\x01\x00\x00\x00" + b"\x00" * 16 + (1000).to_bytes(4, "big") + int(segundos * 1000).to_bytes(8, "big")
+    else:
+        corpo = b"\x00" * 12 + (600).to_bytes(4, "big") + int(segundos * 600).to_bytes(4, "big")
+    corpo += b"\x00" * 80
+    mvhd = (8 + len(corpo)).to_bytes(4, "big") + b"mvhd" + corpo
+    mdat = (16).to_bytes(4, "big") + b"mdat" + b"\x00" * 8
+    return ftyp + mdat + (8 + len(mvhd)).to_bytes(4, "big") + b"moov" + mvhd     # moov no fim (sem faststart)
+
+
+def test_duracao_do_mp4_pelo_cabecalho():
+    assert fila_render._duracao_mp4(_mp4_com_duracao(12.5)) == 12.5
+    assert fila_render._duracao_mp4(_mp4_com_duracao(7, versao=1)) == 7
+    assert fila_render._duracao_mp4(base64.b64decode(MP4)) is None
+    assert fila_render._duracao_mp4(b"lixo") is None
+
+
+def test_video_enviado_vira_base_e_o_estender_continua_com_o_rosto(cliente, solo_prompts, monkeypatch):
+    monkeypatch.setattr(fila_render, "traduzir", lambda texto, cmd: texto)
+    cid = _conta()
+    db, conta = _db_conta(cid)
+    fila_render.base_de_upload(db, conta, base64.b64decode(FOTO), "image/jpeg")      # foto da modelo (rosto)
+    r = fila_render.video_de_upload(db, conta, _mp4_com_duracao(9.6), "video/mp4", "ela dança na cozinha")
+    v = db.query(RenderPedido).filter(RenderPedido.comando == "video_base").one()
+    assert f"`#{v.id}` (10 s)" in r and "/estender" in r and "Sem foto base" not in r
+    assert fila_render.video_base_atual(db, conta).id == v.id and v.video_total == 10
+    assert f"#{v.id}" in fila_render.comando_video(db, conta)[0]                       # aparece no /video
+    assert fila_render.historia(db, conta)[0] == ("vídeo enviado pelo usuário", "", "ela dança na cozinha")
+    assert "+6 s" in fila_render.pedir(db, conta, "telegram", "estender", "ela sorri")
+    db.close()
+    r = cliente.post("/api/render/proximo", headers=_h()).json()
+    assert (r["comando"], r["workflow"], r["refs"], r["video_total"]) == ("estender", "video_ref", 1, 16)
+    base = cliente.get(f"/api/render/{r['id']}/base", headers=_h())
+    assert base.status_code == 200 and base.content[4:8] == b"ftyp"                    # o PC recebe o vídeo enviado
+    rosto = cliente.get(f"/api/render/{r['id']}/ref/1", headers=_h())
+    assert rosto.status_code == 200 and rosto.content == base64.b64decode(FOTO)       # rosto = foto base da modelo
+
+
+def test_video_enviado_sem_foto_avisa_e_vai_sem_trava(cliente, solo_prompts, monkeypatch):
+    monkeypatch.setattr(fila_render, "traduzir", lambda texto, cmd: texto)
+    cid = _conta()
+    db, conta = _db_conta(cid)
+    r = fila_render.video_de_upload(db, conta, _mp4_com_duracao(5), "video/mp4")
+    assert "Sem foto base" in r and "Dica" in r
+    assert fila_render.historia(db, conta)[0][2].startswith("a video uploaded by the user")
+    fila_render.pedir(db, conta, "telegram", "estender", "ela sorri")
+    db.close()
+    r = cliente.post("/api/render/proximo", headers=_h()).json()
+    assert (r["workflow"], r["refs"]) == ("video_mystic", 0)
+
+
+def test_video_enviado_recusa_formato_errado_e_quem_nao_e_admin(cliente, solo_prompts):
+    db, conta = _db_conta(_conta())
+    assert ".mp4" in fila_render.video_de_upload(db, conta, b"\x00\x00\x00\x14ftypqt  " + b"0" * 40, "video/quicktime")
+    assert "menor de idade" in fila_render.video_de_upload(db, conta, _mp4_com_duracao(5), "video/mp4", "novinha dançando")
+    db.close()
+    db, conta = _db_conta(_conta(admin=False))
+    assert "só do Arquiteto" in fila_render.video_de_upload(db, conta, _mp4_com_duracao(5), "video/mp4")
+    db.close()

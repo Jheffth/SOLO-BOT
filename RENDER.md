@@ -388,6 +388,21 @@ pessoa (`entrada`) continua no `video_quadro_final`.
 **Cuidado:** quando a ação pedida leva para perto da pose da foto base, o trecho pode terminar quase igual a ela.
 Observar nos primeiros pedidos reais.
 
+## Vídeo enviado como base (01/12/2026)
+
+Um vídeo `.mp4` mandado no Telegram ou no WhatsApp (normal ou como documento/arquivo) com a legenda `/base` ou
+`/base <o que acontece nele>` vira o **vídeo base** (`fila_render.video_de_upload`, comando `video_base`): o
+`/estender` e o `/continuar` seguem a partir do último quadro dele, com emenda e correção de cor como sempre, e ele
+aparece no `/video`. A duração sai do cabeçalho do mp4 (`_duracao_mp4`, sem ffmpeg no servidor).
+
+- **Rosto (video_ref):** o vídeo não nasceu de uma foto nossa, então a `ref1` é a foto base da modelo selecionada;
+  sem foto, o trecho vai pelo `video_mystic` e a resposta avisa.
+- **/continuar:** a história começa no vídeo enviado, com a descrição da legenda (ou "use o último quadro"). O último
+  quadro só existe a partir do primeiro trecho gerado; até lá a IA escreve pela descrição e pela ideia.
+- **Limites:** só `.mp4` (`.mov` do iPhone precisa ser convertido); o Telegram só deixa o bot baixar até 20 MB; para
+  manter a qualidade, mande como documento/arquivo (o WhatsApp comprime o vídeo normal). Só o Arquiteto (admin).
+- Sem a legenda `/base`, o bot só explica como usar. A Bella.exe ainda não recebe vídeo.
+
 ## /Story (plano de 30/11/2026, ainda não implementado)
 
 Vídeo longo automático a partir da foto base: `/Story <o que acontece>` (pode trazer o nº de trechos de cada parte).

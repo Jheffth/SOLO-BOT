@@ -324,7 +324,7 @@ def _ajuda_hub(db: Session, conta: Conta) -> Resposta:
         "▸ `/estilo GTA V` — a foto anexa vira arte nesse estilo (mesma pessoa, roupa e pose)",
         "▸ `/comfymode` — Modo ComfyUI: prompts em inglês com negative prompt (`ligar`, `desligar`, `status`)",
         *(["▸ `/autorender` — o `/promptmodelo` gera a foto no ComfyUI · `/render` fila (`cancelar N`)",
-           "▸ `/fotoedit ...` edita a foto base · `/removeroupa ...` · `/animafoto [8s] ...` anima · `/estender [8s] ...` continua · `/continuar` IA · `/base` (`voltar`, `limpar`) · `/video`"] if conta.admin else []),
+           "▸ `/fotoedit ...` edita a foto base · `/removeroupa ...` · `/animafoto [8s] ...` anima · `/estender [8s] ...` continua · `/continuar` IA · `/base` (`voltar`, `limpar`; vale p/ vídeo) · `/video`"] if conta.admin else []),
         "    _A opção *Sem sensualização* (prompts neutros) fica no painel do Solo Bot._",
     ])
     bloco("🔊 VOZ DAS RESPOSTAS", [
@@ -1576,6 +1576,22 @@ def _com_intencao(db, conta, canal, origem, txt, ligados, via_audio, mod, intenc
 # ══════════════════════════════════════════════════════════════════════
 # A ENTRADA — áudio
 # ══════════════════════════════════════════════════════════════════════
+def atender_video(db: Session, canal: str, origem: str, conteudo: bytes, mime: str, legenda: str = "",
+                  rotulo: Optional[str] = None) -> Resposta:
+    """Vídeo recebido: com a legenda `/base [descrição]`, vira o vídeo base do Solo Render. Sem ela, só explica."""
+    conta = conta_de(db, canal, str(origem))
+    if not conta:
+        return _boas_vindas()
+    m = re.match(r"^\s*/base\b[\s:,\-–]*(.*)$", legenda or "", re.I | re.S)
+    if not m:
+        return Resposta().diz("🎬 Para usar um vídeo, mande com a legenda `/base` (ou `/base <o que acontece nele>`): "
+                              "ele vira o vídeo base e você continua com `/estender ...` ou `/continuar`.")
+    if not conteudo:
+        return Resposta().diz("⚠️ Não consegui baixar o vídeo. Se ele passa de 20 MB, corte ou comprima antes.")
+    from nucleo import fila_render
+    return Resposta().diz(fila_render.video_de_upload(db, conta, conteudo, mime, m.group(1)))
+
+
 def atender_imagem(db: Session, canal: str, origem: str, conteudo: bytes, mime: str,
                    legenda: str = "", rotulo: Optional[str] = None, enviado_em=None) -> Resposta:
     """Prints do Strava vão ao Rotinas; as demais imagens seguem o fluxo de prompts."""

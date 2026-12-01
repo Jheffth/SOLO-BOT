@@ -39,7 +39,16 @@
       "Cliffhanger: prévia que corta no momento de tensão; o resto só no VIP ou no pack.",
       "Packs avulsos com história (pagamento por pack, fora da assinatura), com títulos que criam curiosidade.",
       "Temas de família ficam fora. Papéis aprovados para histórias e packs: amigo, vizinho, colega da faculdade, colega de trabalho, personal trainer, entregador, encanador/técnico, motorista de app, desconhecido do bar, ex-namorado, amigo do namorado. Também vale para o arsenal aleatório do /Story."
-    ]
+    ],
+    "ordem_combinada": [
+      "1. Testar o video_ref em pedidos reais (Jefferson)",
+      "2. /Story (tarefa 11) — o Jefferson quer antes do bot",
+      "3. Bot de vendas da Bella no Telegram (21) + packs com cliffhanger (22)",
+      "4. Postagem automática no Instagram/TikTok (29, 30) em paralelo, para criar o tráfego",
+      "5. /posemystic e /posehotex renderizados (25, 26)",
+      "6. Qualidade: emenda sem recompressão (9), entrega sem compressão (10), upscale HD (28)"
+    ],
+    "contexto_de_trafego": "Instagram ainda sem viral; o TikTok viralizou enquanto era impulsionado e está parado."
   },
   "legenda_status": {
     "pendente": "ainda não começou",
@@ -122,10 +131,11 @@
       "titulo": "/Story parte 1",
       "descricao": "/elenco, roteiro de cenas e trechos com permanência, IA lendo a roupa e o estado da cena, arsenal aleatório (explícito, com clímax, de 1 a 5 min), entradas pelo fluxo de duas etapas, entrega por trecho, /story status e cancelar.",
       "responsavel": "Claude",
-      "status": "aguardando",
+      "status": "pendente",
       "depende_de": [
         4
-      ]
+      ],
+      "prioridade": "alta"
     },
     {
       "id": 12,
@@ -229,12 +239,118 @@
         21
       ],
       "prioridade": "alta"
+    },
+    {
+      "id": 23,
+      "grupo": "Workflows dos prompts da Bella",
+      "titulo": "Workflow 'vista' para a ficha de personagem (Claude Code)",
+      "descricao": "Gerar cada painel da ficha separado, em resolução cheia, a partir da foto base (Qwen Edit; frente primeiro e as outras vistas com ref1 = frente para manter a roupa). Procurar um LoRA de múltiplos ângulos compatível; plano B: perfil e costas pelo 'cena'. Medir tempo e se o ângulo é respeitado.",
+      "responsavel": "Claude Code",
+      "status": "pendente"
+    },
+    {
+      "id": 24,
+      "grupo": "Workflows dos prompts da Bella",
+      "titulo": "/charactersheet e /charactersheet2 renderizados",
+      "descricao": "DeepSeek preenche os campos da ficha em JSON (os mesmos parâmetros dos prompts atuais: modos padrao/roupa/personagem/cenario/tudo e a ficha 2); fila de vistas encadeadas; montagem das pranchas com PIL (rótulos FRONT/SIDE/BACK VIEW, CHARACTER INFO e paleta desenhados pelo código). Sem 'render', o comando continua gerando o prompt para o Grok.",
+      "responsavel": "Claude",
+      "status": "aguardando",
+      "depende_de": [
+        23
+      ]
+    },
+    {
+      "id": 25,
+      "grupo": "Workflows dos prompts da Bella",
+      "titulo": "/posemystic renderizado",
+      "descricao": "Pose explícita com parceiro na foto base, pelo 'adicionar' com a foto do parceiro (ou sem foto, parceiro gerado).",
+      "responsavel": "Claude",
+      "status": "pendente",
+      "prioridade": "alta"
+    },
+    {
+      "id": 26,
+      "grupo": "Workflows dos prompts da Bella",
+      "titulo": "/posehotex renderizado",
+      "descricao": "O prompt de vídeo do LoRA vai direto para o video_ref com a foto da modelo (um /animafoto explícito).",
+      "responsavel": "Claude",
+      "status": "pendente",
+      "prioridade": "alta"
+    },
+    {
+      "id": 27,
+      "grupo": "Workflows dos prompts da Bella",
+      "titulo": "/posehot renderizado",
+      "descricao": "Troca de pose na foto base pelo 'edicao'.",
+      "responsavel": "Claude",
+      "status": "pendente"
+    },
+    {
+      "id": 28,
+      "grupo": "Qualidade do vídeo",
+      "titulo": "Upscale de latente do MiniMax H3 (duas passagens) no Claude Code",
+      "descricao": "Testar no video_ref um upscaler de latente próprio do H3 (2x entre dois samplers, com upscale também do condicionamento das referências; versão em blocos para pouca VRAM se faltar memória). Medir tempo, VRAM, nitidez e se o rosto e as emendas continuam bons. Se valer, usar como modo HD só no conteúdo final/vendido (packs, VIP), não em toda prévia.",
+      "responsavel": "Claude Code",
+      "status": "pendente",
+      "depende_de": [
+        9
+      ]
+    },
+    {
+      "id": 29,
+      "grupo": "Solo Social",
+      "titulo": "Postagem automática no Instagram pela API",
+      "descricao": "API oficial do Instagram (conta profissional) para publicar Reels, fotos e stories agendados, ligada ao universo Solo: o conteúdo sai do Solo Render/Solo Prompts, a legenda e as hashtags vêm da IA, e há uma fila de aprovação e um calendário. Só conteúdo dentro das regras do Instagram (dancinhas, lifestyle, prévias leves); o explícito fica no Telegram.",
+      "responsavel": "Claude",
+      "status": "pendente",
+      "prioridade": "alta"
+    },
+    {
+      "id": 30,
+      "grupo": "Solo Social",
+      "titulo": "Postagem automática no TikTok pela API",
+      "descricao": "Mesmo fluxo do Instagram usando a API de postagem do TikTok, para reativar a conta que viralizou.",
+      "responsavel": "Claude",
+      "status": "pendente"
+    },
+    {
+      "id": 31,
+      "grupo": "Solo Social",
+      "titulo": "Dancinhas pelo Higgsfield",
+      "descricao": "Usar o Higgsfield, com modelos de alto nível como o Wan 3, para os vídeos de dança das modelos (conteúdo de alcance para Instagram/TikTok). Definir o custo por vídeo e encaixar na fila de postagem.",
+      "responsavel": "Jefferson / Claude",
+      "status": "pendente"
+    },
+    {
+      "id": 32,
+      "grupo": "Solo Social",
+      "titulo": "? Dá para melhorar o nosso modelo de dancinhas no ComfyUI",
+      "descricao": "Pergunta em aberto: o workflow atual de dança (WAN 2.2 Animate) pode chegar perto da qualidade do Higgsfield? Pesquisar modelos/LoRAs mais novos que rodem na RTX 5060 Ti 16 GB e comparar custo e tempo com o Higgsfield.",
+      "responsavel": "Claude",
+      "status": "pendente"
+    },
+    {
+      "id": 33,
+      "grupo": "Vídeo",
+      "titulo": "Vídeo enviado pelo WhatsApp/Telegram como vídeo base",
+      "descricao": "Legenda /base num .mp4: vira o vídeo base do /estender e do /continuar. Também é a entrada para o futuro /trocapessoa.",
+      "responsavel": "Claude",
+      "status": "em_andamento",
+      "resultado": "Implementado em 01/12/2026; falta commit, deploy e teste real."
+    },
+    {
+      "id": 34,
+      "grupo": "Vídeo",
+      "titulo": "Testar troca de pessoa (Character Swap LoRA do H3 Ref2VA) no Claude Code",
+      "descricao": "v1.1 da Alissonerdx contra a da Akatz Labs; trocar parceiro, pôr a Bella num vídeo de dança gerado por IA, foto vs ficha de personagem como referência; ver licença comercial e compatibilidade com Mystic e turbo. Depois: comando /trocapessoa no servidor.",
+      "responsavel": "Claude Code",
+      "status": "pendente"
     }
   ],
   "descartados": [
     {
-      "titulo": "Ficha de personagem renderizada como referência do vídeo",
-      "motivo": "O video_ref já mantém o rosto só com a foto base; os comandos de character sheet continuam apenas como prompt."
+      "titulo": "Vistas da ficha de personagem como referência dos vídeos",
+      "motivo": "O video_ref já mantém o rosto só com a foto base. A ficha vira workflow próprio (tarefas 23 e 24), mas não entra no fluxo dos vídeos."
     }
   ]
 }
