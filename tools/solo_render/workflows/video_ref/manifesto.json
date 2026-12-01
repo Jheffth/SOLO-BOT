@@ -1,0 +1,17 @@
+{
+  "id": "video_ref",
+  "nome": "Vídeo com o rosto da modelo travado (MiniMax H3 Ref2VA + Mystic XXX v5 Ref2VA)",
+  "tipo": "video",
+  "comando": "/estender",
+  "origem": "MiniMax H3: Multiframe Reference (template oficial) + video_mystic",
+  "tempo_estimado_s": 160,
+  "limite_s": 2000,
+  "campos": [
+    { "id": "imagem", "rotulo": "1º quadro do trecho (último quadro do vídeo anterior; no /animafoto, a foto base)", "tipo": "imagem", "no": "7", "entrada": "image", "obrigatorio": true },
+    { "id": "ref1", "rotulo": "Foto base da modelo (referência de rosto, <Picture 1>)", "tipo": "imagem", "no": "20", "entrada": "image", "obrigatorio": false, "papel": "rosto da modelo" },
+    { "id": "positivo", "rotulo": "Prompt de movimento", "tipo": "texto", "no": "22", "entrada": "string_b", "obrigatorio": true },
+    { "id": "duracao", "rotulo": "Duração (s)", "tipo": "duracao", "no": "9", "entrada": "length", "padrao": 6, "fps": 24, "mais": -8, "min": 3, "max": 15 },
+    { "id": "seed", "rotulo": "Seed", "tipo": "seed", "no": "10", "entrada": "noise_seed", "padrao": "aleatoria" }
+  ],
+  "saida": { "no": "18", "tipo": "video" }
+}
