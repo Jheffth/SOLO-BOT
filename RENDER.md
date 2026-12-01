@@ -433,6 +433,18 @@ variância do Laplaciano, média dos quadros de cada trecho no vídeo final):
 Cada trecho cru também saiu mais nítido (36–70 contra 27–55). Freia a perda, não zera: o próprio modelo amacia a
 imagem a cada trecho. Tempo e VRAM não mudam (~145 s por trecho, pico 15,5 GB).
 
+**Continuação em latente (01/12/2026, tarefa 39; lado do agente e do servidor prontos):** o PNG freia a perda, mas o
+último quadro ainda é recodificado no VAE a cada trecho, que é a causa que a comunidade do MiniMax H3 aponta. Com a
+continuação em latente (ex.: pacote ComfyUI-H3-Motion-Context, que funciona no modo de referência do Ref2VA), cada
+trecho salva o próprio latente e o seguinte continua dele, sem recodificar. Contrato do manifesto (`comfy_cliente.py`):
+campo `latente_salvar` (o agente grava o número do pedido, p. ex. no `clip_index` do "H3 Motion Context Save Latent"),
+campo `latente_carregar` (o número do pedido base, ou 0 sem latente) e `"latente": {"repete_primeiro_quadro": false,
+"arquivo": "clip_{:05d}.safetensors"}`. O agente só carrega o latente se a cópia local do base registrar
+`valores.latente` com o mesmo workflow (e, com `pasta_saida_comfy` no config.json, se o arquivo ainda existir); senão
+manda 0 e o trecho nasce do PNG/último quadro, como hoje. Com latente, a emenda mantém todos os quadros (o workflow já
+cortou a cabeça repetida). `RENDER_VIDEO_WORKFLOW` aceita qualquer nome de pasta (ex.: `video_ref_latente`) e as
+variantes `video_ref*` também recebem a foto do rosto. Falta o Claude Code montar o workflow e medir.
+
 **A fazer:** reancoragem a cada 3–4 trechos (tarefa 38): passar o quadro-semente pelo Qwen para "refrescar" pele e
 nitidez, se a âncora de cor e o PNG não bastarem.
 

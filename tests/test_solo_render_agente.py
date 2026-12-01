@@ -992,3 +992,84 @@ def test_emendas_seguidas_nao_acumulam_contraste_e_brilho(monkeypatch):
     assert contraste_com < 1.3 and contraste_com < contraste_sem - 0.3
     assert brilho_com < brilho_sem
     assert salto_com < 3                                 # e a emenda continua invisível
+
+
+def _com_latente(pasta_wf, arquivo=None):
+    """O video_ref de teste com os campos da continuação em latente (nós 5 = salvar, 6 = carregar)."""
+    ref = pasta_wf / "video_ref"
+    api = json.loads((ref / "workflow_api.json").read_text())
+    api["5"] = {"class_type": "H3MotionContextSaveLatent", "inputs": {"clip_index": 0}}
+    api["6"] = {"class_type": "H3MotionContextLoadLatent", "inputs": {"clip_index": 0}}
+    (ref / "workflow_api.json").write_text(json.dumps(api))
+    man = json.loads((ref / "manifesto.json").read_text())
+    man["campos"] += [{"id": "latente_salvar", "tipo": "latente_salvar", "no": "5", "entrada": "clip_index"},
+                      {"id": "latente_carregar", "tipo": "latente_carregar", "no": "6", "entrada": "clip_index", "padrao": 0}]
+    man["latente"] = {"repete_primeiro_quadro": False, **({"arquivo": arquivo} if arquivo else {})}
+    (ref / "manifesto.json").write_text(json.dumps(man))
+    return pasta_wf
+
+
+def _corrente_com_latente(cliente, monkeypatch, tmp_path, **cfg):
+    import config
+    from database import CanalVinculo, Conta, RenderPedido, SessionLocal
+    from nucleo import fila_render
+    a = _mp4(tmp_path, "a", 3)
+    b = _mp4(tmp_path, "b", 2, fonte="testsrc2")
+    monkeypatch.setattr(config, "RENDER_TOKEN", "tok")
+    monkeypatch.setattr(config, "RENDER_DIR", str(tmp_path / "render"))
+    monkeypatch.setattr(fila_render, "traduzir", lambda texto, cmd: "EN " + texto)
+    db = SessionLocal()
+    conta = Conta(nome="Arquiteto", usuario=f"arq-lat-{tmp_path.name}", senha_hash="x", admin=True)
+    db.add(conta)
+    db.commit()
+    db.add(CanalVinculo(conta_id=conta.id, canal="telegram", origem=f"tg-lat-{tmp_path.name}"))
+    db.commit()
+    cid = conta.id
+    fila_render.base_de_upload(db, db.get(Conta, cid), _png(), "image/png")
+    fila_render.pedir(db, db.get(Conta, cid), "telegram", "animafoto", "3s ela vira de costas")
+    fila_render.pedir(db, db.get(Conta, cid), "telegram", "estender", "ela olha por cima do ombro")
+    fila_render.pedir(db, db.get(Conta, cid), "telegram", "estender", "ela acena")
+
+    class ComfyClipes(ComfyDeEdicao):
+        def baixar(self, item):
+            return a if len(self.enfileirados) == 1 else b
+
+    comfy = ComfyClipes(video=True)
+    wf = _com_latente(_workflows_de_edicao(tmp_path / "wf"), cfg.pop("arquivo", None))
+    ag = agente.Agente(_cfg(tmp_path, pasta_workflows=str(wf), **cfg), SoloBotDoTeste(cliente, "tok"), comfy,
+                       dormir=lambda s: None)
+    assert [ag.uma_volta() for _ in range(4)] == [0, 0, 0, 10]
+    db.expire_all()
+    pedidos = db.query(RenderPedido).filter(RenderPedido.conta_id == cid, RenderPedido.tipo == "video").order_by(RenderPedido.id).all()
+    final = fila_render.caminho(pedidos[-1]).read_bytes()
+    db.close()
+    return pedidos, comfy.enfileirados, final
+
+
+def test_continuacao_em_latente_passa_o_latente_do_trecho_anterior(cliente, monkeypatch, tmp_path):
+    (anima, e1, e2), enfileirados, final = _corrente_com_latente(cliente, monkeypatch, tmp_path)
+    salvos = [w["5"]["inputs"]["clip_index"] for w in enfileirados]
+    carregados = [w["6"]["inputs"]["clip_index"] for w in enfileirados]
+    assert salvos == [anima.id, e1.id, e2.id]                         # cada trecho salva o próprio latente
+    assert carregados == [0, anima.id, e1.id]                         # e continua do latente do anterior
+    assert _quadros_e_som(final)[0] == 72 + 48 + 48                   # o workflow já cortou a cabeça: nada sai na emenda
+
+
+def test_continuacao_em_latente_sem_o_arquivo_volta_ao_ultimo_quadro(cliente, monkeypatch, tmp_path):
+    saida = tmp_path / "comfy_output"
+    saida.mkdir()
+    (anima, e1, e2), enfileirados, final = _corrente_com_latente(
+        cliente, monkeypatch, tmp_path, arquivo="clip_{:05d}.safetensors", pasta_saida_comfy=str(saida))
+    assert [w["6"]["inputs"]["clip_index"] for w in enfileirados] == [0, 0, 0]   # nenhum latente na pasta do ComfyUI
+    assert _quadros_e_som(final)[0] == 72 + 47 + 47                   # pelo último quadro: a emenda tira o repetido
+
+
+def test_latente_de_outro_workflow_nao_vale(tmp_path):
+    ag = agente.Agente(_cfg(tmp_path), BotComBase([]), ComfyFalso(), dormir=lambda s: None)
+    pasta = tmp_path / "res" / "2026-12-01"
+    pasta.mkdir(parents=True)
+    (pasta / "render_7.json").write_text(json.dumps({"workflow": "video_mystic", "valores": {"latente": 7}}))
+    (pasta / "render_8.json").write_text(json.dumps({"workflow": "video_ref", "valores": {"seed": 1}}))
+    (pasta / "render_9.json").write_text(json.dumps({"workflow": "video_ref", "valores": {"latente": 9}}))
+    ag.cfg["pasta_resultados"] = str(tmp_path / "res")
+    assert [ag._latente_de(n, "video_ref") for n in (7, 8, 9, None)] == [0, 0, 9, 0]

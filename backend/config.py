@@ -6,6 +6,7 @@ Nenhum segredo tem valor padrão. Um default no código é um segredo publicado.
 """
 import json
 import os
+import re
 
 
 def _env(nome: str, padrao: str = "") -> str:
@@ -128,7 +129,9 @@ RENDER_VIDEO_MIN_S = _inteiro("RENDER_VIDEO_MIN_S", 3, 1, 30)           # o Mini
 RENDER_VIDEO_TOTAL_MAX_S = _inteiro("RENDER_VIDEO_TOTAL_MAX_S", 0, 0, 3600)  # /estender para aqui; 0 = sem limite
 # Workflow dos vídeos: "video_ref" (MiniMax H3 Ref2VA, rosto travado pela foto base; padrão desde 30/11/2026)
 # ou "video_mystic" (o anterior). Vale para /animafoto, /estender e /continuar.
-RENDER_VIDEO_WORKFLOW = _env("RENDER_VIDEO_WORKFLOW", "video_ref") if _env("RENDER_VIDEO_WORKFLOW", "video_ref") in ("video_ref", "video_mystic") else "video_ref"
+RENDER_VIDEO_WORKFLOW = (_env("RENDER_VIDEO_WORKFLOW", "video_ref").strip().lower() or "video_ref")
+if not re.fullmatch(r"[a-z0-9_]{1,40}", RENDER_VIDEO_WORKFLOW):   # nome de pasta de workflow do agente
+    RENDER_VIDEO_WORKFLOW = "video_ref"
 
 # ── Sistemas conectados ───────────────────────────────────────────
 #

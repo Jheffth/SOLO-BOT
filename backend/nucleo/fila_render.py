@@ -249,7 +249,7 @@ def reservar(db: Session) -> Optional[RenderPedido]:
                 continue
             p.base_id = base.id
             p.modelo_id = base.modelo_id
-            if p.comando in COM_ROSTO and p.workflow == "video_ref":
+            if p.comando in COM_ROSTO and (p.workflow or "").startswith("video_ref"):   # video_ref e variantes
                 _por_rosto(db, p, base)
         p.status, p.progresso = "rodando", 0
         p.reservado_ate = agora + timedelta(minutes=config.RENDER_RESERVA_MINUTOS)

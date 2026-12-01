@@ -10,6 +10,12 @@ Tipos de campo do manifesto:
   numero   — com min/max opcionais
   imagem   — a foto base: o agente envia ao ComfyUI e grava aqui o nome do arquivo (nó Load Image)
   duracao  — segundos do vídeo; com "fps" vira quadros: round(segundos * fps) + "mais" (padrão 0)
+  latente_salvar   — o agente grava aqui o número do pedido (clip_index do nó que salva o latente do trecho novo)
+  latente_carregar — o número do pedido base cujo latente continua o vídeo, ou 0 (sem latente: o trecho nasce só da
+                     imagem inicial). Ver "latente" abaixo.
+"latente": {"repete_primeiro_quadro": false, "arquivo": "clip_{:05d}.safetensors"} — com o latente carregado, o
+workflow já corta a cabeça repetida e a emenda mantém todos os quadros do trecho novo; "arquivo" (opcional) é o nome
+do latente salvo, para o agente conferir na pasta do ComfyUI se ele ainda existe.
 Saída: {"no": "...", "tipo": "imagem" | "video", "reserva": "..."}; "limite_s" muda o tempo máximo da geração.
 """
 import json
@@ -213,7 +219,7 @@ class Workflow:
                     valor = min(float(c["max"]), valor)
                 if valor.is_integer() and isinstance(c.get("padrao"), int):
                     valor = int(valor)
-            if c.get("tipo") == "seed":
+            if c.get("tipo") in ("seed", "latente_salvar", "latente_carregar"):
                 valor = int(valor)
             if c.get("tipo") == "duracao":
                 segundos = float(valor)
@@ -238,6 +244,10 @@ class Workflow:
     def referencias(self) -> list:
         """Os campos de imagem além da base ("ref1", "ref2"...), na ordem do manifesto."""
         return [cid for cid, c in self.campos.items() if c.get("tipo") == "imagem" and cid != "imagem"]
+
+    def campo_do_tipo(self, tipo: str):
+        """O id do primeiro campo do `tipo`, ou None."""
+        return next((cid for cid, c in self.campos.items() if c.get("tipo") == tipo), None)
 
     def precisa_de_base(self) -> bool:
         return any(c.get("tipo") == "imagem" for c in self.campos.values())

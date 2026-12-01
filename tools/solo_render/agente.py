@@ -39,6 +39,7 @@ PADROES = {
     "comfy_iniciar": "",                     # caminho do iniciar_comfyui.bat (opcional): o agente abre o ComfyUI se estiver fechado
     "pasta_workflows": str(AQUI / "workflows"),
     "pasta_resultados": str(PASTA_DADOS / "resultados"),
+    "pasta_saida_comfy": "",                 # pasta output do ComfyUI (opcional): confere se o latente do base ainda existe
     "espera_fila_vazia_s": 10,
     "espera_comfy_fora_s": 30,
     "espera_solo_bot_fora_s": 60,
@@ -258,6 +259,17 @@ class Agente:
             elif wf.precisa_de_base():
                 foto_base = self._baixar_base(pid)
                 valores["imagem"] = self._enviar_base(pid, foto_base)
+            # continuação em latente: o trecho novo salva o próprio latente; o /estender continua do latente do base
+            com_latente = False
+            salvar, carregar = wf.campo_do_tipo("latente_salvar"), wf.campo_do_tipo("latente_carregar")
+            if salvar:
+                valores[salvar] = pid
+            if carregar:
+                indice = self._latente_de(pedido.get("base_id"), pedido.get("workflow"), wf) if estender else 0
+                valores[carregar] = indice
+                com_latente = bool(indice)
+                if com_latente:
+                    log.info("Pedido #%s: continua do latente do pedido #%s (sem recodificar a imagem)", pid, indice)
             if "imagem" in valores:          # ref1, ref2...: sem a referência n, vai a própria imagem inicial
                 vindas = int(pedido.get("refs") or 0)
                 for n, campo in enumerate(wf.referencias(), 1):
@@ -281,7 +293,8 @@ class Agente:
             original = self.comfy.baixar(wf.arquivo_de_saida(hist))
             if estender:
                 import video_util
-                original = video_util.emendar(video_anterior, original)       # já acerta a cor do trecho novo
+                repete = not com_latente or (wf.manifesto.get("latente") or {}).get("repete_primeiro_quadro", True)
+                original = video_util.emendar(video_anterior, original, repete_primeiro=repete)   # já acerta a cor
             elif wf.tipo_saida == "video" and foto_base:
                 original = self._acertar_cor(pid, original, foto_base)
             quadro = ultimo_png = None
@@ -302,8 +315,30 @@ class Agente:
             self.bot.falhar(pid, f"erro inesperado no agente: {type(e).__name__}: {e}")
             return
         segundos = round(self.relogio() - inicio, 1)
+        if salvar:
+            usados["latente"] = pid                  # o próximo /estender sabe que pode continuar daqui
         self._guardar(pid, pedido, original, usados, segundos, ultimo_png)
         self._enviar(pid, midia, mime, usados.get("seed"), segundos, quadro)
+
+    def _latente_de(self, base_id, workflow: str, wf=None) -> int:
+        """O pedido base salvou um latente (cópia local diz) com o mesmo workflow? Então devolve o número dele, senão 0.
+        Workflow diferente, vídeo enviado pelo usuário, cópia apagada ou arquivo do latente sumido da pasta do ComfyUI
+        (quando `pasta_saida_comfy` e o "arquivo" do manifesto estão configurados): 0, e o trecho nasce do último quadro."""
+        if not base_id:
+            return 0
+        modelo = ((wf.manifesto.get("latente") or {}).get("arquivo") if wf else None)
+        if modelo and self.cfg.get("pasta_saida_comfy"):
+            if not (Path(self.cfg["pasta_saida_comfy"]) / modelo.format(int(base_id))).exists():
+                log.info("O latente do pedido #%s não está mais na pasta do ComfyUI; continuo pelo último quadro", base_id)
+                return 0
+        try:
+            for meta in sorted(Path(self.cfg["pasta_resultados"]).glob(f"*/render_{int(base_id)}.json")):
+                dados = json.loads(meta.read_text(encoding="utf-8"))
+                if dados.get("workflow") == workflow and int((dados.get("valores") or {}).get("latente") or 0) == int(base_id):
+                    return int(base_id)
+        except (OSError, ValueError, TypeError):
+            log.warning("Não consegui ler a cópia local do pedido #%s", base_id, exc_info=True)
+        return 0
 
     def _ultimo_png(self, pid, wf, hist, video: bytes):
         """O PNG do último quadro que o workflow salvou, com as cores do vídeo final. None se não veio ou não deu."""

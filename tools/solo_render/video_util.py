@@ -164,11 +164,12 @@ def _aplicar(av, quadro, ajuste):
     return av.VideoFrame.from_ndarray(rgb, format="rgb24")
 
 
-def emendar(anterior: bytes, novo: bytes, crf: int = 16, corrigir_cor: bool = True) -> bytes:
+def emendar(anterior: bytes, novo: bytes, crf: int = 16, corrigir_cor: bool = True, repete_primeiro: bool = True) -> bytes:
     """`anterior` + `novo` num .mp4 só. O 1º quadro do novo é o último do anterior: sai, para não "travar" na emenda.
+    Na continuação em latente o workflow já corta a cabeça repetida: `repete_primeiro=False` mantém todos os quadros.
     O som segue a imagem: o do anterior é cortado ou completado com silêncio até o fim dos quadros dele.
     Com `corrigir_cor`, o trecho novo ganha as cores do último quadro do anterior (ver `correcao`)."""
-    return _compor(anterior, novo, None, crf, corrigir_cor)
+    return _compor(anterior, novo, None, crf, corrigir_cor, repete_primeiro)
 
 
 def corrigir_cor(video: bytes, imagem: bytes, crf: int = 16) -> bytes:
@@ -190,7 +191,8 @@ def corrigir_cor(video: bytes, imagem: bytes, crf: int = 16) -> bytes:
     return _compor(None, video, ref, crf, True)
 
 
-def _compor(anterior: Optional[bytes], novo: bytes, referencia, crf: int, corrigir: bool) -> bytes:
+def _compor(anterior: Optional[bytes], novo: bytes, referencia, crf: int, corrigir: bool,
+            repete_primeiro: bool = True) -> bytes:
     av = _av()
     try:
         ea = av.open(io.BytesIO(anterior)) if anterior else None
@@ -295,12 +297,12 @@ def _compor(anterior: Optional[bytes], novo: bytes, referencia, crf: int, corrig
                 fim_aj = inicio
         total = max(1, len(novos) - 1)
         for i, q in enumerate(novos):
-            if i == 0 and ea:
+            if i == 0 and ea and repete_primeiro:
                 continue                                  # repete o último quadro do anterior
             ajuste = _rampa(inicio, fim_aj, i / total) if (inicio or fim_aj) else None
             por_video(q, ajuste)
         fim = round(estado["quadros"] / fps * taxa)
-        audio_de(eb, pular=round(taxa / fps) if ea else 0, ate=fim)
+        audio_de(eb, pular=round(taxa / fps) if ea and repete_primeiro else 0, ate=fim)
         completar_ate(fim)
 
         for pacote in vs.encode(None):
