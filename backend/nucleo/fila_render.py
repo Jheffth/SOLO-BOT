@@ -42,10 +42,12 @@ WORKFLOWS = {"modelo": "modelo", "roupa": "edicao", "cosplay": "edicao", "realis
 # Comandos da sessão de edição → (workflow, o que ele devolve).
 EDICOES = {"fotoedit": ("edicao", "imagem"), "removeroupa": ("edicao", "imagem"),   # /removeroupa: atalho do /fotoedit
            "addperson": ("adicionar", "imagem"),                                      # foto da pessoa = ref1
-           "animafoto": ("video_mystic", "video"),
-           "estender": ("video_mystic", "video"),     # /estender: último quadro do vídeo base → clipe novo → emendado
-           "continuar": ("video_mystic", "video")}    # /continuar: igual, mas a IA escreve o prompt pela história
+           # vídeos: "video_ref" (rosto travado pela foto base, ref1) ou "video_mystic"; ver RENDER_VIDEO_WORKFLOW
+           "animafoto": (config.RENDER_VIDEO_WORKFLOW, "video"),
+           "estender": (config.RENDER_VIDEO_WORKFLOW, "video"),     # último quadro do vídeo base → clipe novo → emendado
+           "continuar": (config.RENDER_VIDEO_WORKFLOW, "video")}    # igual, mas a IA escreve o prompt pela história
 CONTINUACOES = ("estender", "continuar", "entrada")   # continuam o vídeo base (o agente emenda); entrada = pessoa entrando
+COM_ROSTO = ("estender", "continuar")              # no video_ref, levam a foto do rosto da modelo como ref1
 INTERNOS = ("quadro", "quadro_pessoa")                 # etapas da entrada no vídeo: nunca viram foto base
 VESTIR = ("roupa", "cosplay", "realismo", "criativo")  # editam a foto base (ou a capa da modelo); /prompt = realismo
 CENAS = ("realismo", "criativo")                       # /prompt e /promptcriativo: a mesma mulher numa cena nova
@@ -246,6 +248,8 @@ def reservar(db: Session) -> Optional[RenderPedido]:
                 continue
             p.base_id = base.id
             p.modelo_id = base.modelo_id
+            if p.comando in COM_ROSTO and p.workflow == "video_ref":
+                _por_rosto(db, p, base)
         p.status, p.progresso = "rodando", 0
         p.reservado_ate = agora + timedelta(minutes=config.RENDER_RESERVA_MINUTOS)
         db.commit()
@@ -643,6 +647,30 @@ def video_base_atual(db: Session, conta: Optional[Conta]) -> Optional[RenderPedi
     return None
 
 
+def rosto_do_video(db: Session, video: Optional[RenderPedido]) -> Optional[RenderPedido]:
+    """A foto que deu origem ao vídeo (a base do /animafoto do começo da corrente), com arquivo. Sem ela (apagada ou
+    vídeo de outra origem), a foto base atual da mesma modelo. É a referência de rosto do video_ref."""
+    if not video:
+        return None
+    p, passos = video, 0
+    while p and p.tipo == "video" and passos < 200:
+        p = db.get(RenderPedido, p.base_id) if p.base_id else None
+        passos += 1
+    if p and (p.tipo or "imagem") == "imagem" and caminho(p):
+        return p
+    return base_atual(db, db.get(Conta, video.conta_id), video.modelo_id)
+
+
+def _por_rosto(db: Session, p: RenderPedido, video: RenderPedido) -> None:
+    """video_ref: copia a foto do rosto da modelo como ref1 do pedido. Sem foto, volta para o video_mystic."""
+    rosto = rosto_do_video(db, video)
+    alvo = caminho(rosto) if rosto else None
+    if alvo and _guardar_ref(p, 1, alvo.read_bytes(), _MIME_EXT.get(alvo.suffix.lower(), "image/jpeg")):
+        return
+    log.info("Render #%s: sem a foto do rosto da modelo; vai pelo video_mystic", p.id)
+    p.workflow = "video_mystic"
+
+
 def arquivo_da_base(db: Session, pedido_id: int) -> Path:
     """Para o agente: o arquivo da base do pedido que ele está rodando (foto, ou vídeo no /estender)."""
     p = _do_agente(db, pedido_id)
@@ -656,7 +684,8 @@ def limpar_arquivos(db: Session, conta_id: int) -> int:
     """Mantém os RENDER_GUARDAR resultados mais novos da conta e nada mais velho que RENDER_VALIDADE_DIAS.
     A base atual nunca é apagada."""
     conta = db.get(Conta, conta_id)
-    protegidos = {p.id for p in (base_atual(db, conta), video_base_atual(db, conta)) if p}
+    video = video_base_atual(db, conta)
+    protegidos = {p.id for p in (base_atual(db, conta), video, rosto_do_video(db, video) if video else None) if p}
     protegidos |= {b for (b,) in db.query(RenderPedido.base_id).filter(RenderPedido.conta_id == conta_id,   # bases da fila
                                                                        RenderPedido.status.in_(ESTADOS_ABERTOS),
                                                                        RenderPedido.base_id.isnot(None))}

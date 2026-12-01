@@ -391,7 +391,7 @@ def test_animafoto_duracao_video_e_entrega(cliente, caixa, solo_prompts, monkeyp
     v = db.query(RenderPedido).filter(RenderPedido.comando == "animafoto").order_by(RenderPedido.id).first()
     db.close()
     r = cliente.post("/api/render/proximo", headers=_h()).json()
-    assert (r["id"], r["tipo"], r["duracao"], r["workflow"], r["base"]) == (v.id, "video", 6, "video_mystic", True)
+    assert (r["id"], r["tipo"], r["duracao"], r["workflow"], r["base"]) == (v.id, "video", 6, "video_ref", True)
     foto = cliente.post(f"/api/render/{v.id}/concluir", headers=_h(), json={"base64": FOTO, "mime": "image/jpeg"})
     assert foto.status_code == 422                                     # pedido de vídeo não aceita foto
     assert cliente.post(f"/api/render/{v.id}/concluir", headers=_h(), json={"base64": MP4, "mime": "video/mp4"}).status_code == 200
@@ -474,7 +474,8 @@ def test_estender_encadeia_soma_e_respeita_o_limite(cliente, caixa, solo_prompts
 
     _pronto(cliente, anima.id, MP4, "video/mp4")
     r = _pronto(cliente, e1.id, MP4, "video/mp4")
-    assert (r["comando"], r["workflow"], r["base"], r["duracao"], r["video_total"]) == ("estender", "video_mystic", True, 6, 9)
+    assert (r["comando"], r["workflow"], r["base"], r["duracao"], r["video_total"]) == ("estender", "video_ref", True, 6, 9)
+    assert r["refs"] == 1                                                      # video_ref: o rosto da modelo vai junto
     db = SessionLocal()
     assert db.get(RenderPedido, e1.id).base_id == anima.id
     r = cliente.post("/api/render/proximo", headers=_h()).json()
@@ -547,7 +548,7 @@ def test_continuar_monta_a_historia_e_a_ia_escreve(cliente, caixa, solo_prompts,
     fila_render.pedir(db, conta, "telegram", "continuar", "10s ela sorri para a câmera")
     assert "USER IDEA (Portuguese): ela sorri para a câmera" in recebido["texto"] and "10 seconds" in recebido["texto"]
     c1, c2 = db.query(RenderPedido).filter(RenderPedido.comando == "continuar").order_by(RenderPedido.id).all()
-    assert (c1.titulo, c1.workflow, c1.tipo, c1.duracao) == ("continuação automática", "video_mystic", "video", 6)
+    assert (c1.titulo, c1.workflow, c1.tipo, c1.duracao) == ("continuação automática", "video_ref", "video", 6)
     assert c2.titulo == "ela sorri para a câmera" and c2.duracao == 10
     db.close()
 
@@ -1048,4 +1049,81 @@ def test_video_escolhe_o_video_base_mesmo_sem_arquivo(cliente, solo_prompts, mon
     db, conta = _db_conta(cid)
     assert fila_render.video_base_atual(db, conta).id == r["id"]                 # o resultado vira o vídeo base
     assert "vídeo base" in roteador.atender_texto(db, "telegram", f"telegram-{cid}-0", f"/video {primeiro}").mensagens[0]["texto"]
+    db.close()
+
+
+# ── video_ref: o rosto da modelo travado pela foto que começou o vídeo ──
+def test_video_ref_sem_foto_do_rosto_volta_para_o_mystic(cliente, solo_prompts, monkeypatch):
+    monkeypatch.setattr(fila_render, "traduzir", lambda texto, cmd: texto)
+    cid = _conta()
+    db, conta = _db_conta(cid)
+    fila_render.base_de_upload(db, conta, base64.b64decode(FOTO), "image/jpeg")
+    fila_render.pedir(db, conta, "telegram", "animafoto", "ela vira")
+    v = db.query(RenderPedido).filter(RenderPedido.tipo == "video").one()
+    db.close()
+    _pronto(cliente, v.id, MP4, "video/mp4")
+    db, conta = _db_conta(cid)
+    foto = db.get(RenderPedido, db.get(RenderPedido, v.id).base_id)
+    fila_render.caminho(foto).unlink()                       # a foto do começo sumiu e não há outra base
+    conta.render_base_id = 0
+    db.commit()
+    fila_render.pedir(db, conta, "telegram", "estender", "ela sorri")
+    db.close()
+    r = cliente.post("/api/render/proximo", headers=_h()).json()
+    assert (r["comando"], r["workflow"], r["refs"]) == ("estender", "video_mystic", 0)
+
+
+def test_video_ref_pode_ser_desligado(cliente, solo_prompts, monkeypatch):
+    monkeypatch.setitem(fila_render.EDICOES, "estender", ("video_mystic", "video"))   # RENDER_VIDEO_WORKFLOW=video_mystic
+    monkeypatch.setattr(fila_render, "traduzir", lambda texto, cmd: texto)
+    cid = _conta()
+    db, conta = _db_conta(cid)
+    fila_render.base_de_upload(db, conta, base64.b64decode(FOTO), "image/jpeg")
+    fila_render.pedir(db, conta, "telegram", "animafoto", "ela vira")
+    v = db.query(RenderPedido).filter(RenderPedido.tipo == "video").one()
+    db.close()
+    _pronto(cliente, v.id, MP4, "video/mp4")
+    db, conta = _db_conta(cid)
+    fila_render.pedir(db, conta, "telegram", "estender", "ela sorri")
+    db.close()
+    r = cliente.post("/api/render/proximo", headers=_h()).json()
+    assert (r["workflow"], r["refs"]) == ("video_mystic", 0)
+
+
+def test_foto_do_rosto_do_video_nao_e_apagada_na_limpeza(cliente, solo_prompts, monkeypatch):
+    monkeypatch.setattr(fila_render, "traduzir", lambda texto, cmd: texto)
+    cid = _conta()
+    db, conta = _db_conta(cid)
+    fila_render.base_de_upload(db, conta, base64.b64decode(FOTO), "image/jpeg")
+    fila_render.pedir(db, conta, "telegram", "animafoto", "ela vira")
+    v = db.query(RenderPedido).filter(RenderPedido.tipo == "video").one()
+    db.close()
+    _pronto(cliente, v.id, MP4, "video/mp4")
+    db, conta = _db_conta(cid)
+    for _ in range(4):
+        fila_render.base_de_upload(db, conta, base64.b64decode(FOTO), "image/jpeg")
+    monkeypatch.setattr(config, "RENDER_GUARDAR", 2)
+    fila_render.limpar_arquivos(db, cid)
+    assert fila_render.rosto_do_video(db, fila_render.video_base_atual(db, conta)).id == db.get(RenderPedido, v.id).base_id
+    db.close()
+
+
+def test_video_ref_manda_a_foto_que_comecou_o_video_como_rosto(cliente, solo_prompts, monkeypatch):
+    monkeypatch.setattr(fila_render, "traduzir", lambda texto, cmd: texto)
+    cid = _conta()
+    db, conta = _db_conta(cid)
+    fila_render.base_de_upload(db, conta, base64.b64decode(FOTO), "image/jpeg")
+    fila_render.pedir(db, conta, "telegram", "animafoto", "ela vira")
+    v = db.query(RenderPedido).filter(RenderPedido.tipo == "video").one()
+    db.close()
+    _pronto(cliente, v.id, MP4, "video/mp4")
+    db, conta = _db_conta(cid)
+    fila_render.pedir(db, conta, "telegram", "estender", "ela sorri")
+    db.close()
+    r = cliente.post("/api/render/proximo", headers=_h()).json()
+    assert (r["workflow"], r["refs"]) == ("video_ref", 1)
+    rosto = cliente.get(f"/api/render/{r['id']}/ref/1", headers=_h())
+    db = SessionLocal()
+    foto = db.query(RenderPedido).filter(RenderPedido.conta_id == cid, RenderPedido.comando == "base").first()
+    assert rosto.status_code == 200 and rosto.content == fila_render.caminho(foto).read_bytes()
     db.close()

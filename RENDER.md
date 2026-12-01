@@ -357,8 +357,36 @@ pessoa na posição final; (2) quando fica pronto, entra sozinho o trecho `entra
 quadro real até o quadro com a pessoa, emendado no vídeo (correção de cor incluída). 8 s por padrão (no teste, 6 s
 ficou corrido). Precisa do vídeo pronto (com o último quadro guardado) e nada de vídeo na fila; conta no limite de 3
 pessoas adicionadas (as do `/addperson` na foto do `/animafoto` + as entradas).
-**A fazer:** âncora de rosto (rosto escondido num trecho, como de costas, e mostrado no seguinte): foto-chave pelo
-`adicionar` com a foto base como referência de rosto + trecho no `video_quadro_final`.
+**Âncora de rosto:** resolvida pelo `video_ref` (seção abaixo). A foto-chave pelo `adicionar` fica só como reserva.
+
+## Rosto travado nos vídeos: video_ref (30/11/2026)
+
+O Claude Code testou o **MiniMax H3 Ref2VA** (workflow `video_ref`, commit 9971ef6; tabela completa em
+`tools/solo_render/workflows/video_ref/INFO.md`). Ele mantém o rosto da modelo onde o `video_mystic` perde:
+
+| Teste | video_mystic | video_ref |
+|---|---|---|
+| A: rosto escondido → olha para trás | outro rosto, sem óculos (0,15–0,29) | mesmo rosto, cena contínua, parceiro fica (0,62–0,69) |
+| B: 5 trechos encadeados | outra mulher (−0,05 e 0,01) | mesma modelo (0,80 e 0,57) |
+| C: emenda (1º quadro × entrada) | 35–36,5 dB | 32,5–35,3 dB (natural; a correção de cor continua) |
+| E: /animafoto | 0,69 | 0,69 |
+| Tempo por trecho de 6 s | 211–223 s | 134–150 s |
+
+Semelhança: ArcFace contra a foto base (a própria foto reduzida dá 0,98).
+
+**Como funciona:** `<Picture 1>` é a foto do rosto (`ref1`, nó 20) e `<Picture 2>` o 1º quadro (`imagem`, nó 7, também
+fixado no quadro 0 pelo Add Guide). Um texto fixo no workflow (nó 22) diz que a Picture 1 é só o rosto e que o vídeo
+nunca corta para ela; sem ele o vídeo pula para a pose da foto. Turbo de 4 passos e Mystic V5 Ref2VA a 0.8.
+
+**No servidor:** `/animafoto`, `/estender` e `/continuar` usam `config.RENDER_VIDEO_WORKFLOW` (padrão `video_ref`;
+`RENDER_VIDEO_WORKFLOW=video_mystic` no `.env` volta ao anterior). Ao reservar um `/estender` ou `/continuar`, o servidor
+segue a corrente do vídeo até a foto que o começou (`rosto_do_video`) e a copia como `ref1`. Sem essa foto, usa a foto
+base atual da mesma modelo; sem nenhuma, o pedido vai pelo `video_mystic`. A limpeza nunca apaga a foto do rosto do
+vídeo atual. No `/animafoto`, a `ref1` falta e o agente repete a própria base (ganho só de velocidade). A entrada de
+pessoa (`entrada`) continua no `video_quadro_final`.
+
+**Cuidado:** quando a ação pedida leva para perto da pose da foto base, o trecho pode terminar quase igual a ela.
+Observar nos primeiros pedidos reais.
 
 ## /Story (plano de 30/11/2026, ainda não implementado)
 

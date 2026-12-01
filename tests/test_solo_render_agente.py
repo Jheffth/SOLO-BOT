@@ -216,6 +216,10 @@ class SoloBotDoTeste(agente.SoloBot):
         r = self.cliente.get(f"/api/render/{pid}/base", headers={"X-Render-Token": self.token})
         return r.status_code, (r.content if r.status_code == 200 else None)
 
+    def baixar_ref(self, pid, n):
+        r = self.cliente.get(f"/api/render/{pid}/ref/{n}", headers={"X-Render-Token": self.token})
+        return r.status_code, (r.content if r.status_code == 200 else None)
+
 
 def test_ponta_a_ponta(cliente, caixa, monkeypatch, tmp_path):
     import config
@@ -365,6 +369,21 @@ def _workflows_de_edicao(raiz: Path) -> Path:
         "id": "video_mystic", "limite_s": 1800, "campos": [
             {"id": "imagem", "tipo": "imagem", "no": "1", "entrada": "image", "obrigatorio": True},
             {"id": "positivo", "tipo": "texto", "no": "2", "entrada": "text", "obrigatorio": True},
+            {"id": "duracao", "tipo": "duracao", "no": "4", "entrada": "length", "padrao": 6, "fps": 24, "mais": 1, "min": 2, "max": 15},
+            {"id": "seed", "tipo": "seed", "no": "4", "entrada": "seed", "padrao": "aleatoria"}],
+        "saida": {"no": "9", "tipo": "video"}}))
+    (raiz / "video_ref").mkdir()                     # Ref2VA: 1º quadro + foto do rosto da modelo (ref1)
+    (raiz / "video_ref" / "workflow_api.json").write_text(json.dumps({
+        "1": {"class_type": "LoadImage", "inputs": {"image": "__IMAGEM__"}},
+        "3": {"class_type": "LoadImage", "inputs": {"image": "__ROSTO__"}},
+        "2": {"class_type": "StringConcatenate", "inputs": {"string_a": "<Picture 1> is only the face.", "string_b": "__POSITIVO__"}},
+        "4": {"class_type": "MiniMaxRef2VA", "inputs": {"length": 121, "seed": 1}},
+        "9": {"class_type": "VHS_VideoCombine", "inputs": {"frame_rate": 24}}}))
+    (raiz / "video_ref" / "manifesto.json").write_text(json.dumps({
+        "id": "video_ref", "limite_s": 1800, "campos": [
+            {"id": "imagem", "tipo": "imagem", "no": "1", "entrada": "image", "obrigatorio": True},
+            {"id": "ref1", "tipo": "imagem", "no": "3", "entrada": "image", "obrigatorio": False, "papel": "rosto da modelo"},
+            {"id": "positivo", "tipo": "texto", "no": "2", "entrada": "string_b", "obrigatorio": True},
             {"id": "duracao", "tipo": "duracao", "no": "4", "entrada": "length", "padrao": 6, "fps": 24, "mais": 1, "min": 2, "max": 15},
             {"id": "seed", "tipo": "seed", "no": "4", "entrada": "seed", "padrao": "aleatoria"}],
         "saida": {"no": "9", "tipo": "video"}}))
@@ -676,7 +695,10 @@ def test_estender_ponta_a_ponta(cliente, caixa, monkeypatch, tmp_path):
     assert [p.video_total for p in (anima, e1, e2)] == [3, 9, 15]
     final = fila_render.caminho(e2).read_bytes()
     assert _quadros_e_som(final)[0] == 72 + 47 + 47                 # vídeo inteiro, sem quadros repetidos nas emendas
-    assert [s[0] for s in comfy.subidas][1:] == [f"ultimo_{e1.id}.png", f"ultimo_{e2.id}.png"]
+    # video_ref: cada trecho sobe o último quadro e a foto do rosto (a base que começou o vídeo)
+    assert [s[0] for s in comfy.subidas][1:] == [f"ultimo_{e1.id}.png", f"ref1_{e1.id}.png", f"ultimo_{e2.id}.png", f"ref1_{e2.id}.png"]
+    assert [s[1] for s in comfy.subidas][1:] == [b"\x89PN"] * 4
+    assert (e1.workflow, e2.workflow) == ("video_ref", "video_ref")
     assert any("agora com 15 s" in e[2] for e in caixa if e[0] == "telegram")
     assert fila_render.quadro_final(e2) is not None                                     # guardado para o /continuar
     db.close()
