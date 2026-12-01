@@ -415,9 +415,26 @@ com o último do anterior (emenda invisível, como antes) e o último é puxado 
 para as cores do 1º quadro do vídeo inteiro. Teste com 8 trechos que ganham 12% de contraste cada: sem âncora o
 contraste fica ×2,27 e o brilho +42; com 0,35, ×1,24 e +6,7; com 0,5, ×1,12 e +2,8.
 
-**A fazer:** (1) quadro-semente sem perda: o workflow salva o último quadro em PNG direto da decodificação, para o
-trecho seguinte não nascer de um quadro comprimido (freia a perda de nitidez); (2) reancoragem a cada 3–4 trechos:
-passar o quadro-semente pelo Qwen para "refrescar" pele e nitidez, se (1) não bastar.
+**Feito (tarefa 37): quadro-semente sem perda.** O `video_ref` e o `video_mystic` salvam também o último quadro em
+PNG direto da decodificação (nó 31 `ImageFromBatch` com índice −1 → nó 32 `SaveImage`; o manifesto aponta em
+`saida.ultimo_quadro`). O agente baixa esse PNG, acerta as cores dele com as do último quadro do vídeo final
+(`video_util.alinhar_quadro`: a emenda corrige a cor do trecho, o PNG cru não) e guarda `render_<id>_ultimo.png` ao
+lado de `render_<id>.mp4`. No `/estender`/`/continuar`, se a base tem cópia local com esse PNG, o trecho novo parte
+dele; sem o PNG (vídeo antigo, `/base` enviado, cópia só no servidor), tira o quadro do mp4 como antes.
+
+Medido (01/12/2026, corrente de 6 trechos do `video_ref` de 6 s, mesmas seeds e prompts, 1º trecho igual; nitidez =
+variância do Laplaciano, média dos quadros de cada trecho no vídeo final):
+
+| | 1º trecho | 6º trecho | perda | 1º s do 6º trecho | sementes 2–6 |
+|---|---|---|---|---|---|
+| quadro do mp4 (antes) | 53,5 | 33,5 | −37% | 39,4 (−52%) | 45, 37, 18, 46, 52 |
+| PNG do workflow | 53,5 | 41,2 | −23% | 53,8 (−35%) | 57, 57, 29, 67, 74 |
+
+Cada trecho cru também saiu mais nítido (36–70 contra 27–55). Freia a perda, não zera: o próprio modelo amacia a
+imagem a cada trecho. Tempo e VRAM não mudam (~145 s por trecho, pico 15,5 GB).
+
+**A fazer:** reancoragem a cada 3–4 trechos (tarefa 38): passar o quadro-semente pelo Qwen para "refrescar" pele e
+nitidez, se a âncora de cor e o PNG não bastarem.
 
 ## Cortes de câmera estilo novela (ideia de 01/12/2026, planejado)
 

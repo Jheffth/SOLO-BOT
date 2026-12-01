@@ -297,5 +297,32 @@
       "cnr_id": "comfy-core",
       "ver": "0.46.0"
     }
+  },
+  "31": {
+    "class_type": "ImageFromBatch",
+    "inputs": {
+      "image": [
+        "15",
+        0
+      ],
+      "batch_index": -1,
+      "length": 1
+    },
+    "_meta": {
+      "title": "Último quadro"
+    }
+  },
+  "32": {
+    "class_type": "SaveImage",
+    "inputs": {
+      "images": [
+        "31",
+        0
+      ],
+      "filename_prefix": "solo_render/video_ultimo"
+    },
+    "_meta": {
+      "title": "Último quadro em PNG (semente do trecho seguinte)"
+    }
   }
 }

@@ -246,11 +246,15 @@ class Agente:
             video_anterior = foto_base = None
             if estender:                     # o vídeo base vai inteiro; o último quadro dele é a imagem inicial
                 # a cópia local tem a qualidade cheia; a do servidor pode ter sido comprimida para caber na entrega
-                video_anterior = self._video_local(pedido.get("base_id")) or self._baixar_base(pid)
+                video_anterior = self._video_local(pedido.get("base_id"))
+                semente = self._quadro_local(pedido.get("base_id")) if video_anterior else None
+                video_anterior = video_anterior or self._baixar_base(pid)
                 if video_anterior[4:8] != b"ftyp":
                     raise ErroComfy("a base do /estender não é um vídeo .mp4")
                 import video_util
-                valores["imagem"] = self.comfy.enviar_imagem(video_util.ultimo_quadro(video_anterior), f"ultimo_{pid}.png")
+                # o PNG que o workflow salvou (sem a compressão do mp4); sem ele, o quadro tirado do mp4
+                semente = semente or video_util.ultimo_quadro(video_anterior)
+                valores["imagem"] = self.comfy.enviar_imagem(semente, f"ultimo_{pid}.png")
             elif wf.precisa_de_base():
                 foto_base = self._baixar_base(pid)
                 valores["imagem"] = self._enviar_base(pid, foto_base)
@@ -280,8 +284,9 @@ class Agente:
                 original = video_util.emendar(video_anterior, original)       # já acerta a cor do trecho novo
             elif wf.tipo_saida == "video" and foto_base:
                 original = self._acertar_cor(pid, original, foto_base)
-            quadro = None
+            quadro = ultimo_png = None
             if wf.tipo_saida == "video":
+                ultimo_png = self._ultimo_png(pid, wf, hist, original)
                 midia, mime = video_para_envio(original), "video/mp4"
                 quadro = self._quadro_final(pid, original)
             else:
@@ -297,8 +302,20 @@ class Agente:
             self.bot.falhar(pid, f"erro inesperado no agente: {type(e).__name__}: {e}")
             return
         segundos = round(self.relogio() - inicio, 1)
-        self._guardar(pid, pedido, original, usados, segundos)
+        self._guardar(pid, pedido, original, usados, segundos, ultimo_png)
         self._enviar(pid, midia, mime, usados.get("seed"), segundos, quadro)
+
+    def _ultimo_png(self, pid, wf, hist, video: bytes):
+        """O PNG do último quadro que o workflow salvou, com as cores do vídeo final. None se não veio ou não deu."""
+        try:
+            item = wf.arquivo_ultimo_quadro(hist)
+            if not item:
+                return None
+            import video_util
+            return video_util.alinhar_quadro(self.comfy.baixar(item), video)
+        except Exception:  # noqa: BLE001 — sem o PNG, o trecho seguinte tira o quadro do mp4
+            log.warning("Pedido #%s: não consegui guardar o PNG do último quadro", pid, exc_info=True)
+            return None
 
     @staticmethod
     def _quadro_final(pid, video: bytes):
@@ -345,29 +362,57 @@ class Agente:
         ext = ".png" if conteudo[:8] == b"\x89PNG\r\n\x1a\n" else ".webp" if conteudo[8:12] == b"WEBP" else ".jpg"
         return self.comfy.enviar_imagem(conteudo, f"base_{pid}{ext}")
 
-    def _video_local(self, pid):
-        """O vídeo que este PC gerou para o pedido `pid` (cópia de resultados/), ou None."""
+    def _copia_local(self, pid):
+        """O caminho da cópia local mais recente do vídeo do pedido `pid` (resultados/<dia>/render_<id>.mp4), ou None."""
         if not pid:
             return None
         try:
             achados = sorted(Path(self.cfg["pasta_resultados"]).glob(f"*/render_{int(pid)}.mp4"))
-            if achados:
-                conteudo = achados[-1].read_bytes()
+        except (OSError, ValueError):
+            return None
+        return achados[-1] if achados else None
+
+    def _video_local(self, pid):
+        """O vídeo que este PC gerou para o pedido `pid` (cópia de resultados/), ou None."""
+        try:
+            caminho = self._copia_local(pid)
+            if caminho:
+                conteudo = caminho.read_bytes()
                 if conteudo[4:8] == b"ftyp":
                     log.info("Pedido base #%s: usando a cópia local em qualidade cheia", pid)
                     return conteudo
-        except (OSError, ValueError):
+        except OSError:
             log.warning("Não consegui ler a cópia local do pedido #%s", pid, exc_info=True)
         return None
 
-    def _guardar(self, pid, pedido, original: bytes, usados: dict, segundos: float):
-        """Cópia local por dia: a foto original e um .json com o que foi usado."""
+    def _quadro_local(self, pid):
+        """O PNG do último quadro guardado ao lado da cópia local (render_<id>_ultimo.png), ou None."""
+        try:
+            caminho = self._copia_local(pid)
+            png = caminho.with_name(f"render_{int(pid)}_ultimo.png") if caminho else None
+            if png and png.is_file():
+                conteudo = png.read_bytes()
+                if conteudo[:8] == b"\x89PNG\r\n\x1a\n":
+                    log.info("Pedido base #%s: o trecho novo parte do PNG do último quadro", pid)
+                    return conteudo
+        except OSError:
+            log.warning("Não consegui ler o PNG do último quadro do pedido #%s", pid, exc_info=True)
+        return None
+
+    def _guardar(self, pid, pedido, original: bytes, usados: dict, segundos: float, ultimo_png: bytes = None):
+        """Cópia local por dia: a foto original e um .json com o que foi usado (num vídeo, também o PNG do último
+        quadro, que vira a imagem inicial do trecho seguinte)."""
         try:
             pasta = Path(self.cfg["pasta_resultados"]) / datetime.now().strftime("%Y-%m-%d")
             pasta.mkdir(parents=True, exist_ok=True)
             base = pasta / f"render_{pid}"
             ext = (".mp4" if original[4:8] == b"ftyp" else ".png" if original[:8] == b"\x89PNG\r\n\x1a\n" else ".jpg")
             base.with_suffix(ext).write_bytes(original)
+            png = base.with_name(f"render_{pid}_ultimo.png")
+            if ultimo_png:
+                png.write_bytes(ultimo_png)
+            elif png.exists():
+                png.unlink()                 # de uma tentativa anterior: não vale para este vídeo
             meta = {"pedido": pid, "workflow": pedido.get("workflow"), "titulo": pedido.get("titulo"),
                     "prompt_id": pedido.get("prompt_id"), "valores": usados, "segundos": segundos,
                     "gerado_em": datetime.now().isoformat(timespec="seconds")}

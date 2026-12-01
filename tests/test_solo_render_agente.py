@@ -722,6 +722,85 @@ def test_agente_continuar_emenda_igual_ao_estender(tmp_path):
     assert comfy.subidas == [("ultimo_5.png", b"\x89PN")] and _quadros_e_som(enviados["video"])[0] == 72 + 47
 
 
+def test_workflows_de_video_salvam_o_ultimo_quadro_em_png():
+    for nome in ("video_ref", "video_mystic"):
+        wf = Workflow(PASTA_WF / nome)
+        no = wf.manifesto["saida"]["ultimo_quadro"]
+        salvar = wf.api[no]
+        assert salvar["class_type"] == "SaveImage"
+        lote = wf.api[salvar["inputs"]["images"][0]]
+        assert lote["class_type"] == "ImageFromBatch" and lote["inputs"]["batch_index"] == -1 and lote["inputs"]["length"] == 1
+        decodificado = lote["inputs"]["image"][0]
+        assert wf.api[decodificado]["class_type"] == "VAEDecode"
+        assert any(n["inputs"].get("images") == [decodificado, 0] for n in wf.api.values() if n["class_type"] == "CreateVideo")
+        hist = {"outputs": {no: {"images": [{"filename": "video_ultimo_00001_.png", "subfolder": "solo_render", "type": "output"}]}}}
+        assert wf.arquivo_ultimo_quadro(hist)["filename"] == "video_ultimo_00001_.png"
+        assert wf.arquivo_ultimo_quadro({"outputs": {}}) is None
+
+
+def test_alinhar_quadro_leva_o_png_as_cores_do_video(tmp_path):
+    b = _mp4(tmp_path, "b", 1, fonte="testsrc2", som=False)
+    np = pytest.importorskip("numpy")
+    import video_util
+    from PIL import Image
+    with Image.open(io.BytesIO(video_util.ultimo_quadro(b))) as img:
+        quadro = np.asarray(img.convert("RGB"), dtype=np.float32)
+    claro = io.BytesIO()
+    Image.fromarray(np.clip(quadro * 1.1 + 15, 0, 255).astype(np.uint8)).save(claro, "PNG")
+    with Image.open(io.BytesIO(video_util.alinhar_quadro(claro.getvalue(), b))) as img:
+        alinhado = np.asarray(img.convert("RGB"), dtype=np.float32)
+    assert np.abs(alinhado.mean((0, 1)) - quadro.mean((0, 1))).max() < 2
+    pequeno = io.BytesIO()
+    Image.new("RGB", (100, 100)).save(pequeno, "PNG")
+    with pytest.raises(ErroComfy):
+        video_util.alinhar_quadro(pequeno.getvalue(), b)
+
+
+def test_trecho_seguinte_parte_do_png_do_ultimo_quadro(tmp_path):
+    a = _mp4(tmp_path, "a", 3)
+    b = _mp4(tmp_path, "b", 2, fonte="testsrc2")
+    import video_util
+    png_do_comfy = video_util.ultimo_quadro(b)
+    pasta = _workflows_de_edicao(tmp_path / "wf")
+    manifesto = json.loads((pasta / "video_mystic" / "manifesto.json").read_text())
+    manifesto["saida"]["ultimo_quadro"] = "32"
+    (pasta / "video_mystic" / "manifesto.json").write_text(json.dumps(manifesto))
+
+    class ComfyComPng(ComfyDeEdicao):
+        def enviar_imagem(self, conteudo, nome):
+            self.subidas.append((nome, conteudo))
+            return f"solo_render/{nome}"
+
+        def esperar(self, *a, **k):
+            hist = super().esperar(*a, **k)
+            hist["outputs"]["32"] = {"images": [{"filename": "video_ultimo_00001_.png", "subfolder": "solo_render", "type": "output"}]}
+            return hist
+
+        def baixar(self, item):
+            return png_do_comfy if item["filename"].endswith(".png") else b
+
+    def pedido(pid, base_id=None):
+        return dict(PEDIDO, id=pid, workflow="video_mystic", comando="continuar", tipo="video", base=True,
+                    positivo="She walks", duracao=6, base_id=base_id)
+
+    def rodar(*pedidos):
+        comfy = ComfyComPng(video=True)
+        agente.Agente(_cfg(tmp_path, pasta_workflows=str(pasta)), BotComBase(list(pedidos), base=(200, a)), comfy,
+                      dormir=lambda s: None).uma_volta()
+        return comfy
+
+    rodar(pedido(5))
+    video5 = next((tmp_path / "res").rglob("render_5.mp4"))
+    png5 = video5.with_name("render_5_ultimo.png")
+    assert png5.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+    assert png5.read_bytes() != video_util.ultimo_quadro(video5.read_bytes())     # não é o quadro tirado do mp4
+    # o trecho seguinte parte do PNG guardado, não do mp4
+    assert rodar(pedido(6, base_id=5)).subidas == [("ultimo_6.png", png5.read_bytes())]
+    # sem o PNG, continua tirando o quadro do mp4 como antes
+    png5.unlink()
+    assert rodar(pedido(7, base_id=5)).subidas == [("ultimo_7.png", video_util.ultimo_quadro(video5.read_bytes()))]
+
+
 def _media_quadros(conteudo):
     import io
     import av

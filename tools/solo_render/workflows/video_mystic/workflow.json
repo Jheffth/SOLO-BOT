@@ -1,6 +1,6 @@
 {
- "last_node_id": 19,
- "last_link_id": 21,
+ "last_node_id": 32,
+ "last_link_id": 23,
  "nodes": [
   {
    "id": 1,
@@ -641,7 +641,8 @@
      "name": "IMAGE",
      "type": "IMAGE",
      "links": [
-      19
+      19,
+      22
      ],
      "slot_index": 0
     }
@@ -790,6 +791,75 @@
     "SOLO RENDER - workflow 'video_mystic' (/animafoto)\n- Uma foto base (no 7) + prompt em ingles (no 9). LoRA Mystic XXX v5 sempre ligado (0.8).\n- 512x896 = proporcao 4:7 da base 1536x2688, sem corte.\n- length = quadros a 24 fps; o no arredonda PARA CIMA para 17k+5 (73, 90, 107, 124, 141, 158, 175, 192...). O agente manda round(s*24)-8, que cai na grade mais proxima: 6 s -> 141 (5,9 s); 8 s -> 192 (8,0 s).\n- CreateVideo 24 fps = fps de geracao. SaveVideo mp4/h264."
    ],
    "title": "Notas"
+  },
+  {
+   "id": 31,
+   "type": "ImageFromBatch",
+   "pos": [
+    730,
+    320
+   ],
+   "size": [
+    270,
+    82
+   ],
+   "flags": {},
+   "order": 18,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "image",
+     "type": "IMAGE",
+     "link": 22
+    }
+   ],
+   "outputs": [
+    {
+     "name": "IMAGE",
+     "type": "IMAGE",
+     "links": [
+      23
+     ]
+    }
+   ],
+   "title": "Último quadro",
+   "properties": {
+    "Node name for S&R": "ImageFromBatch"
+   },
+   "widgets_values": [
+    -1,
+    1
+   ]
+  },
+  {
+   "id": 32,
+   "type": "SaveImage",
+   "pos": [
+    1050,
+    320
+   ],
+   "size": [
+    300,
+    300
+   ],
+   "flags": {},
+   "order": 19,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "images",
+     "type": "IMAGE",
+     "link": 23
+    }
+   ],
+   "outputs": [],
+   "title": "Último quadro em PNG (semente do trecho seguinte)",
+   "properties": {
+    "Node name for S&R": "SaveImage"
+   },
+   "widgets_values": [
+    "solo_render/video_ultimo"
+   ]
   }
  ],
  "links": [
@@ -960,6 +1030,22 @@
    18,
    0,
    "VIDEO"
+  ],
+  [
+   22,
+   15,
+   0,
+   31,
+   0,
+   "IMAGE"
+  ],
+  [
+   23,
+   31,
+   0,
+   32,
+   0,
+   "IMAGE"
   ]
  ],
  "groups": [

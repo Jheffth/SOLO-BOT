@@ -39,6 +39,32 @@ def ultimo_quadro(conteudo: bytes) -> bytes:
     return saida.getvalue()
 
 
+def alinhar_quadro(png: bytes, video: bytes) -> bytes:
+    """O PNG do último quadro que o workflow salvou (sem a compressão do mp4) com as cores do último quadro de
+    `video` (o vídeo final, já com a correção de cor da emenda). Assim o trecho seguinte parte da nitidez cheia e
+    das mesmas cores que o espectador viu. Erro se o tamanho não bater com o do vídeo."""
+    av = _av()
+    from PIL import Image
+    import numpy as np
+    with av.open(io.BytesIO(video)) as c:
+        ultimo = None
+        for quadro in c.decode(video=0):
+            ultimo = quadro
+    if ultimo is None:
+        raise ErroComfy("o vídeo não tem quadros")
+    ref = _rgb(ultimo)
+    with Image.open(io.BytesIO(png)) as img:
+        alvo = np.asarray(img.convert("RGB"), dtype=np.float32)
+    if alvo.shape != ref.shape:
+        raise ErroComfy(f"o PNG do último quadro tem {alvo.shape[1]}x{alvo.shape[0]}, o vídeo {ref.shape[1]}x{ref.shape[0]}")
+    ajuste = correcao(ref, alvo)
+    if ajuste is not None:
+        alvo = alvo * ajuste[0] + ajuste[1]
+    saida = io.BytesIO()
+    Image.fromarray(np.clip(np.rint(alvo), 0, 255).astype(np.uint8)).save(saida, "PNG")
+    return saida.getvalue()
+
+
 def duracao(conteudo: bytes) -> float:
     """Segundos de imagem do vídeo (quadros / fps)."""
     av = _av()

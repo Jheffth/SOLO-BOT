@@ -378,8 +378,9 @@
       "titulo": "Quadro-semente sem perda (PNG do último quadro)",
       "descricao": "Os workflows de vídeo salvam também o último quadro em PNG direto da decodificação; o agente usa esse PNG como imagem inicial do trecho seguinte, em vez de tirar o quadro do mp4 comprimido. Freia a perda de nitidez acumulada.",
       "responsavel": "Claude Code",
-      "status": "pendente",
-      "prioridade": "alta"
+      "status": "feito",
+      "prioridade": "alta",
+      "resultado": "Feito em 01/12/2026. video_ref e video_mystic salvam o último quadro (ImageFromBatch -1 → SaveImage, nó 32; manifesto saida.ultimo_quadro); o agente alinha as cores do PNG com o último quadro do vídeo final e guarda render_<id>_ultimo.png ao lado da cópia local; o trecho seguinte parte dele (sem o PNG, tira o quadro do mp4 como antes). Corrente de 6 trechos do video_ref, mesmas seeds: o último trecho perdeu 23% de nitidez com o PNG contra 37% sem (variância do Laplaciano 53,5 → 41,2 contra 53,5 → 33,5); as sementes ficaram 25–60% mais nítidas. Freia, mas não zera a perda: a reancoragem (38) continua em aberto."
     },
     {
       "id": 38,

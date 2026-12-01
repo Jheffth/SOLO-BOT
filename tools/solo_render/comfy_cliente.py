@@ -257,6 +257,15 @@ class Workflow:
                         return item
         raise ErroComfy("o ComfyUI terminou, mas o nó de saída não gerou " + ("um vídeo .mp4" if video else "imagem"))
 
+    def arquivo_ultimo_quadro(self, historico: dict):
+        """O PNG do último quadro (nó `saida.ultimo_quadro` dos workflows de vídeo), ou None se o workflow não tem."""
+        no = (self.manifesto.get("saida") or {}).get("ultimo_quadro")
+        dados = (historico.get("outputs") or {}).get(str(no)) or {} if no else {}
+        for item in dados.get("images") or []:
+            if (item.get("filename") or "").lower().endswith(".png"):
+                return item
+        return None
+
     def imagem_de_saida(self, historico: dict) -> dict:
         """Compatibilidade: o mesmo que arquivo_de_saida."""
         return self.arquivo_de_saida(historico)
