@@ -94,6 +94,21 @@ Depois dos dois trechos sem rosto o `video_mystic` devolve **outra mulher** (mor
 de 1152×2016 reduzida). O 1º quadro sai praticamente igual à entrada, um pouco menos fiel que o FL2VA (~1–2 dB): a
 correção de cor da emenda do agente continua necessária, como hoje.
 
+As 5 correntes do teste B emendadas com o `video_util` do agente: diferença média absoluta (0–255) / PSNR entre o
+último quadro de um trecho e o primeiro do seguinte. Entre quadros seguidos dentro de um trecho, a mediana é 1,8
+(`video_ref`) e 1,5 (`video_mystic`).
+
+| Emenda | foto→1 | 1→2 | 2→3 | 3→4 | 4→5 |
+|---|---|---|---|---|---|
+| `video_ref` sem correção de cor | 6,4 / 28,5 | 3,4 / 35,3 | 3,5 / 35,4 | 3,2 / 36,2 | 4,6 / 33,3 |
+| `video_ref` com correção | 4,5 / 29,7 | 2,2 / 37,9 | 2,2 / 38,6 | 2,0 / 39,6 | 2,2 / 37,8 |
+| `video_mystic` sem correção | 6,0 / 29,0 | 3,4 / 35,8 | 3,0 / 37,0 | 2,9 / 37,1 | 3,4 / 36,0 |
+| `video_mystic` com correção | 4,3 / 29,8 | 2,0 / 38,9 | 1,7 / 40,8 | 1,8 / 40,7 | 1,8 / 40,1 |
+
+A correção de cor funciona igual nos dois e deixa as emendas no nível de dois quadros seguidos. As emendas não estão
+entre os maiores saltos do vídeo: o maior salto (~24) fica no meio do trecho 2, quando ela gira para ficar de costas
+(borrão de movimento, sem corte), e aparece igual no `video_mystic`.
+
 ### D. Artefatos
 
 - **Manchas vermelhas nas bochechas: não apareceram.** Vermelhidão bochecha − testa (a* do Lab): foto base +2,8;
