@@ -1501,29 +1501,47 @@ _CAMPOS_HISTORIA = 1500
 
 
 def historia(db: Session, conta: Conta) -> list:
-    """A corrente de vídeo atual, do começo ao fim: [(papel, titulo, prompt)]. Começa no último /animafoto que não
-    falhou, com a cena da foto base dele, e segue com cada /estender e /continuar (prontos ou ainda na fila)."""
-    validos = ("pronto",) + ESTADOS_ABERTOS
-    inicio = (db.query(RenderPedido).filter(RenderPedido.conta_id == conta.id,
-                                           RenderPedido.comando.in_(INICIOS_DE_VIDEO), RenderPedido.status.in_(validos))
-              .order_by(RenderPedido.id.desc()).first())
-    if not inicio:
+    """A corrente do vídeo base atual, do começo ao fim: [(papel, titulo, prompt)]. Sobe do vídeo base (o escolhido com
+    /video <n>, senão o último pronto) pelo base_id até o /animafoto ou vídeo enviado que a começou (com a cena da foto
+    base dele); trechos de outras ramificações ficam de fora. No fim entram os trechos ainda na fila que vão continuar
+    essa corrente. Com um /animafoto novo ainda na fila, a história é a dele."""
+    base = video_base_atual(db, conta)
+    novo = (db.query(RenderPedido).filter(RenderPedido.conta_id == conta.id, RenderPedido.comando.in_(INICIOS_DE_VIDEO),
+                                         RenderPedido.status.in_(ESTADOS_ABERTOS),
+                                         RenderPedido.id > (base.id if base else 0))
+            .order_by(RenderPedido.id.desc()).first())
+    corrente = []
+    if novo:
+        corrente = [novo]
+    elif base:
+        p, passos = base, 0
+        while p and p.conta_id == conta.id and p.comando in INICIOS_DE_VIDEO + CONTINUACOES and passos < 500:
+            corrente.append(p)
+            if p.comando in INICIOS_DE_VIDEO:
+                break
+            p = db.get(RenderPedido, p.base_id) if p.base_id else None
+            passos += 1
+        corrente.reverse()
+    if not corrente:
         return []
-    itens = []
+    # trechos na fila depois da ponta: sem base ainda (o agente vai dar o vídeo base atual) ou já encadeados nela
+    ids = {c.id for c in corrente}
+    for p in (db.query(RenderPedido).filter(RenderPedido.conta_id == conta.id, RenderPedido.comando.in_(CONTINUACOES),
+                                           RenderPedido.status.in_(ESTADOS_ABERTOS),
+                                           RenderPedido.id > corrente[-1].id)
+              .order_by(RenderPedido.id)):
+        if p.base_id in ids or (not p.base_id and (novo is None or corrente[-1].id >= novo.id)):
+            corrente.append(p)
+            ids.add(p.id)
+    inicio, itens = corrente[0], []
     if inicio.comando == "video_base":            # vídeo enviado: a descrição da legenda (ou só o último quadro)
         itens.append(("vídeo enviado pelo usuário", "", (inicio.positivo or "").strip()
                       or "a video uploaded by the user, no description: rely on the last frame"))
-    else:
+    elif inicio.comando == "animafoto":
         cena = db.get(RenderPedido, inicio.base_id) if inicio.base_id else base_atual(db, conta)
         if cena and (cena.positivo or "").strip():
             itens.append(("cena inicial (foto)", cena.titulo or "", cena.positivo[:_CAMPOS_HISTORIA]))
-    trechos = (db.query(RenderPedido).filter(RenderPedido.conta_id == conta.id, RenderPedido.id >= inicio.id,
-                                            RenderPedido.comando.in_(INICIOS_DE_VIDEO + CONTINUACOES),
-                                            RenderPedido.status.in_(validos))
-               .order_by(RenderPedido.id).all())
-    for p in trechos:
-        if p.comando in INICIOS_DE_VIDEO and p.id != inicio.id:
-            break
+    for p in corrente:
         if p.comando == "video_base":
             continue
         itens.append((f"trecho de {p.duracao or '?'} s", p.titulo or "", (p.positivo or "")[:_CAMPOS_HISTORIA]))

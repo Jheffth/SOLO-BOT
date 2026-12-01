@@ -566,6 +566,38 @@ def test_continuar_monta_a_historia_e_a_ia_escreve(cliente, caixa, solo_prompts,
     db.close()
 
 
+def test_continuar_segue_a_corrente_do_video_base_escolhido(cliente, solo_prompts, monkeypatch):
+    """/video <1º estender> e /continuar: a história é a cena, o animafoto e o 1º estender; os outros ramos ficam de fora."""
+    from nucleo import grok
+    monkeypatch.setattr(fila_render, "traduzir", lambda texto, cmd: texto)
+    cid = _conta()
+    modelo = _pedido(cid, texto="adult woman in a night kitchen")
+    _pronto(cliente, modelo)
+    db, conta = _db_conta(cid)
+    fila_render.pedir(db, conta, "telegram", "animafoto", "ela vira de costas")
+    for ideia in ("primeira extensão", "segunda extensão", "terceira extensão"):
+        fila_render.pedir(db, conta, "telegram", "estender", ideia)
+    db.close()
+    feitos = []
+    for _ in range(4):
+        r = cliente.post("/api/render/proximo", headers=_h()).json()
+        cliente.post(f"/api/render/{r['id']}/concluir", headers=_h(), json={"base64": MP4, "mime": "video/mp4"})
+        feitos.append(r["id"])
+    db, conta = _db_conta(cid)
+    assert [i[2] for i in fila_render.historia(db, conta)][-1] == "terceira extensão"
+    assert "voltou a ser o vídeo base" in fila_render.comando_video(db, conta, str(feitos[1]))[0]
+    esperado = ["adult woman in a night kitchen", "ela vira de costas", "primeira extensão"]
+    assert [i[2] for i in fila_render.historia(db, conta)] == esperado
+
+    recebido = {}
+    monkeypatch.setattr(grok, "gerar", lambda instr, texto, **k: recebido.update(texto=texto) or "She smiles, static camera")
+    assert "Continuação" in fila_render.pedir(db, conta, "telegram", "continuar", "")
+    assert "primeira extensão" in recebido["texto"] and "segunda extensão" not in recebido["texto"]
+    # o trecho na fila (ainda sem base) entra no fim; o /corte e o /continuar seguintes contam com ele
+    assert [i[2] for i in fila_render.historia(db, conta)] == esperado + ["She smiles, static camera"]
+    db.close()
+
+
 def test_continuar_sem_ia_nao_enfileira(cliente, solo_prompts, monkeypatch):
     from nucleo import grok
     monkeypatch.setattr(fila_render, "traduzir", lambda texto, cmd: texto)
