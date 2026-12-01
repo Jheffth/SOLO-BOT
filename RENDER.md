@@ -403,6 +403,32 @@ aparece no `/video`. A duração sai do cabeçalho do mp4 (`_duracao_mp4`, sem f
   manter a qualidade, mande como documento/arquivo (o WhatsApp comprime o vídeo normal). Só o Arquiteto (admin).
 - Sem a legenda `/base`, o bot só explica como usar. A Bella.exe ainda não recebe vídeo.
 
+## Desvio acumulado nas emendas: âncora de cor (01/12/2026)
+
+Num vídeo de 72 s (12 trechos) a qualidade caiu aos poucos: nitidez de ~90 para ~60 (−35%), contraste de 37 para 47,
+saturação 0,45 → 0,50 e brilho estourando nos últimos 8 s (aspecto de "HDR forçado", halo em volta dos corpos). Cada
+trecho nasce do último quadro do anterior e o modelo reforça os defeitos que recebe; a correção de cor só alinhava com o
+trecho anterior, então guardava o desvio.
+
+**Feito:** a correção do trecho novo virou uma rampa (`video_util.correcao_ancorada` / `_rampa`): o 1º quadro bate
+com o último do anterior (emenda invisível, como antes) e o último é puxado `ANCORA_PESO` (0,35) do caminho de volta
+para as cores do 1º quadro do vídeo inteiro. Teste com 8 trechos que ganham 12% de contraste cada: sem âncora o
+contraste fica ×2,27 e o brilho +42; com 0,35, ×1,24 e +6,7; com 0,5, ×1,12 e +2,8.
+
+**A fazer:** (1) quadro-semente sem perda: o workflow salva o último quadro em PNG direto da decodificação, para o
+trecho seguinte não nascer de um quadro comprimido (freia a perda de nitidez); (2) reancoragem a cada 3–4 trechos:
+passar o quadro-semente pelo Qwen para "refrescar" pele e nitidez, se (1) não bastar.
+
+## Cortes de câmera estilo novela (ideia de 01/12/2026, planejado)
+
+Comando `/corte [ideia]`: a mesma IA do `/continuar` (vê o último quadro e a história) escolhe o ângulo num menu fixo
+que o LoRA de múltiplos ângulos do Qwen entende e escreve o prompt do trecho. Etapa 1: o Qwen gera o último quadro por
+outro ângulo; etapa 2: o `video_ref` anima a partir dele com a foto da modelo como rosto; o agente junta como corte (sem
+tirar quadro repetido, cor só levemente ajustada). Regras: o corte nunca traz gente nova, varia os planos, respeita o
+eixo de 180°. Lições do Arquiteto: pessoa por foto no meio do vídeo fica ruim; entrar pelo prompt ou estar junto desde a
+foto inicial fica ótimo; corte com cara de colagem não vai para produção. Depende do LoRA de ângulos (tarefas 23 e 35
+do PENDENCIAS.json).
+
 ## /Story (plano de 30/11/2026, ainda não implementado)
 
 Vídeo longo automático a partir da foto base: `/Story <o que acontece>` (pode trazer o nº de trechos de cada parte).

@@ -848,3 +848,68 @@ def test_estender_usa_a_copia_local_do_video_base(tmp_path):
     agente.Agente(_cfg(tmp_path, pasta_workflows=str(_workflows_de_edicao(tmp_path / "wf"))), bot, ComfyVideo(video=True),
                   dormir=lambda s: None).uma_volta()
     assert not [c for c in bot.chamadas if c[0] == "base"] and _quadros_e_som(enviados["video"])[0] == 72 + 47
+
+
+def _clipe_que_deriva(inicio_rgb, ganho_final, quadros=25, lado=64):
+    """Um .mp4 que começa em `inicio_rgb` (array) e vai ganhando contraste até `ganho_final` em volta da média,
+    como o modelo de vídeo faz a cada trecho."""
+    import av
+    import numpy as np
+    buf = io.BytesIO()
+    with av.open(buf, "w", format="mp4") as saida:
+        vs = saida.add_stream("libx264", rate=24)
+        vs.width, vs.height, vs.pix_fmt = lado, lado, "yuv420p"
+        vs.options = {"crf": "10"}
+        media = inicio_rgb.reshape(-1, 3).mean(0)
+        for i in range(quadros):
+            g = 1 + (ganho_final - 1) * i / (quadros - 1)
+            q = np.clip((inicio_rgb - media) * g + media + 6 * i / (quadros - 1), 0, 255).astype(np.uint8)
+            for pacote in vs.encode(av.VideoFrame.from_ndarray(q, format="rgb24")):
+                saida.mux(pacote)
+        for pacote in vs.encode(None):
+            saida.mux(pacote)
+    return buf.getvalue()
+
+
+def _ultimo_rgb(conteudo):
+    import av
+    with av.open(io.BytesIO(conteudo)) as c:
+        ultimo = None
+        for q in c.decode(video=0):
+            ultimo = q
+    return ultimo.to_ndarray(format="rgb24").astype(float)
+
+
+def test_emendas_seguidas_nao_acumulam_contraste_e_brilho(monkeypatch):
+    """Vídeo de 72 s do Arquiteto (01/12/2026): cada trecho ganhava um pouco de contraste e brilho e a emenda guardava o
+    desvio. Com a âncora no 1º quadro do vídeo, o desvio para de somar e a emenda continua sem salto."""
+    pytest.importorskip("av")
+    import numpy as np
+    import video_util
+    rng = np.random.default_rng(1)
+    blocos = rng.normal(110, 25, (4, 4, 3))                      # manchas grandes: o h264 não "come" o contraste
+    base = np.clip(np.kron(blocos, np.ones((16, 16, 1))), 0, 255)
+
+    def corrente(peso):
+        monkeypatch.setattr(video_util, "ANCORA_PESO", peso)
+        video = _clipe_que_deriva(base, 1.0)
+        saltos = []
+        for _ in range(8):                              # 8 trechos, cada um nascendo do último quadro do anterior
+            novo = _clipe_que_deriva(_ultimo_rgb(video), 1.12)
+            antes = _ultimo_rgb(video)
+            video = video_util.emendar(video, novo, crf=10)
+            import av
+            with av.open(io.BytesIO(video)) as c:
+                quadros = [q.to_ndarray(format="rgb24").astype(float) for q in c.decode(video=0)]
+            n = len(quadros)
+            primeiro_novo = quadros[n - 24]
+            saltos.append(abs(primeiro_novo.mean() - antes.mean()))
+        fim = _ultimo_rgb(video)
+        return fim.std() / base.std(), abs(fim.mean() - base.mean()), max(saltos)
+
+    contraste_sem, brilho_sem, _ = corrente(0.0)
+    contraste_com, brilho_com, salto_com = corrente(0.35)
+    assert contraste_sem > 1.5                           # sem âncora o contraste dispara (1,12^8 ≈ 2,5)
+    assert contraste_com < 1.3 and contraste_com < contraste_sem - 0.3
+    assert brilho_com < brilho_sem
+    assert salto_com < 3                                 # e a emenda continua invisível

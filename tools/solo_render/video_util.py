@@ -63,6 +63,12 @@ def _silencio(av, amostras: int, taxa: int):
 # passam a bater com os da imagem de partida (o último quadro do anterior, ou a foto base no /animafoto).
 GANHO_MIN, GANHO_MAX = 0.8, 1.25
 DIFERENCA_MIN = 0.8          # níveis (0-255): abaixo disso não mexe
+# Âncora (01/12/2026): alinhar só com o trecho anterior mata o salto na emenda, mas guarda o desvio acumulado: num
+# vídeo de 72 s o contraste subiu de 37 para 47, a nitidez caiu ~35% e o brilho estourou no fim ("HDR forçado").
+# Agora a correção vira uma rampa: começa batendo com o último quadro do anterior (emenda invisível) e termina
+# puxando o trecho ANCORA_PESO do caminho de volta para as cores do 1º quadro do vídeo inteiro. O desvio deixa de
+# somar e converge; mudanças de verdade da cena (ela se aproxima, a luz muda) só são puxadas em parte.
+ANCORA_PESO = 0.35
 
 
 def _rgb(quadro):
@@ -80,6 +86,35 @@ def correcao(referencia, alvo):
         return None
     ganho = np.clip(sr / np.maximum(sa, 1.0), GANHO_MIN, GANHO_MAX)
     return ganho, mr - ganho * ma
+
+
+def _estat(rgb):
+    pixels = rgb.reshape(-1, 3)
+    return pixels.mean(0), pixels.std(0)
+
+
+def correcao_ancorada(ancora, fim, ajuste_inicio, peso: float = None):
+    """O ajuste do ÚLTIMO quadro do trecho novo: o do início (`ajuste_inicio`, ou nenhum) mais um puxão de `peso` em
+    direção às cores da `ancora` (o 1º quadro do vídeo). None quando o puxão não muda nada que valha a pena."""
+    import numpy as np
+    peso = ANCORA_PESO if peso is None else peso
+    ganho0, desloc0 = ajuste_inicio if ajuste_inicio else (np.ones(3, np.float32), np.zeros(3, np.float32))
+    mf, sf = _estat(fim)
+    mc, sc = mf * ganho0 + desloc0, sf * ganho0                 # o fim, só com a correção do início
+    mancora, sancora = _estat(ancora)
+    malvo, salvo = mc + peso * (mancora - mc), sc + peso * (sancora - sc)
+    if np.abs(malvo - mc).max() < DIFERENCA_MIN and np.abs(salvo - sc).max() < DIFERENCA_MIN:
+        return None
+    ganho = np.clip(salvo / np.maximum(sf, 1.0), GANHO_MIN, GANHO_MAX)
+    return ganho, malvo - ganho * mf
+
+
+def _rampa(inicio, fim, t: float):
+    """O ajuste do quadro na posição t (0 = 1º quadro do trecho, 1 = último), entre o do início e o do fim."""
+    import numpy as np
+    um = (np.ones(3, np.float32), np.zeros(3, np.float32))
+    a, b = inicio or um, fim or um
+    return a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t
 
 
 def _sem_vies(av, ajuste, amostra):
@@ -204,10 +239,13 @@ def _compor(anterior: Optional[bytes], novo: bytes, referencia, crf: int, corrig
                 por_audio(_silencio(av, alvo - estado["amostras"], taxa))
 
         # 1) o vídeo anterior inteiro (o último quadro dele é a referência de cor do trecho novo)
+        ancora = None
         if ea:
             ea.seek(0)
             ultimo = None
             for q in ea.decode(video=0):
+                if ancora is None and corrigir:          # o 1º quadro do vídeo inteiro: as cores de referência
+                    ancora = _rgb(q.reformat(width=largura, height=altura))
                 por_video(q)
                 ultimo = q
             if ultimo is not None and corrigir:
@@ -217,15 +255,23 @@ def _compor(anterior: Optional[bytes], novo: bytes, referencia, crf: int, corrig
             completar_ate(fim_anterior)
 
         # 2) o novo; numa emenda, sem o 1º quadro (repete o último do anterior)
-        ajuste, primeiro = None, True
-        for q in eb.decode(video=0):
-            if primeiro:
-                primeiro = False
-                if corrigir and referencia is not None:
-                    amostra = _rgb(q.reformat(width=largura, height=altura))
-                    ajuste = _sem_vies(av, correcao(referencia, amostra), amostra)
-                if ea:
-                    continue
+        novos = list(eb.decode(video=0))
+        inicio = fim_aj = None
+        if novos and corrigir and referencia is not None:
+            amostra = _rgb(novos[0].reformat(width=largura, height=altura))
+            bruto = correcao(referencia, amostra)
+            inicio = _sem_vies(av, bruto, amostra)
+            if ancora is not None and len(novos) > 2:   # emenda: a rampa leva o fim de volta em direção à âncora
+                ultima = _rgb(novos[-1].reformat(width=largura, height=altura))
+                puxao = correcao_ancorada(ancora, ultima, bruto)
+                fim_aj = _sem_vies(av, puxao, ultima) if puxao else inicio
+            else:
+                fim_aj = inicio
+        total = max(1, len(novos) - 1)
+        for i, q in enumerate(novos):
+            if i == 0 and ea:
+                continue                                  # repete o último quadro do anterior
+            ajuste = _rampa(inicio, fim_aj, i / total) if (inicio or fim_aj) else None
             por_video(q, ajuste)
         fim = round(estado["quadros"] / fps * taxa)
         audio_de(eb, pular=round(taxa / fps) if ea else 0, ate=fim)

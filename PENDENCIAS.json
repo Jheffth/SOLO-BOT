@@ -48,7 +48,13 @@
       "5. /posemystic e /posehotex renderizados (25, 26)",
       "6. Qualidade: emenda sem recompressão (9), entrega sem compressão (10), upscale HD (28)"
     ],
-    "contexto_de_trafego": "Instagram ainda sem viral; o TikTok viralizou enquanto era impulsionado e está parado."
+    "contexto_de_trafego": "Instagram ainda sem viral; o TikTok viralizou enquanto era impulsionado e está parado.",
+    "licoes_de_video": [
+      "Adicionar um personagem por FOTO no meio do vídeo (/estender ou /continuar com foto) fica ruim: evitar.",
+      "Mandar um homem ENTRAR pelo prompt e interagir com a modelo funciona bem.",
+      "Os dois personagens JUNTOS desde a foto inicial (casal predefinido) dá o melhor resultado: excelente.",
+      "Qualquer transição (corte de câmera, entrada) não pode ter cara de colagem; se o teste mostrar isso, não vai para produção."
+    ]
   },
   "legenda_status": {
     "pendente": "ainda não começou",
@@ -129,7 +135,7 @@
       "id": 11,
       "grupo": "/Story",
       "titulo": "/Story parte 1",
-      "descricao": "/elenco, roteiro de cenas e trechos com permanência, IA lendo a roupa e o estado da cena, arsenal aleatório (explícito, com clímax, de 1 a 5 min), entradas pelo fluxo de duas etapas, entrega por trecho, /story status e cancelar.",
+      "descricao": "/elenco, roteiro de cenas e trechos com permanência, IA lendo a roupa e o estado da cena, arsenal aleatório (explícito, com clímax, de 1 a 5 min), entradas pelo fluxo de duas etapas, entrega por trecho, /story status e cancelar. LIÇÃO (01/12/2026): o elenco entra junto desde a foto inicial (foto do casal/grupo montada antes do vídeo) ou entra pelo prompt; nunca por foto no meio do vídeo.",
       "responsavel": "Claude",
       "status": "pendente",
       "depende_de": [
@@ -345,6 +351,47 @@
       "descricao": "v1.1 da Alissonerdx contra a da Akatz Labs; trocar parceiro, pôr a Bella num vídeo de dança gerado por IA, foto vs ficha de personagem como referência; ver licença comercial e compatibilidade com Mystic e turbo. Depois: comando /trocapessoa no servidor.",
       "responsavel": "Claude Code",
       "status": "pendente"
+    },
+    {
+      "id": 35,
+      "grupo": "Vídeo",
+      "titulo": "Cortes de câmera estilo novela (multi-ângulo do Qwen + video_ref)",
+      "descricao": "Ideia do Jefferson (01/12/2026). Etapa 1: o último quadro do vídeo passa pelo Qwen Image Edit com o LoRA de múltiplos ângulos (girar a câmera, close, sobre o ombro, plongée) e vira um quadro novo da MESMA cena por outro ângulo. Etapa 2: o video_ref anima a partir desse quadro, com a foto da modelo como rosto, continuando a ação. O agente junta como CORTE (sem tirar o quadro repetido e com correção de cor só leve), não como emenda. Comando possível: '/camera <ângulo> [ação]' ou 'corta para...' dentro do /continuar; no /Story, a IA escolhe os cortes (plano geral → close → contraplano). Mesmo fluxo de duas etapas do quadro_pessoa → entrada. Depende de achar o LoRA de ângulos compatível com o nosso Qwen (pesquisa da tarefa 23). DECISÃO (01/12/2026): comando '/corte [ideia]'; a MESMA IA do /continuar (vê o último quadro e a história) decide o corte e devolve JSON {camera, video}: 'camera' é escolhido de um MENU FIXO de ângulos que o LoRA entende (definido depois do teste do LoRA), 'video' é o prompt do trecho. Regras de direção: variar os planos, não repetir o mesmo corte seguido, respeitar o eixo de 180° (os dois personagens não trocam de lado), preferir close em momentos de emoção e plano aberto em mudanças de posição. CUIDADO (01/12/2026): o corte só muda o ângulo das pessoas que JÁ estão na cena, nunca traz gente nova. O teste do Code precisa comparar o corte com um /continuar normal e medir rosto, cor e 'cara de colagem'; se o quadro do novo ângulo sair ruim, o corte não vai para produção (ou fica com prévia do quadro para aprovar antes de animar).",
+      "responsavel": "Claude / Claude Code",
+      "status": "pendente",
+      "depende_de": [
+        23
+      ]
+    },
+    {
+      "id": 36,
+      "grupo": "Qualidade do vídeo",
+      "titulo": "Âncora de cor nas emendas",
+      "descricao": "Rampa de correção que puxa cada trecho 35% de volta às cores do 1º quadro do vídeo; para o contraste, a saturação e o brilho de subirem trecho a trecho.",
+      "responsavel": "Claude",
+      "status": "em_andamento",
+      "resultado": "Implementado em 01/12/2026 no video_util do agente; falta commit, reiniciar o agente e testar num vídeo longo."
+    },
+    {
+      "id": 37,
+      "grupo": "Qualidade do vídeo",
+      "titulo": "Quadro-semente sem perda (PNG do último quadro)",
+      "descricao": "Os workflows de vídeo salvam também o último quadro em PNG direto da decodificação; o agente usa esse PNG como imagem inicial do trecho seguinte, em vez de tirar o quadro do mp4 comprimido. Freia a perda de nitidez acumulada.",
+      "responsavel": "Claude Code",
+      "status": "pendente",
+      "prioridade": "alta"
+    },
+    {
+      "id": 38,
+      "grupo": "Qualidade do vídeo",
+      "titulo": "Reancoragem periódica do quadro-semente",
+      "descricao": "A cada 3-4 trechos, refrescar o quadro-semente pelo Qwen (pele natural, nitidez, sem halo) antes de continuar. Só se as tarefas 36 e 37 não bastarem; precisa de teste para não dar salto.",
+      "responsavel": "Claude Code",
+      "status": "aguardando",
+      "depende_de": [
+        36,
+        37
+      ]
     }
   ],
   "descartados": [
