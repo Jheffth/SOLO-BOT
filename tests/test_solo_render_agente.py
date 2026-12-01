@@ -2,6 +2,7 @@
 import base64
 import io
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -1088,6 +1089,45 @@ def test_continuacao_em_latente_sem_o_arquivo_volta_ao_ultimo_quadro(cliente, mo
         cliente, monkeypatch, tmp_path, arquivo="clip_{:05d}.safetensors", pasta_saida_comfy=str(saida))
     assert [w["6"]["inputs"]["clip_index"] for w in enfileirados] == [0, 0, 0]   # nenhum latente na pasta do ComfyUI
     assert _quadros_e_som(final)[0] == 72 + 47 + 47                   # pelo último quadro: a emenda tira o repetido
+
+
+def _latentes_velhos(tmp_path, n=5):
+    saida = tmp_path / "comfy_output"
+    (saida / "lat").mkdir(parents=True)
+    for i in range(1, n + 1):                                         # do mais antigo ao mais novo
+        f = saida / "lat" / f"clip_{i:05d}.safetensors"
+        f.write_bytes(b"x")
+        os.utime(f, (1000 + i, 1000 + i))
+    (saida / "lat" / "outro.png").write_bytes(b"x")                   # o que não é latente fica
+    return saida
+
+
+def test_limpa_os_latentes_antigos_e_deixa_os_mais_novos(tmp_path):
+    saida = _latentes_velhos(tmp_path)
+    ag = agente.Agente(_cfg(tmp_path, pasta_saida_comfy=str(saida), latentes_manter=2), BotComBase([]), ComfyFalso(),
+                       dormir=lambda s: None)
+
+    class Wf:
+        manifesto = {"latente": {"arquivo": "lat/clip_{:05d}.safetensors"}}
+    assert ag._limpar_latentes(Wf) == 3
+    assert sorted(f.name for f in (saida / "lat").iterdir()) == ["clip_00004.safetensors", "clip_00005.safetensors",
+                                                                  "outro.png"]
+    assert ag._limpar_latentes(Wf) == 0                               # já no limite: nada a apagar
+    ag.cfg["pasta_saida_comfy"] = ""                                  # sem a pasta configurada, não mexe em nada
+    ag.cfg["latentes_manter"] = 1
+    assert ag._limpar_latentes(Wf) == 0
+    Wf.manifesto = {}                                                 # workflow sem latente: idem
+    ag.cfg["pasta_saida_comfy"] = str(saida)
+    assert ag._limpar_latentes(Wf) == 0
+    assert len(list((saida / "lat").iterdir())) == 3
+
+
+def test_pedido_com_latente_limpa_os_antigos(cliente, monkeypatch, tmp_path):
+    saida = _latentes_velhos(tmp_path)
+    _corrente_com_latente(cliente, monkeypatch, tmp_path, arquivo="lat/clip_{:05d}.safetensors",
+                          pasta_saida_comfy=str(saida), latentes_manter=3)
+    assert sorted(f.name for f in (saida / "lat").iterdir()) == [
+        "clip_00003.safetensors", "clip_00004.safetensors", "clip_00005.safetensors", "outro.png"]
 
 
 def test_latente_de_outro_workflow_nao_vale(tmp_path):

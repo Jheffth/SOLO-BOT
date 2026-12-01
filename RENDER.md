@@ -448,7 +448,9 @@ campo `latente_salvar` (o agente grava o número do pedido, p. ex. no `clip_inde
 campo `latente_carregar` (o número do pedido base, ou 0 sem latente) e `"latente": {"repete_primeiro_quadro": false,
 "arquivo": "clip_{:05d}.safetensors"}`. O agente só carrega o latente se a cópia local do base registrar
 `valores.latente` com o mesmo workflow (e, com `pasta_saida_comfy` no config.json, se o arquivo ainda existir); senão
-manda 0 e o trecho nasce do PNG/último quadro, como hoje. Com latente, a emenda mantém todos os quadros (o workflow já
+manda 0 e o trecho nasce do PNG/último quadro, como hoje. Limpeza: com `pasta_saida_comfy`, depois de cada pedido que salva latente o agente apaga os mais
+antigos da pasta e deixa os `latentes_manter` mais novos (padrão 20, ~160 MB; cada um tem ~8 MB). Estender um vídeo
+mais velho que isso continua pelo último quadro. Com latente, a emenda mantém todos os quadros (o workflow já
 cortou a cabeça repetida). `RENDER_VIDEO_WORKFLOW` aceita qualquer nome de pasta (ex.: `video_ref_latente`) e as
 variantes `video_ref*` também recebem a foto do rosto. Falta o Claude Code montar o workflow e medir.
 

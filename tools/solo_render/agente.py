@@ -13,6 +13,7 @@ import io
 import json
 import logging
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -40,6 +41,7 @@ PADROES = {
     "pasta_workflows": str(AQUI / "workflows"),
     "pasta_resultados": str(PASTA_DADOS / "resultados"),
     "pasta_saida_comfy": "",                 # pasta output do ComfyUI (opcional): confere se o latente do base ainda existe
+    "latentes_manter": 20,                   # com pasta_saida_comfy: quantos latentes (os mais novos) ficam; o resto se apaga
     "espera_fila_vazia_s": 10,
     "espera_comfy_fora_s": 30,
     "espera_solo_bot_fora_s": 60,
@@ -327,6 +329,8 @@ class Agente:
         if salvar:
             usados["latente"] = pid                  # o próximo /estender sabe que pode continuar daqui
         self._guardar(pid, pedido, original, usados, segundos, ultimo_png)
+        if salvar:
+            self._limpar_latentes(wf)
         self._enviar(pid, midia, mime, usados.get("seed"), segundos, quadro)
 
     def _latente_de(self, base_id, workflow: str, wf=None) -> int:
@@ -348,6 +352,27 @@ class Agente:
         except (OSError, ValueError, TypeError):
             log.warning("Não consegui ler a cópia local do pedido #%s", base_id, exc_info=True)
         return 0
+
+    def _limpar_latentes(self, wf) -> int:
+        """Apaga da pasta do ComfyUI os latentes mais antigos, deixando os `latentes_manter` mais novos (por data).
+        Só com `pasta_saida_comfy` e o "arquivo" do manifesto. Um /estender de vídeo cujo latente saiu continua pelo
+        último quadro (ver _latente_de). Devolve quantos apagou."""
+        modelo = (wf.manifesto.get("latente") or {}).get("arquivo")
+        manter = int(self.cfg.get("latentes_manter") or 0)
+        if not (modelo and self.cfg.get("pasta_saida_comfy") and manter > 0):
+            return 0
+        caminho = Path(self.cfg["pasta_saida_comfy"]) / re.sub(r"\{[^}]*\}", "*", modelo)
+        try:
+            arquivos = sorted(caminho.parent.glob(caminho.name), key=lambda f: f.stat().st_mtime, reverse=True)
+            for velho in arquivos[manter:]:
+                velho.unlink()
+        except OSError:
+            log.warning("Não consegui limpar os latentes antigos em %s", caminho.parent, exc_info=True)
+            return 0
+        apagados = max(0, len(arquivos) - manter)
+        if apagados:
+            log.info("Apaguei %s latente(s) antigo(s); ficam os %s mais novos", apagados, manter)
+        return apagados
 
     def _ultimo_png(self, pid, wf, hist, video: bytes):
         """O PNG do último quadro que o workflow salvou, com as cores do vídeo final. None se não veio ou não deu."""
