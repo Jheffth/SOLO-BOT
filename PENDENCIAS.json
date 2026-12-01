@@ -399,8 +399,8 @@
       "titulo": "Continuação em latente (sem recodificar no VAE)",
       "descricao": "A causa que sobra da perda de nitidez: o último quadro é recodificado no VAE a cada trecho. Soluções da comunidade do H3: ComfyUI-H3-Motion-Context (latente de contexto ~22 quadros, Save/Load Latent por clip_index, funciona no modo de referência do Ref2VA; extras: H3 Join Match e H3 Sigmas Tail; avisos: turbo LoRA e Spectrum reduzem detalhe, resolução fixa na corrente, licença GPL-3.0), SatoDive/Minimax-H3-Latent-Continuation (latente cru entre trechos) e Geiru Context Suite (keystone, igual à nossa âncora). Paliativo: semente 1-3 quadros antes do último.",
       "responsavel": "Claude Code",
-      "status": "em_andamento",
-      "resultado": "01/12/2026: agente e servidor prontos (campos latente_salvar/latente_carregar e 'latente' no manifesto; volta ao PNG quando não há latente). Falta o Code montar o workflow e medir."
+      "status": "feito",
+      "resultado": "01/12/2026: workflow video_ref_latente (H3 Motion Context v0.8.0, turbo, sem Join Match; ver workflows/video_ref_latente/INFO.md) EM PRODUÇÃO (RENDER_VIDEO_WORKFLOW=video_ref_latente na VPS). Bancada 6×6 s: nitidez +41% do 1º ao 6º trecho (PNG: −23%), ArcFace igual, 183 s/trecho (PNG 145 s). Pedidos reais #182–#186: #182 e #184 partiram do PNG (base sem latente) e salvaram clip_<n>; #185 e #186 'continua do latente do pedido #184/#185', 190 s cada, 136 quadros entregues. Emendas no vídeo final (diferença média último→1º quadro): PNG 4,2–4,9; latente 11,6 e 9,9 numa cena de movimento rápido (vizinhos 6–7, até 8,3 dentro do trecho), sem degrau de brilho/saturação e sem corte visível nos quadros; vale acompanhar em cenas calmas. Pendente: limpeza dos latentes antigos em ComfyUI/output/solo_render_latente (~8 MB por pedido)."
     }
   ],
   "descartados": [
