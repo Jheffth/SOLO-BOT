@@ -20,6 +20,9 @@ services:
       BELLA_AUDIO_DIR: /app/dados/bella-audios
       BIBLIOTECA_DIR: /app/dados/biblioteca
       BELLA_GALERIA_DIR: /app/dados/galeria
+      # sem isto, o padrão relativo 'dados/render' caía em /app/backend/dados/render, fora do volume, e cada deploy
+      # apagava as fotos e vídeos prontos (a base do /estender, do /continuar e do /fotoedit) — visto em 01/12/2026
+      RENDER_DIR: /app/dados/render
     volumes:
       - bella-audios:/app/dados/bella-audios
       - bella-biblioteca:/app/dados/biblioteca
