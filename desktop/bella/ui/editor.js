@@ -10,6 +10,7 @@
                      | "editor_aparar" (trilha, i, ini, fim, pos) | "editor_fechar_espaco" (trilha, t, som) | "editor_importar"
                      | "editor_gerar" (trilha, a, texto, modo, duracao) | "editor_esquecer" (id)
                      | "editor_imagem_espaco" (trilha, a) | "editor_imagem_tirar" (trilha, a)
+                     | "editor_importar" (t) | "editor_misturar" (i, opacidade)
                      | "editor_som" (i, volume, mudo, apagar) | "editor_desfazer" | "editor_base" | "editor_exportar"}
    C# → tela  {tipo: "editor_projeto" | "editor_progresso" | "editor_resposta"} */
 (function () {
@@ -62,6 +63,7 @@
         if (pular || Math.abs(v.currentTime - alvo.dentro) > (tocando ? 0.3 : 0.04)) { try { v.currentTime = alvo.dentro; } catch (e) { } }
         if (tocando && t < durImagem) { if (v.paused) v.play().catch(() => { }); } else if (!v.paused) v.pause();
       } else if (!v.paused) v.pause();
+      if (k && alvo) v.style.opacity = alvo.c.opacidade > 0 && alvo.c.opacidade < 1 ? alvo.c.opacidade : 1;      // a mistura do trecho de cima
       if (k) v.hidden = !alvo; else v.classList.toggle("vazio", !alvo);      // a linha de cima cobre a de baixo; espaço vazio é preto
     }
     p.som.forEach((s, i) => {
@@ -197,7 +199,9 @@
     if (imagemEscolhida >= p.imagem.length) imagemEscolhida = -1;
     const trecho = p.imagem[imagemEscolhida];
     $("ed-img-painel").hidden = !trecho;
-    if (trecho) { $("ed-img-nome").textContent = "Trecho do Vídeo " + (trecho.trilha ? 2 : 1) + " · " + fmt(trecho.pos) + " a " + fmt(trecho.pos + trecho.fim - trecho.ini) + " · " + (trecho.fim - trecho.ini).toFixed(1) + " s"; $("ed-apagar-img").disabled = p.imagem.length < 2; }
+    if (trecho) { $("ed-img-nome").textContent = "Trecho do Vídeo " + (trecho.trilha ? 2 : 1) + " · " + fmt(trecho.pos) + " a " + fmt(trecho.pos + trecho.fim - trecho.ini) + " · " + (trecho.fim - trecho.ini).toFixed(1) + " s"; $("ed-apagar-img").disabled = p.imagem.length < 2;
+      const mistura = trecho.opacidade > 0 && trecho.opacidade < 1 ? Math.round(trecho.opacidade * 100) : 100;
+      $("ed-mistura-caixa").hidden = !trecho.trilha; $("ed-mistura").value = mistura; $("ed-mistura-valor").textContent = mistura + "%"; }
     painelDoEspaco();
     const painel = $("ed-som-painel"), c = p.som[somEscolhido];
     painel.hidden = !c;
@@ -303,7 +307,9 @@
   $("ed-aparar-fim").onclick = () => cortar(t, dur);
   $("ed-desfazer").onclick = () => { if (!ocupado) { parar(); C.enviar("editor_desfazer"); } };
   $("ed-fatiar").onclick = () => { if (ocupado || !p) return; parar(); resposta(""); C.enviar("editor_fatiar", { t: t, imagem: $("ed-alvo-imagem").checked, som: $("ed-alvo-som").checked }); };
-  $("ed-importar").onclick = () => { if (ocupado || !p) return; parar(); resposta(""); C.enviar("editor_importar"); };
+  $("ed-importar").onclick = () => { if (ocupado || !p) return; parar(); resposta(""); C.enviar("editor_importar", { t: t }); };
+  $("ed-mistura").oninput = () => { $("ed-mistura-valor").textContent = $("ed-mistura").value + "%"; vid(1).style.opacity = $("ed-mistura").value / 100; };
+  $("ed-mistura").onchange = () => { if (imagemEscolhida >= 0 && !ocupado) C.enviar("editor_misturar", { i: imagemEscolhida, opacidade: $("ed-mistura").value / 100 }); };
   // ── A caixinha do espaço vazio: o texto e os comandos, flutuando em cima do espaço escolhido ──
   for (let s = 3; s <= 15; s++) { const o = el("option", null, s + " s"); o.value = s; if (s === 6) o.selected = true; $("ed-gerar-dur").appendChild(o); }
   function painelDoEspaco() {

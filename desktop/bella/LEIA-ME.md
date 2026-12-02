@@ -129,8 +129,12 @@ do Estúdio também tem o seu botão **Editar**, ao lado do título “Vídeo ba
   O espaço fica marcado como “gerando” e o trecho entra nele sozinho quando ficar pronto. Como o trecho raramente sai
   com o tamanho exato do espaço, o que vem depois naquela linha (e o som que começa depois) acompanha. O trecho é um
   rascunho: não vai para o chat nem para a Galeria. Se a geração falhar, **Esquecer o pedido** libera o espaço.
-- **Trazer vídeo:** copia outro .mp4 do computador para dentro do projeto; ele entra no fim do Vídeo 1, com o som
-  dele num clipe separado. Um vídeo de outra proporção ganha faixas pretas, sem deformar.
+- **Trazer vídeo ou música:** copia para dentro do projeto outro .mp4 ou um arquivo de áudio (mp3, wav, m4a, aac,
+  ogg, flac), no ponto em que a agulha está. O vídeo entra no Vídeo 1 se ali estiver livre; senão, no Vídeo 2; o som
+  dele vem num clipe separado. A música entra numa linha de som livre. Um vídeo de outra proporção ganha faixas
+  pretas, sem deformar.
+- **Mistura:** um trecho do Vídeo 2 cobre o Vídeo 1; clicando nele, o controle **Mistura** deixa o trecho meio
+  transparente (por exemplo 50%), e os dois vídeos aparecem um sobre o outro, na prévia e no vídeo final.
 - **Cortar:** pare no ponto, **Marcar início** e **Marcar fim** (teclas I e O), escolha Imagem, Som ou os dois e
   **Cortar**. **Aparar início** e **Aparar fim** removem o que vem antes ou depois do ponto atual. **Desfazer** volta.
 - **Com a mão:** cada trecho, da imagem e do som, tem uma alça em cada borda: arrastar encurta ou estica de volta (até

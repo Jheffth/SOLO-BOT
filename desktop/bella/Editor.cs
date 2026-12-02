@@ -23,6 +23,7 @@ namespace Bella {
         public string arquivo; public double ini, fim;
         public double pos;            // onde o trecho começa na linha do tempo (pode haver espaço vazio antes dele)
         public int trilha;            // 0: a linha de vídeo de baixo; 1: a de cima, que cobre a de baixo enquanto dura
+        public double opacidade=1;    // na linha de cima: 1 cobre o de baixo; menos que isso mistura os dois
     }
     public sealed class ClipeSom {
         public string arquivo; public double ini, fim, pos; public double volume=1; public bool mudo;
@@ -62,6 +63,7 @@ namespace Bella {
         public static ProjetoEdicao Atualizar(ProjetoEdicao p) {
             if(p.pendentes==null) p.pendentes=new List<TrechoPendente>();
             if(p.imagens==null) p.imagens=new List<ImagemDeEspaco>();
+            foreach(var c in p.imagem) if(c.opacidade<=0) c.opacidade=1;
             if(p.versao>=2) return p;
             double s=0;
             foreach(var c in p.imagem) { c.pos=s; c.trilha=0; s+=c.fim-c.ini; }
@@ -88,8 +90,8 @@ namespace Bella {
                 double s=c.pos, e=Fim(c);
                 if(e<=a) { novo.Add(c); continue; }
                 if(s>=b) { c.pos=s-corte; novo.Add(c); continue; }
-                if(a-s>=Minimo) novo.Add(new ClipeImagem { arquivo=c.arquivo, ini=c.ini, fim=c.ini+(a-s), pos=s, trilha=c.trilha });
-                if(e-b>=Minimo) novo.Add(new ClipeImagem { arquivo=c.arquivo, ini=c.ini+(b-s), fim=c.fim, pos=a, trilha=c.trilha });
+                if(a-s>=Minimo) novo.Add(new ClipeImagem { arquivo=c.arquivo, ini=c.ini, fim=c.ini+(a-s), pos=s, trilha=c.trilha, opacidade=c.opacidade });
+                if(e-b>=Minimo) novo.Add(new ClipeImagem { arquivo=c.arquivo, ini=c.ini+(b-s), fim=c.fim, pos=a, trilha=c.trilha, opacidade=c.opacidade });
             }
             if(novo.Count==0) throw new InvalidOperationException("O corte tiraria a imagem inteira.");
             p.imagem=novo; Ordenar(p);
@@ -104,8 +106,8 @@ namespace Bella {
                 foreach(var c in p.imagem) {
                     if(t-c.pos<0.1 || Fim(c)-t<0.1) { novo.Add(c); continue; }
                     double meio=c.ini+(t-c.pos);
-                    novo.Add(new ClipeImagem { arquivo=c.arquivo, ini=c.ini, fim=meio, pos=c.pos, trilha=c.trilha });
-                    novo.Add(new ClipeImagem { arquivo=c.arquivo, ini=meio, fim=c.fim, pos=t, trilha=c.trilha });
+                    novo.Add(new ClipeImagem { arquivo=c.arquivo, ini=c.ini, fim=meio, pos=c.pos, trilha=c.trilha, opacidade=c.opacidade });
+                    novo.Add(new ClipeImagem { arquivo=c.arquivo, ini=meio, fim=c.fim, pos=t, trilha=c.trilha, opacidade=c.opacidade });
                     feitos++;
                 }
                 p.imagem=novo; Ordenar(p);
@@ -223,6 +225,18 @@ namespace Bella {
             else if(livre(pos)) destino=pos;
             else destino=bordas.Where(livre).OrderBy(x=>Math.Abs(x-pos)).First();      // o fim do último trecho está sempre livre
             c.pos=Math.Max(0,destino); c.trilha=trilha; Ordenar(p);
+        }
+        /// <summary>O trecho [pos,pos+len] cabe na linha sem ficar por cima de outro?</summary>
+        public static bool Cabe(ProjetoEdicao p,int trilha,double pos,double len) {
+            Atualizar(p);
+            return pos>=0 && !p.imagem.Any(o=>o.trilha==trilha && pos<Fim(o)-1e-6 && o.pos<pos+len-1e-6);
+        }
+        /// <summary>A mistura de um trecho da linha de cima: 1 cobre o de baixo, 0.5 mostra metade de cada um.</summary>
+        public static void Misturar(ProjetoEdicao p,int indice,double opacidade) {
+            Atualizar(p);
+            if(indice<0 || indice>=p.imagem.Count) throw new InvalidOperationException("Esse trecho da imagem não existe mais.");
+            if(Double.IsNaN(opacidade)) throw new InvalidOperationException("Ajuste inválido.");
+            p.imagem[indice].opacidade=Math.Max(0.05,Math.Min(1,opacidade));
         }
         /// <summary>Apaga um trecho da imagem. O lugar dele fica vazio (para fechar, use FecharEspaco).</summary>
         public static void ApagarImagem(ProjetoEdicao p,int indice) {
@@ -356,7 +370,7 @@ namespace Bella {
                 // A linha de cima cobre a de baixo enquanto cada trecho dela dura.
                 for(int k=0;k<cima.Count;k++) {
                     var c=cima[k];
-                    g.Append("["+indice(c.arquivo)+":v:0]trim=start="+N(c.ini)+":end="+N(c.fim)+",setpts=PTS-STARTPTS,"+medida+",setpts=PTS+"+N(c.pos)+"/TB[o"+k+"];");
+                    g.Append("["+indice(c.arquivo)+":v:0]trim=start="+N(c.ini)+":end="+N(c.fim)+",setpts=PTS-STARTPTS,"+medida+(c.opacidade<0.995 ? ",format=yuva420p,colorchannelmixer=aa="+N(c.opacidade) : "")+",setpts=PTS+"+N(c.pos)+"/TB[o"+k+"];");
                     g.Append("[b"+k+"][o"+k+"]overlay=eof_action=pass:enable='between(t,"+N(c.pos)+","+N(Fim(c))+")'"+(k==cima.Count-1 ? "[v]" : "[b"+(k+1)+"]")+";");
                 }
             }
@@ -438,6 +452,19 @@ namespace Bella {
             } catch { return null; }
             finally { try { if(File.Exists(jpg)) File.Delete(jpg); } catch { } }
         }
+        /// <summary>Traz o som de um arquivo de áudio (mp3, wav, m4a…) ou de um vídeo para dentro do projeto, como AAC num
+        /// .mp4 só de som (o mesmo tipo de arquivo das outras fontes). Devolve a duração dele.</summary>
+        public static async Task<FonteEdicao> TrazerSom(string origem,string destino) {
+            var r=await Rodar("-i \""+origem+"\" -vn -map 0:a:0 -c:a aac -b:a 192k -movflags +faststart \""+destino+"\"",null,900);
+            if(r.Item1!=0 || !File.Exists(destino) || new FileInfo(destino).Length<500) {
+                try { if(File.Exists(destino)) File.Delete(destino); } catch { }
+                throw new InvalidOperationException("Não consegui ler o som desse arquivo.");
+            }
+            var lido=await Rodar("-i \""+destino+"\"",null,60);
+            var d=Regex.Match(lido.Item2,@"Duration: (\d+):(\d\d):(\d\d(?:\.\d+)?)");
+            if(!d.Success) { try { File.Delete(destino); } catch { } throw new InvalidOperationException("Não consegui ler o som desse arquivo."); }
+            return new FonteEdicao { duracao=Int32.Parse(d.Groups[1].Value)*3600+Int32.Parse(d.Groups[2].Value)*60+Double.Parse(d.Groups[3].Value,CultureInfo.InvariantCulture), som=true };
+        }
         /// <summary>Duração, taxa, tamanho, quadros por segundo e se tem som (lidos do cabeçalho que o FFmpeg imprime).</summary>
         public static async Task<FonteEdicao> Ler(string arquivo,ProjetoEdicao medidas=null) {
             var r=await Rodar("-i \""+arquivo+"\"",null,60);
@@ -513,6 +540,12 @@ namespace Bella {
         /// Abrir esse vídeo no editor é abrir o projeto, com o som que ainda sobra e tudo o que já foi editado.</summary>
         public ProjetoEdicao DoServidor(int id) {
             return Todos().Where(p=>Edicao.Pertence(p,id) && p.origem!="render:"+id).OrderByDescending(p=>p.alterado).FirstOrDefault();
+        }
+        /// <summary>O nome da próxima fonte livre do projeto (fonte1.mp4, fonte2.mp4…), sem criar o arquivo.</summary>
+        public string ProximaFonte(ProjetoEdicao p) {
+            string pasta=Pasta(p.id); Directory.CreateDirectory(pasta);
+            int n=1; while(File.Exists(Path.Combine(pasta,"fonte"+n+".mp4"))) n++;
+            return "fonte"+n+".mp4";
         }
         static readonly Regex Imagem=new Regex(@"^imagem\d{1,3}\.jpg$");
         /// <summary>Guarda no projeto uma imagem (JPEG) carregada num espaço vazio: imagem1.jpg, imagem2.jpg… Devolve o nome.</summary>
@@ -604,7 +637,8 @@ namespace Bella {
                     case "editor_mover_imagem": Mudar(p=>Edicao.MoverImagem(p,Vista.Inteiro(d,"i") ?? -1,Numero(d,"pos"),Vista.Inteiro(d,"trilha") ?? 0,Numero(d,"ima"))); break;
                     case "editor_apagar_imagem": Mudar(p=>Edicao.ApagarImagem(p,Vista.Inteiro(d,"i") ?? -1)); break;
                     case "editor_mover_som": Mudar(p=>Edicao.MoverSom(p,Vista.Inteiro(d,"i") ?? -1,Numero(d,"pos"),Vista.Inteiro(d,"trilha") ?? -1)); break;
-                    case "editor_importar": await Importar(); break;
+                    case "editor_importar": await Importar(Numero(d,"t")); break;
+                    case "editor_misturar": Mudar(p=>Edicao.Misturar(p,Vista.Inteiro(d,"i") ?? -1,Numero(d,"opacidade"))); break;
                     case "editor_gerar": await GerarNoEspaco(Vista.Inteiro(d,"trilha") ?? 0,Numero(d,"a"),Vista.Texto(d,"texto"),Vista.Texto(d,"modo"),Vista.Inteiro(d,"duracao") ?? 0); break;
                     case "editor_imagem_espaco": await ImagemNoEspaco(Vista.Inteiro(d,"trilha") ?? 0,Numero(d,"a")); break;
                     case "editor_imagem_tirar": { int k=Vista.Inteiro(d,"trilha") ?? 0; double a=Numero(d,"a"); Mudar(p=>p.imagens.RemoveAll(x=>x.trilha==k && Math.Abs(x.a-a)<0.05)); break; }
@@ -664,34 +698,57 @@ namespace Bella {
         }
         /// <summary>Traz outro vídeo do computador para dentro do projeto: ele entra no fim da linha de baixo, com o som dele
         /// num clipe separado. Dali é só arrastar para onde quiser (inclusive para a linha de cima).</summary>
-        async Task Importar() {
+        async Task Importar(double t) {
             if(atual==null) throw new InvalidOperationException("Abra um vídeo no editor antes.");
             if(ocupado) throw new InvalidOperationException("Espere a renderização terminar.");
             string escolhido;
-            using(var dialogo=new OpenFileDialog { Title="Trazer um vídeo para este projeto",Filter="Vídeo MP4|*.mp4",CheckFileExists=true,
+            using(var dialogo=new OpenFileDialog { Title="Trazer um vídeo ou uma música para este projeto",Filter="Vídeo ou áudio|*.mp4;*.mp3;*.wav;*.m4a;*.aac;*.ogg;*.flac|Vídeo MP4|*.mp4|Áudio|*.mp3;*.wav;*.m4a;*.aac;*.ogg;*.flac",CheckFileExists=true,
                 InitialDirectory=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures),"Solo Camarim") }) {
                 if(dialogo.ShowDialog(dono)!=DialogResult.OK) { Postar(); return; }
                 escolhido=dialogo.FileName;
             }
-            if(new FileInfo(escolhido).Length<12 || !Midias.Confere(escolhido,"mp4")) throw new InvalidOperationException("Esse arquivo não é um vídeo .mp4.");
-            if(atual.fontes.Count>=60) throw new InvalidOperationException("Este projeto já tem vídeos demais.");
+            long tamanho=new FileInfo(escolhido).Length;
+            if(tamanho<12) throw new InvalidOperationException("Esse arquivo está vazio.");
+            if(tamanho>500L*1024*1024) throw new InvalidOperationException("O arquivo passa de 500 MB.");
+            if(atual.fontes.Count>=60) throw new InvalidOperationException("Este projeto já tem arquivos demais.");
+            if(Double.IsNaN(t) || t<0) t=0;
             ocupado=true;
             try {
-                tela.Postar(new {tipo="editor_progresso",oque="Trazendo o vídeo para o projeto…",pct=-1.0});
+                tela.Postar(new {tipo="editor_progresso",oque="Trazendo o arquivo para o projeto…",pct=-1.0});
                 string antes=json.Serialize(atual);
                 var copia=json.Deserialize<ProjetoEdicao>(antes);
-                string fonte=await Task.Run(()=>Projetos.Adicionar(copia,escolhido));
-                FonteEdicao lido;
-                try { lido=await Ffmpeg.Ler(Path.Combine(Projetos.Pasta(copia.id),fonte)); }
-                catch { try { File.Delete(Path.Combine(Projetos.Pasta(copia.id),fonte)); } catch { } throw; }
+                string pasta=Projetos.Pasta(copia.id);
+                bool video=escolhido.EndsWith(".mp4",StringComparison.OrdinalIgnoreCase) && Midias.Confere(escolhido,"mp4");
+                string fonte=null; FonteEdicao lido=null;
+                if(video) {
+                    fonte=await Task.Run(()=>Projetos.Adicionar(copia,escolhido));
+                    try { lido=await Ffmpeg.Ler(Path.Combine(pasta,fonte)); }
+                    catch { try { File.Delete(Path.Combine(pasta,fonte)); } catch { } video=false; }      // um .mp4 só com som entra como áudio
+                }
+                if(!video) {
+                    fonte=Projetos.ProximaFonte(copia);
+                    lido=await Ffmpeg.TrazerSom(escolhido,Path.Combine(pasta,fonte));
+                }
                 copia.fontes[fonte]=lido;
-                double pos=Edicao.DuracaoImagem(copia);
-                copia.imagem.Add(new ClipeImagem { arquivo=fonte, ini=0, fim=lido.duracao, pos=pos, trilha=0 });
-                if(lido.som) copia.som.Add(new ClipeSom { arquivo=fonte, ini=0, fim=lido.duracao, pos=pos, trilha=Edicao.LinhaDeSomLivre(copia,pos,lido.duracao) });
+                string onde;
+                if(video) {
+                    // no ponto da agulha: na linha de baixo se ali estiver livre; senão na de cima; senão no fim da de baixo
+                    int trilha=Edicao.Cabe(copia,0,t,lido.duracao) ? 0 : Edicao.Cabe(copia,1,t,lido.duracao) ? 1 : 0;
+                    double pos=Edicao.Cabe(copia,trilha,t,lido.duracao) ? t : Edicao.FimDaLinha(copia,0);
+                    copia.imagem.Add(new ClipeImagem { arquivo=fonte, ini=0, fim=lido.duracao, pos=pos, trilha=trilha });
+                    if(lido.som) copia.som.Add(new ClipeSom { arquivo=fonte, ini=0, fim=lido.duracao, pos=pos, trilha=Edicao.LinhaDeSomLivre(copia,pos,lido.duracao) });
+                    Edicao.Atualizar(copia); copia.imagem=copia.imagem.OrderBy(c=>c.pos).ThenBy(c=>c.trilha).ToList();
+                    onde="O vídeo entrou no Vídeo "+(trilha+1)+", em "+pos.ToString("0.#")+" s ("+lido.duracao.ToString("0.#")+" s"+(lido.som ? ", com o som dele num clipe separado" : ", sem som")+")."
+                        +(trilha==1 ? " Ele cobre o Vídeo 1; clique nele para escolher a mistura." : "")+" Arraste para onde quiser.";
+                } else {
+                    int linha=Edicao.LinhaDeSomLivre(copia,t,lido.duracao);
+                    copia.som.Add(new ClipeSom { arquivo=fonte, ini=0, fim=lido.duracao, pos=t, trilha=linha });
+                    onde="O áudio entrou no Som "+(linha+1)+", em "+t.ToString("0.#")+" s ("+lido.duracao.ToString("0.#")+" s). Arraste para onde quiser; clique nele para o volume.";
+                }
                 Projetos.Salvar(copia);
                 desfazer.Add(antes); if(desfazer.Count>40) desfazer.RemoveAt(0);
                 atual=copia; Postar();
-                tela.Postar(new {tipo="editor_resposta",ok=true,texto="O vídeo entrou no fim do projeto ("+lido.duracao.ToString("0.#")+" s"+(lido.som ? ", com o som dele num clipe separado" : ", sem som")+"). Arraste para onde quiser, inclusive para a linha de cima."});
+                tela.Postar(new {tipo="editor_resposta",ok=true,texto=onde});
             } finally { ocupado=false; }
         }
         /// <summary>Gerar num espaço vazio da linha (ou no fim dela). As outras linhas não contam, e o vídeo base do Estúdio não é

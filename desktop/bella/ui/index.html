@@ -656,7 +656,7 @@
           <button class="btn mini" id="ed-aparar-inicio" type="button" title="Remove tudo antes do ponto atual">Aparar início</button>
           <button class="btn mini" id="ed-aparar-fim" type="button" title="Remove tudo depois do ponto atual">Aparar fim</button>
           <button class="btn mini" id="ed-desfazer" type="button" disabled title="Desfaz a última mudança (Ctrl + Z)">Desfazer</button>
-          <button class="btn mini" id="ed-importar" type="button" title="Traz outro vídeo do computador para dentro deste projeto">Trazer vídeo</button>
+          <button class="btn mini" id="ed-importar" type="button" title="Traz outro vídeo ou uma música do computador para este projeto, no ponto em que a agulha está">Trazer vídeo ou música</button>
         </div>
         <div class="ed-trilhas" id="ed-trilhas">
           <div class="ed-trilha"><span title="A linha de cima cobre a de baixo enquanto o trecho dela dura">Vídeo 2</span><div class="ed-faixa" id="ed-imagem-1"></div></div>
@@ -689,6 +689,7 @@
         <div class="ed-som-painel" id="ed-img-painel" hidden>
           <b id="ed-img-nome"></b>
           <span>Arraste as bordas para encurtar ou esticar; arraste o meio para mudar de lugar ou de linha. Ele fica onde for solto.</span>
+          <label id="ed-mistura-caixa" hidden title="100%: cobre o vídeo de baixo. Menos que isso: os dois aparecem misturados">Mistura <input type="range" id="ed-mistura" min="5" max="100" step="5" value="100" aria-label="Mistura do trecho de cima com o de baixo"><span id="ed-mistura-valor">100%</span></label>
           <button class="btn mini perigo" id="ed-apagar-img" type="button" title="Apaga o trecho e deixa o lugar dele vazio (Delete)">Apagar este trecho</button>
         </div>
         <div class="ed-som-painel" id="ed-som-painel" hidden>
