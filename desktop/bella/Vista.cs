@@ -9,7 +9,8 @@ namespace Bella {
     // UMA TELA EM HTML (pasta "ui") dentro de um WebView2, trancada:
     //   · só abre https://bella.local/ (a pasta ui mapeada); qualquer outro endereço é barrado;
     //   · sem janelas novas, sem menus do navegador, sem zoom, sem permissões (câmera, local…);
-    //   · só aceita mensagens vindas da própria página.
+    //   · só aceita mensagens vindas da própria página;
+    //   · a mídia do Estúdio vem de uma segunda pasta virtual (https://midia.camarim.local/), só para <img> e <video>.
     // O que chega antes da página dizer "pronto" fica numa fila e vai depois.
     sealed class Vista {
         public const string Origem="https://bella.local/";
@@ -22,7 +23,7 @@ namespace Bella {
 
         public Vista(WebView2 controle) { web=controle; }
 
-        public async Task Iniciar(CoreWebView2Environment ambiente,string pastaUi,string pagina) {
+        public async Task Iniciar(CoreWebView2Environment ambiente,string pastaUi,string pagina,string pastaMidia=null) {
             await web.EnsureCoreWebView2Async(ambiente);
             var core=web.CoreWebView2;
             core.Settings.AreDevToolsEnabled=false;
@@ -33,6 +34,7 @@ namespace Bella {
             core.Settings.IsPasswordAutosaveEnabled=false;
             core.Settings.IsGeneralAutofillEnabled=false;
             core.SetVirtualHostNameToFolderMapping("bella.local",pastaUi,CoreWebView2HostResourceAccessKind.Deny);
+            if(pastaMidia!=null) core.SetVirtualHostNameToFolderMapping(Midias.Host,pastaMidia,CoreWebView2HostResourceAccessKind.DenyCors);
             core.NavigationStarting+=(s,e)=>{ if(!(e.Uri ?? "").StartsWith(Origem,StringComparison.Ordinal)) e.Cancel=true; };
             core.NewWindowRequested+=(s,e)=>{ e.Handled=true; };
             core.PermissionRequested+=(s,e)=>{ e.State=CoreWebView2PermissionState.Deny; };
@@ -42,6 +44,16 @@ namespace Bella {
                 Dictionary<string,object> d;
                 try { d=json.Deserialize<Dictionary<string,object>>(e.WebMessageAsJson); } catch { return; }
                 if(d==null) return;
+                // Arquivos soltos na tela: o caminho vem do WebView2 (objeto do arquivo), nunca do texto da mensagem.
+                d.Remove("_arquivos");
+                try {
+                    var extras=e.AdditionalObjects;
+                    if(extras!=null && extras.Count>0) {
+                        var caminhos=new List<string>();
+                        foreach(var extra in extras) { var arquivo=extra as CoreWebView2File; if(arquivo!=null && !String.IsNullOrEmpty(arquivo.Path)) caminhos.Add(arquivo.Path); }
+                        if(caminhos.Count>0) d["_arquivos"]=caminhos.ToArray();
+                    }
+                } catch { }
                 if(Texto(d,"acao")=="pronto") {
                     pronto=true;
                     foreach(var m in fila) core.PostWebMessageAsJson(m);

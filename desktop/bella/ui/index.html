@@ -3,9 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self'; script-src 'self'; connect-src 'none'; media-src 'self' data: blob:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob: https://midia.camarim.local; style-src 'self'; script-src 'self'; connect-src 'none'; media-src 'self' data: blob: https://midia.camarim.local">
 <title>Solo Camarim</title>
 <link rel="stylesheet" href="bella.css">
+<link rel="stylesheet" href="estudio.css">
 </head>
 <body>
 
@@ -89,8 +90,85 @@
   </section>
 
   <section class="pagina pg-estudio" id="pg-estudio" data-pagina="estudio" aria-label="Estúdio" hidden>
-    <header class="pagina-topo"><div><h2>Estúdio</h2><p>Fotos e vídeos das modelos pelo Solo Render.</p></div></header>
-    <div class="pagina-corpo" id="estudio-corpo"><p class="em-breve">O Estúdio está sendo montado.</p></div>
+    <header class="pagina-topo">
+      <div><h2>Estúdio</h2><p>Fotos e vídeos das modelos pelo Solo Render: a fila fica no servidor e o seu PC gera.</p></div>
+      <div class="est-topo">
+        <label class="est-campo"><span>Modelo</span><select id="est-modelo" aria-label="Modelo selecionada"><option value="">Carregando…</option></select></label>
+        <label class="est-chave" title="Com o autorender ligado, os prompts criados na Conversa viram foto sozinhos e as ações do Estúdio entram na fila."><span>Autorender</span><input type="checkbox" class="sw" id="est-autorender"></label>
+        <span class="est-fila-estado" id="est-fila-estado" role="status">Consultando a fila…</span>
+      </div>
+    </header>
+    <div class="est-aviso" id="est-aviso" role="alert" hidden></div>
+    <div class="est-grade" id="est-grade">
+      <section class="est-col est-base" aria-label="Mídia base">
+        <h3>Mídia base</h3>
+        <div class="est-soltar" id="est-soltar" tabindex="0" role="button" aria-label="Arraste ou escolha uma foto ou um vídeo .mp4">
+          <b>Arraste uma foto ou um .mp4</b>
+          <small>A foto vira a foto base; o vídeo vira o vídeo base.</small>
+          <span class="btn" id="est-escolher">Escolher arquivo</span>
+        </div>
+        <input class="est-entrada" id="est-descricao" maxlength="1500" placeholder="Para vídeo: o que acontece nele (opcional)" aria-label="Descrição do vídeo enviado" autocomplete="off">
+        <p class="est-enviando" id="est-enviando" role="status" hidden>Enviando…</p>
+        <h4>Foto base <small id="est-base-id"></small></h4>
+        <div class="est-quadro" id="est-base-quadro"><img id="est-base-img" alt="Foto base" hidden><span class="est-vazio" id="est-base-vazio">Nenhuma foto base</span></div>
+        <h4>Vídeo base <small id="est-video-id"></small></h4>
+        <div class="est-quadro" id="est-video-quadro"><video id="est-video" controls playsinline preload="metadata" hidden></video><span class="est-vazio" id="est-video-vazio">Nenhum vídeo base</span></div>
+      </section>
+
+      <section class="est-col est-centro" aria-label="Ações">
+        <div class="est-abas" role="tablist" aria-label="O que fazer">
+          <button type="button" role="tab" data-est-aba="acoes" aria-selected="true" aria-controls="est-aba-acoes">Ações</button>
+          <button type="button" role="tab" data-est-aba="story" aria-selected="false" aria-controls="est-aba-story">Story</button>
+        </div>
+        <div class="est-aba" id="est-aba-acoes" role="tabpanel">
+          <label class="est-rotulo" for="est-texto">O que deve acontecer?</label>
+          <textarea id="est-texto" rows="4" maxlength="1500" placeholder="Ex.: ela vira de costas e olha por cima do ombro, a câmera não se move"></textarea>
+          <div class="est-duracao">
+            <label for="est-dur">Duração do trecho <b id="est-dur-valor">6 s</b></label>
+            <input type="range" id="est-dur" min="3" max="15" step="1" value="6" aria-label="Duração em segundos">
+            <div class="extremos"><span>3 s</span><span>15 s</span></div>
+          </div>
+          <div class="est-botoes" id="est-botoes">
+            <button class="btn pri est-acao" type="button" data-comando="animafoto" data-exige="1" title="Anima a foto base. Ex.: ela vira de costas, a câmera não se move"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9.5v5l4.5-2.5z"/></svg>Animar</button>
+            <button class="btn est-acao" type="button" data-comando="estender" data-exige="1" title="Continua o vídeo base com o que você escrever. Ex.: ela olha por cima do ombro"><svg viewBox="0 0 24 24"><path d="M4 12h12M12 6l6 6-6 6M20 5v14"/></svg>Estender</button>
+            <button class="btn est-acao" type="button" data-comando="continuar" title="A IA escreve o próximo trecho pela história do vídeo. O texto é opcional (uma ideia)."><svg viewBox="0 0 24 24"><path d="M12 3l1.8 4.6L18 9.4l-4.2 1.8L12 16l-1.8-4.8L6 9.4l4.2-1.8zM18.5 15.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/></svg>Continuar</button>
+            <button class="btn est-acao" type="button" data-comando="corte" title="Troca de câmera: mesma cena de outro ângulo. O texto é opcional (ex.: close no rosto)."><svg viewBox="0 0 24 24"><path d="M4 8h3l1.5-2h7L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.2"/></svg>Corte de câmera</button>
+            <button class="btn est-acao" type="button" data-comando="fotoedit" data-exige="1" title="Edita a foto base. Ex.: sentada no balcão da cozinha"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/></svg>Editar foto</button>
+          </div>
+          <p class="est-dica" id="est-dica">Animar, Estender e Editar foto precisam do texto. Continuar e Corte de câmera aceitam o campo vazio: a IA decide.</p>
+          <p class="est-resposta" id="est-resposta" role="status" hidden></p>
+          <div class="est-pessoa">
+            <h4>Adicionar pessoa <small>na foto base</small></h4>
+            <div class="est-pessoa-linha">
+              <div class="est-pessoa-foto" id="est-pessoa-soltar" tabindex="0" role="button" aria-label="Arraste ou escolha a foto da pessoa">
+                <img id="est-pessoa-img" alt="Foto da pessoa" hidden><span id="est-pessoa-vazio"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 20a6 6 0 0 1 12 0M18 8v6M15 11h6"/></svg></span>
+              </div>
+              <div class="est-pessoa-campos">
+                <small id="est-pessoa-nome">Arraste a foto da pessoa para o quadro, ou escolha o arquivo.</small>
+                <input class="est-entrada" id="est-pessoa-texto" maxlength="1500" placeholder="Onde fica e o que faz (opcional): sentado ao lado dela no sofá" aria-label="Onde a pessoa fica e o que faz" autocomplete="off">
+                <div class="est-pessoa-acoes">
+                  <button class="btn" id="est-pessoa-escolher" type="button">Escolher foto</button>
+                  <button class="btn" id="est-pessoa-tirar" type="button" hidden>Tirar</button>
+                  <button class="btn pri" id="est-pessoa-enviar" type="button" disabled>Adicionar pessoa</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="est-aba" id="est-aba-story" role="tabpanel" hidden><p class="em-breve">O Story chega em breve.</p></div>
+      </section>
+
+      <section class="est-col est-saida" aria-label="Fila e resultados">
+        <h3>Fila <small id="est-fila-conta"></small></h3>
+        <div class="est-lista" id="est-fila"><p class="est-nada">Nada na fila.</p></div>
+        <div class="est-titulo-linha"><h3>Resultados</h3><button class="btn mini" id="est-pasta" type="button" title="Abre a pasta Imagens\Solo Camarim"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Abrir pasta</button></div>
+        <div class="est-lista" id="est-resultados"><p class="est-nada">Os resultados aparecem aqui.</p></div>
+      </section>
+    </div>
+    <footer class="est-tempo" aria-label="Linha do tempo do vídeo atual">
+      <h3>Linha do tempo <small id="est-tempo-total"></small></h3>
+      <div class="est-trechos" id="est-trechos"><span class="est-nada">Sem vídeo base. Anime uma foto para começar.</span></div>
+    </footer>
   </section>
 
   <section class="pagina pg-prompts lateral" id="lateral" data-pagina="prompts" aria-label="Prompts" hidden>
@@ -422,6 +500,18 @@
     </div>
   </div>
 
+  <!-- ─── Visor: a foto ou o vídeo em tamanho grande (Estúdio e Galeria) ─── -->
+  <div class="modal" id="visor" hidden>
+    <div class="modal-caixa visor-caixa" role="dialog" aria-labelledby="visor-titulo">
+      <header class="captura-topo">
+        <div><h2 id="visor-titulo">Resultado</h2><small id="visor-detalhe"></small></div>
+        <button class="icobtn" id="visor-fechar" type="button" title="Fechar (Esc)" aria-label="Fechar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </header>
+      <div class="visor-midia" id="visor-midia"></div>
+      <div class="captura-acoes" id="visor-acoes"></div>
+    </div>
+  </div>
+
   <!-- ─── Recorte da foto ─── -->
   <div class="modal" id="modal-recorte" hidden>
     <div class="modal-caixa">
@@ -459,5 +549,6 @@
 <script src="ferramentas-dados.js"></script>
 <script src="ferramentas.js"></script>
 <script src="frames.js"></script>
+<script src="estudio.js"></script>
 </body>
 </html>

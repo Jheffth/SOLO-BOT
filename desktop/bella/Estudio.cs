@@ -1,0 +1,691 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+using System.Windows.Forms;
+
+namespace Bella {
+    // SOLO CAMARIM — Estúdio, Galeria e Vozes.
+    // A tela não tem a chave: ela pede pela ponte (postMessage) e quem fala com o Solo Bot é este arquivo.
+    // Tudo passa pelo Solo Render (fila na VPS + agente no PC); nada aqui conversa com o ComfyUI.
+    // A mídia é baixada com a chave no cabeçalho para Imagens\Solo Camarim\AAAA-MM-DD e a tela a exibe por uma
+    // pasta virtual do WebView2 (https://midia.camarim.local/). A chave nunca vai em URL.
+
+    public sealed class EstudioNegado : InvalidOperationException { public EstudioNegado(string m) : base(m) { } }
+
+    /// <summary>As rotas /api/bella/estudio/* e /api/bella/vozes/*: JSON, envio em corpo binário e download para arquivo.</summary>
+    public sealed class ClienteEstudio : IDisposable {
+        readonly HttpClient http;
+        readonly string server,key;
+        public ClienteEstudio(string url,string credential,HttpMessageHandler handler=null) {
+            Settings.Validate(url,credential); server=url.TrimEnd('/'); key=credential;
+            // Não encaminha a chave a outro domínio por redirecionamento.
+            http=new HttpClient(handler ?? new HttpClientHandler { AllowAutoRedirect=false });
+            http.Timeout=Timeout.InfiniteTimeSpan;
+        }
+        HttpRequestMessage Pedido(HttpMethod metodo,string caminho) {
+            var r=new HttpRequestMessage(metodo,server+caminho);
+            r.Headers.Add("X-Bella-Chave",key);
+            return r;
+        }
+        public Task<Dictionary<string,object>> Ler(string caminho,int segundos=25) { return Json(Pedido(HttpMethod.Get,caminho),segundos); }
+        public Task<Dictionary<string,object>> Mandar(string caminho,object corpo,int segundos=60) {
+            var r=Pedido(HttpMethod.Post,caminho);
+            r.Content=new StringContent(new JavaScriptSerializer().Serialize(corpo ?? new Dictionary<string,object>()),Encoding.UTF8,"application/json");
+            return Json(r,segundos);
+        }
+        /// <summary>Corpo binário (foto, vídeo ou áudio). Os textos vão em cabeçalhos codificados: não aparecem na URL nem nos registros de acesso.</summary>
+        public Task<Dictionary<string,object>> Enviar(string caminho,byte[] conteudo,string mime,Dictionary<string,string> textos=null,int segundos=600) {
+            var r=Pedido(HttpMethod.Post,caminho);
+            r.Content=new ByteArrayContent(conteudo);
+            r.Content.Headers.ContentType=new MediaTypeHeaderValue(mime);
+            if(textos!=null) foreach(var par in textos) if(!String.IsNullOrEmpty(par.Value)) r.Headers.Add(par.Key,Uri.EscapeDataString(par.Value));
+            return Json(r,segundos);
+        }
+        /// <summary>Baixa o arquivo de um pedido para `destinoSemExtensao` + a extensão do tipo recebido. Devolve o caminho final.</summary>
+        public async Task<string> Baixar(string caminho,string destinoSemExtensao,int segundos=900) {
+            string parcial=destinoSemExtensao+".baixando";
+            try {
+                using(var prazo=new CancellationTokenSource(TimeSpan.FromSeconds(segundos)))
+                using(var pedido=Pedido(HttpMethod.Get,caminho))
+                using(var resposta=await http.SendAsync(pedido,HttpCompletionOption.ResponseHeadersRead,prazo.Token)) {
+                    if(!resposta.IsSuccessStatusCode) throw Falha(resposta,await resposta.Content.ReadAsStringAsync());
+                    string tipo=resposta.Content.Headers.ContentType==null ? "" : resposta.Content.Headers.ContentType.MediaType;
+                    string extensao=Midias.Extensao(tipo);
+                    if(extensao==null) throw new InvalidOperationException("O servidor devolveu um arquivo que não é foto nem vídeo.");
+                    long? tamanho=resposta.Content.Headers.ContentLength;
+                    if(tamanho.HasValue && tamanho.Value>Midias.MaximoBytes) throw new InvalidOperationException("O arquivo é grande demais.");
+                    Directory.CreateDirectory(Path.GetDirectoryName(parcial));
+                    using(var entrada=await resposta.Content.ReadAsStreamAsync())
+                    using(var saida=new FileStream(parcial,FileMode.Create,FileAccess.Write)) {
+                        var bloco=new byte[81920]; long total=0; int lidos;
+                        while((lidos=await entrada.ReadAsync(bloco,0,bloco.Length,prazo.Token))>0) {
+                            total+=lidos;
+                            if(total>Midias.MaximoBytes) throw new InvalidOperationException("O arquivo é grande demais.");
+                            await saida.WriteAsync(bloco,0,lidos,prazo.Token);
+                        }
+                    }
+                    if(!Midias.Confere(parcial,extensao)) throw new InvalidOperationException("O arquivo recebido não é a mídia esperada.");
+                    string final=destinoSemExtensao+"."+extensao;
+                    if(File.Exists(final)) File.Delete(final);
+                    File.Move(parcial,final);
+                    return final;
+                }
+            } catch(OperationCanceledException) {
+                throw new InvalidOperationException("O download demorou demais. Tente de novo.");
+            } catch(HttpRequestException) {
+                throw new InvalidOperationException("A conexão com o Solo Bot falhou.");
+            } finally { try { if(File.Exists(parcial)) File.Delete(parcial); } catch { } }
+        }
+        async Task<Dictionary<string,object>> Json(HttpRequestMessage pedido,int segundos) {
+            try {
+                using(var prazo=new CancellationTokenSource(TimeSpan.FromSeconds(segundos)))
+                using(pedido)
+                using(var resposta=await http.SendAsync(pedido,prazo.Token)) {
+                    string texto=await resposta.Content.ReadAsStringAsync();
+                    if(!resposta.IsSuccessStatusCode) throw Falha(resposta,texto);
+                    return new JavaScriptSerializer { MaxJsonLength=16*1024*1024 }.Deserialize<Dictionary<string,object>>(texto) ?? new Dictionary<string,object>();
+                }
+            } catch(OperationCanceledException) {
+                throw new InvalidOperationException("O Solo Bot demorou para responder. Confira a fila antes de repetir o pedido.");
+            } catch(HttpRequestException) {
+                throw new InvalidOperationException("A conexão com o Solo Bot falhou. Confira a internet e tente de novo.");
+            }
+        }
+        static Exception Falha(HttpResponseMessage resposta,string texto) {
+            string detalhe="O Solo Bot respondeu HTTP "+(int)resposta.StatusCode+".";
+            try {
+                var dados=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(texto);
+                object valor; if(dados!=null && dados.TryGetValue("detail",out valor) && valor is string) detalhe=(string)valor;
+            } catch { }
+            if(resposta.StatusCode==HttpStatusCode.NotFound && detalhe=="Not Found")
+                detalhe="O Solo Bot no servidor ainda não tem o Estúdio. Atualize o servidor e tente de novo.";
+            if(resposta.StatusCode==HttpStatusCode.Unauthorized) return new UnauthorizedAccessException(detalhe);
+            if(resposta.StatusCode==HttpStatusCode.Forbidden) return new EstudioNegado(detalhe);
+            return new InvalidOperationException(detalhe);
+        }
+        public void Dispose() { http.Dispose(); }
+    }
+
+    /// <summary>A pasta visível dos resultados: Imagens\Solo Camarim\AAAA-MM-DD\00123-animafoto.mp4.</summary>
+    public sealed class Midias {
+        public const string Host="midia.camarim.local";
+        public const long MaximoBytes=60L*1024*1024;      // o servidor entrega vídeos de até 50 MB
+        public static readonly Regex Nome=new Regex(@"^(\d{1,9})-[a-z_]{1,16}\.(jpg|png|webp|mp4)$");
+        static readonly Regex Dia=new Regex(@"^\d{4}-\d{2}-\d{2}$");
+        public readonly string Raiz;
+        readonly Dictionary<int,string> porId=new Dictionary<int,string>();    // id do pedido → "2026-12-01/00123-animafoto.mp4"
+        readonly object trava=new object();
+
+        public Midias(string raiz=null) {
+            Raiz=raiz ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures),"Solo Camarim");
+            Indexar();
+        }
+        public static string Extensao(string mime) {
+            switch((mime ?? "").ToLowerInvariant()) {
+                case "image/jpeg": return "jpg";
+                case "image/png": return "png";
+                case "image/webp": return "webp";
+                case "video/mp4": return "mp4";
+                default: return null;
+            }
+        }
+        public static string MimeDoArquivo(string caminho) {
+            switch(Path.GetExtension(caminho ?? "").ToLowerInvariant()) {
+                case ".jpg": case ".jpeg": return "image/jpeg";
+                case ".png": return "image/png";
+                case ".webp": return "image/webp";
+                case ".mp4": return "video/mp4";
+                default: return null;
+            }
+        }
+        /// <summary>O começo do arquivo é do tipo que a extensão diz (um .exe não passa por foto).</summary>
+        public static bool Confere(string caminho,string extensao) {
+            var b=new byte[12]; int n;
+            using(var f=new FileStream(caminho,FileMode.Open,FileAccess.Read,FileShare.Read)) n=f.Read(b,0,b.Length);
+            if(n<12) return false;
+            switch(extensao) {
+                case "jpg": return b[0]==0xFF && b[1]==0xD8 && b[2]==0xFF;
+                case "png": return b[0]==0x89 && b[1]=='P' && b[2]=='N' && b[3]=='G';
+                case "webp": return b[0]=='R' && b[1]=='I' && b[2]=='F' && b[3]=='F' && b[8]=='W' && b[9]=='E' && b[10]=='B' && b[11]=='P';
+                case "mp4": return b[4]=='f' && b[5]=='t' && b[6]=='y' && b[7]=='p';
+                default: return false;
+            }
+        }
+        public static string NomeBase(int id,string comando) {
+            string limpo=Regex.Replace((comando ?? "").ToLowerInvariant(),"[^a-z_]","");
+            if(limpo.Length==0) limpo="resultado";
+            if(limpo.Length>16) limpo=limpo.Substring(0,16);
+            return id.ToString("D5")+"-"+limpo;
+        }
+        public static string PastaDoDia(DateTime quando) { return quando.ToString("yyyy-MM-dd"); }
+        /// <summary>A data local em que o pedido ficou pronto ("2026-12-01T03:10:00Z" vem em UTC); sem data, hoje.</summary>
+        public static DateTime DiaDe(string concluidoEm,DateTime agora) {
+            DateTime lido;
+            if(!String.IsNullOrEmpty(concluidoEm) && DateTime.TryParse(concluidoEm,System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.AdjustToUniversal|System.Globalization.DateTimeStyles.AssumeUniversal,out lido)) return lido.ToLocalTime();
+            return agora;
+        }
+        void Indexar() {
+            lock(trava) {
+                porId.Clear();
+                if(!Directory.Exists(Raiz)) return;
+                foreach(var pasta in Directory.GetDirectories(Raiz)) {
+                    string dia=Path.GetFileName(pasta);
+                    if(!Dia.IsMatch(dia)) continue;
+                    foreach(var arquivo in Directory.GetFiles(pasta)) {
+                        var m=Nome.Match(Path.GetFileName(arquivo));
+                        if(m.Success) porId[Int32.Parse(m.Groups[1].Value)]=dia+"/"+Path.GetFileName(arquivo);
+                    }
+                }
+            }
+        }
+        public string Caminho(int id) {
+            lock(trava) {
+                string rel;
+                if(!porId.TryGetValue(id,out rel)) return null;
+                string completo=Path.Combine(Raiz,rel.Replace('/',Path.DirectorySeparatorChar));
+                if(File.Exists(completo)) return completo;
+                porId.Remove(id);              // a pessoa apagou ou moveu o arquivo: baixa de novo se o servidor ainda tiver
+                return null;
+            }
+        }
+        public bool Tem(int id) { return Caminho(id)!=null; }
+        public string Url(int id) {
+            lock(trava) {
+                string rel;
+                if(!porId.TryGetValue(id,out rel)) return null;
+                return "https://"+Host+"/"+rel;
+            }
+        }
+        public string DestinoSemExtensao(int id,string comando,DateTime dia) {
+            return Path.Combine(Raiz,PastaDoDia(dia),NomeBase(id,comando));
+        }
+        public void Registrar(int id,string caminhoCompleto) {
+            string dia=Path.GetFileName(Path.GetDirectoryName(caminhoCompleto)), nome=Path.GetFileName(caminhoCompleto);
+            if(!Dia.IsMatch(dia) || !Nome.IsMatch(nome)) throw new InvalidOperationException("Nome de mídia inesperado.");
+            lock(trava) porId[id]=dia+"/"+nome;
+        }
+    }
+
+    /// <summary>Regras da tela que valem também aqui (a tela desabilita o botão; isto impede o pedido vazio de sair).</summary>
+    public static class RegrasEstudio {
+        public static readonly string[] Acoes={ "animafoto","estender","continuar","corte","fotoedit" };
+        public const int DuracaoMin=3, DuracaoMax=15, DuracaoPadrao=6;
+        public const int FotoMax=20*1024*1024, VideoMax=50*1024*1024, AudioMax=20*1024*1024;
+        public const int GravarMin=10, GravarMax=60;
+        /// <summary>Animar, Editar e Estender exigem texto; só Continuar e Corte aceitam vazio (a IA decide).</summary>
+        public static bool ExigeTexto(string comando) { return comando=="animafoto" || comando=="fotoedit" || comando=="estender"; }
+        public static bool TemDuracao(string comando) { return comando!="fotoedit"; }
+        public static string Validar(string comando,string texto,int? duracao) {
+            if(Array.IndexOf(Acoes,comando)<0) return "Ação desconhecida.";
+            if(ExigeTexto(comando) && String.IsNullOrWhiteSpace(texto)) return "Escreva o que deve acontecer antes de enviar.";
+            if((texto ?? "").Length>1500) return "O texto passa de 1500 caracteres.";
+            if(TemDuracao(comando) && duracao.HasValue && (duracao.Value<DuracaoMin || duracao.Value>DuracaoMax)) return "A duração vai de "+DuracaoMin+" a "+DuracaoMax+" segundos.";
+            return null;
+        }
+        /// <summary>O arquivo escolhido serve de base? Devolve o motivo da recusa, ou null.</summary>
+        public static string ValidarMidia(string caminho,long tamanho,bool aceitaVideo) {
+            string mime=Midias.MimeDoArquivo(caminho);
+            if(mime==null || (mime=="video/mp4" && !aceitaVideo))
+                return aceitaVideo ? "Use uma foto JPG, PNG ou WebP, ou um vídeo .mp4." : "Use uma foto JPG, PNG ou WebP.";
+            if(tamanho<=0) return "O arquivo está vazio.";
+            if(mime=="video/mp4" && tamanho>VideoMax) return "O vídeo passa de 50 MB. Corte ou comprima antes.";
+            if(mime!="video/mp4" && tamanho>FotoMax) return "A foto passa de 20 MB.";
+            return null;
+        }
+        public static string MimeDoAudio(string caminho) {
+            switch(Path.GetExtension(caminho ?? "").ToLowerInvariant()) {
+                case ".wav": return "audio/wav";
+                case ".mp3": return "audio/mpeg";
+                case ".ogg": case ".opus": return "audio/ogg";
+                case ".m4a": return "audio/mp4";
+                case ".aac": return "audio/aac";
+                case ".webm": return "audio/webm";
+                default: return null;
+            }
+        }
+        /// <summary>De quantos em quantos tiques de 4 s consultar o servidor.</summary>
+        public static int Intervalo(bool paginaVisivel,bool haAbertos) {
+            if(paginaVisivel) return haAbertos ? 1 : 4;          // 4 s com pedido aberto; 16 s só para notar novidades
+            return haAbertos ? 5 : 15;                           // em segundo plano: 20 s e 60 s, só para a notificação
+        }
+        public static double SegundosPcm(long bytes) { return bytes/32000.0; }   // mono, 16 kHz, 16 bits
+    }
+
+    /// <summary>Liga a tela ao servidor: consulta, envia, baixa a mídia, avisa quando um resultado fica pronto e grava a voz.</summary>
+    sealed class Estudio : IDisposable {
+        readonly Form dono;
+        readonly Vista tela;
+        readonly Nucleo bella;
+        readonly NotifyIcon tray;
+        public readonly Midias Midias=new Midias();
+        readonly System.Windows.Forms.Timer relogio=new System.Windows.Forms.Timer { Interval=4000 };
+        readonly System.Windows.Forms.Timer relogioVoz=new System.Windows.Forms.Timer { Interval=120 };
+        readonly HashSet<int> abertos=new HashSet<int>();
+        readonly HashSet<int> naFila=new HashSet<int>();
+        readonly Queue<object[]> downloads=new Queue<object[]>();
+        readonly HashSet<int> semArquivo=new HashSet<int>();
+        string pagina="conversa", acesso, pessoaCaminho;
+        bool consultando, baixando, negado, encerrado, primeiraConsulta=true;
+        int tiques, maiorVisto;
+        // Gravação da amostra de voz (mono 16 kHz, o mesmo formato da escuta).
+        Microphone gravador;
+        MemoryStream gravacao;
+        readonly object travaVoz=new object();
+        volatile int nivelVoz;
+        bool retomarEscuta;
+        byte[] amostra;
+        public Func<bool> EmSegundoPlano=()=>false;
+        public Action Abrir=()=>{ };
+
+        public Estudio(Form janela,Vista vista,Nucleo nucleo,NotifyIcon icone) {
+            dono=janela; tela=vista; bella=nucleo; tray=icone;
+            relogio.Tick+=async(s,e)=>await Tique();
+            relogioVoz.Tick+=(s,e)=>NivelDaVoz();
+            tray.BalloonTipClicked+=(s,e)=>{ if(!encerrado) { Abrir(); tela.Postar(new {tipo="ir",pagina="galeria"}); } };
+        }
+        public void Iniciar() { relogio.Start(); }
+
+        ClienteEstudio Novo() {
+            if(!bella.TemChave) throw new InvalidOperationException("Salve a chave em Configurações para usar o Estúdio.");
+            return new ClienteEstudio(bella.Config.Server,bella.Config.Key);
+        }
+        bool PaginaVisivel { get { return (pagina=="estudio" || pagina=="galeria") && !EmSegundoPlano(); } }
+
+        // ── Leitura do JSON (o JavaScriptSerializer devolve dicionários e listas soltas) ──
+        static Dictionary<string,object> Obj(object o) { return o as Dictionary<string,object>; }
+        static IEnumerable<Dictionary<string,object>> Itens(object o) {
+            var lista=o as IEnumerable;
+            if(lista==null || o is string) yield break;
+            foreach(var item in lista) { var d=item as Dictionary<string,object>; if(d!=null) yield return d; }
+        }
+        static object Em(Dictionary<string,object> d,string chave) { object v; return d!=null && d.TryGetValue(chave,out v) ? v : null; }
+        static int Inteiro(object v) { try { return v==null || v is string || v is bool ? 0 : Convert.ToInt32(v); } catch { return 0; } }
+        static string Texto(object v) { return v as string; }
+
+        // ── Da tela ──
+        public async Task<bool> Receber(Dictionary<string,object> d) {
+            string acao=Vista.Texto(d,"acao") ?? "";
+            if(acao=="pagina") { pagina=Vista.Texto(d,"nome") ?? "conversa"; if(pagina!="vozes") await PararGravacao(true); return true; }
+            if(!acao.StartsWith("estudio_",StringComparison.Ordinal) && !acao.StartsWith("galeria_",StringComparison.Ordinal)
+                && !acao.StartsWith("vozes_",StringComparison.Ordinal) && !acao.StartsWith("midia_",StringComparison.Ordinal)) return false;
+            try {
+                switch(acao) {
+                    case "estudio_abrir": await Consultar(true,true); break;
+                    case "estudio_acao": await Acao(Vista.Texto(d,"comando"),Vista.Texto(d,"texto"),Vista.Inteiro(d,"duracao")); break;
+                    case "estudio_escolher": Escolher(Vista.Texto(d,"alvo"),Vista.Texto(d,"descricao")); break;
+                    case "estudio_soltar": await Soltou(Vista.Texto(d,"alvo"),Vista.Texto(d,"descricao"),Em(d,"_arquivos") as string[]); break;
+                    case "estudio_pessoa": await Pessoa(Vista.Texto(d,"texto")); break;
+                    case "estudio_pessoa_tirar": pessoaCaminho=null; tela.Postar(new {tipo="estudio_pessoa_foto",nome=(string)null,previa=(string)null}); break;
+                    case "estudio_video_base": await Simples("video_base","/api/bella/estudio/video-base",new {id=Vista.Inteiro(d,"id") ?? 0}); break;
+                    case "estudio_cancelar": await Simples("cancelar","/api/bella/estudio/cancelar",new {id=Vista.Inteiro(d,"id") ?? 0}); break;
+                    case "estudio_autorender": await Simples("autorender","/api/bella/estudio/autorender",new {ligado=Vista.Logico(d,"ligado")==true}); break;
+                    case "estudio_modelo": await Simples("modelo","/api/bella/estudio/modelo",new {id=Vista.Texto(d,"id")},true); break;
+                    case "galeria_listar": await Galeria(Vista.Texto(d,"tipo"),Vista.Texto(d,"modelo"),Vista.Inteiro(d,"antes") ?? 0); break;
+                    case "galeria_base": await UsarComoBase(Vista.Inteiro(d,"id") ?? 0,Vista.Texto(d,"midia")); break;
+                    case "midia_pasta": AbrirPasta(Vista.Inteiro(d,"id")); break;
+                    case "midia_salvar": Salvar(Vista.Inteiro(d,"id") ?? 0); break;
+                    case "vozes_listar": await Vozes(); break;
+                    case "vozes_usar": await Voz("usar","/api/bella/vozes/usar",new {voice_id=Vista.Texto(d,"id")}); break;
+                    case "vozes_apagar": await Voz("apagar","/api/bella/vozes/apagar",new {voice_id=Vista.Texto(d,"id")}); break;
+                    case "vozes_testar": await Testar(Vista.Texto(d,"id")); break;
+                    case "vozes_gravar": await Gravar(); break;
+                    case "vozes_parar": await PararGravacao(false); break;
+                    case "vozes_descartar": await PararGravacao(true); amostra=null; tela.Postar(new {tipo="vozes_gravacao",estado="vazia"}); break;
+                    case "vozes_clonar": await Clonar(Vista.Texto(d,"nome"),Vista.Texto(d,"origem")); break;
+                    case "vozes_repetir": await Repetir(); break;
+                }
+            } catch(EstudioNegado e) { Bloquear(e.Message); }
+            catch(UnauthorizedAccessException e) { Bloquear(e.Message); }
+            catch(Exception e) { tela.Postar(new {tipo="estudio_resposta",pedido=acao,ok=false,texto=e.Message}); }
+            return true;
+        }
+        void Bloquear(string texto) {
+            negado=true;
+            tela.Postar(new {tipo="estudio_bloqueado",texto=texto});
+        }
+
+        // ── Consulta periódica: 4 s com pedido aberto e a página à vista; mais devagar em segundo plano ──
+        async Task Tique() {
+            if(encerrado || !bella.TemChave) return;
+            string agora=bella.Config.Server+"\n"+bella.Config.Key;
+            if(acesso!=agora) { acesso=agora; negado=false; primeiraConsulta=true; abertos.Clear(); naFila.Clear(); maiorVisto=0; }
+            if(negado) return;
+            tiques++;
+            if(tiques % RegrasEstudio.Intervalo(PaginaVisivel,abertos.Count>0)!=0) return;
+            await Consultar(false,false);
+        }
+        async Task Consultar(bool comModelos,bool avisarErro) {
+            if(consultando || encerrado) return;
+            if(!bella.TemChave) { if(avisarErro) Bloquear("Salve a chave em Configurações para usar o Estúdio."); return; }
+            consultando=true;
+            try {
+                Dictionary<string,object> estado;
+                using(var c=Novo()) estado=await c.Ler("/api/bella/estudio/estado"+(comModelos ? "?modelos=1" : ""));
+                if(encerrado) return;
+                negado=false;
+                Acompanhar(estado);
+                tela.Postar(new {tipo="estudio_estado",dados=estado,arquivos=Urls(estado)});
+            } catch(EstudioNegado e) { Bloquear(e.Message); }
+            catch(UnauthorizedAccessException e) { Bloquear(e.Message); }
+            catch(Exception e) { if(avisarErro || PaginaVisivel) tela.Postar(new {tipo="estudio_erro",texto=e.Message}); }
+            finally { consultando=false; }
+        }
+        IEnumerable<Dictionary<string,object>> Citados(Dictionary<string,object> estado) {
+            foreach(string chave in new[] { "base","video_base" }) { var d=Obj(Em(estado,chave)); if(d!=null) yield return d; }
+            foreach(string chave in new[] { "resultados","linha_do_tempo","fila","itens" }) foreach(var d in Itens(Em(estado,chave))) yield return d;
+        }
+        Dictionary<string,string> Urls(Dictionary<string,object> estado) {
+            var urls=new Dictionary<string,string>();
+            foreach(var item in Citados(estado)) {
+                int id=Inteiro(Em(item,"id"));
+                if(id>0 && Midias.Tem(id)) urls[id.ToString()]=Midias.Url(id);
+            }
+            return urls;
+        }
+        /// <summary>Guarda o que chegou (o servidor apaga os antigos) e avisa quando um resultado novo fica pronto.</summary>
+        void Acompanhar(Dictionary<string,object> estado) {
+            var agoraNaFila=new HashSet<int>();
+            foreach(var p in Itens(Em(estado,"fila"))) agoraNaFila.Add(Inteiro(Em(p,"id")));
+            var prontos=new List<Dictionary<string,object>>();
+            int maior=maiorVisto;
+            foreach(var r in Itens(Em(estado,"resultados"))) {
+                int id=Inteiro(Em(r,"id"));
+                if(id>maiorVisto || naFila.Contains(id)) prontos.Add(r);
+                if(id>maior) maior=id;
+            }
+            if(!primeiraConsulta && prontos.Count>0 && EmSegundoPlano()) {
+                var r=prontos[0];
+                string titulo=Texto(Em(r,"titulo")) ?? "";
+                string oque=Texto(Em(r,"tipo"))=="video" ? "Vídeo pronto" : "Foto pronta";
+                string texto=prontos.Count>1 ? prontos.Count+" resultados prontos. Veja na Galeria." : oque+(titulo.Length>0 ? ": "+(titulo.Length>90 ? titulo.Substring(0,90)+"…" : titulo) : ".");
+                try { tray.ShowBalloonTip(5000,"Solo Camarim",texto,ToolTipIcon.None); } catch { }
+            }
+            primeiraConsulta=false; maiorVisto=maior;
+            naFila.Clear(); foreach(int id in agoraNaFila) naFila.Add(id);
+            abertos.Clear(); foreach(int id in agoraNaFila) abertos.Add(id);
+            foreach(var item in Citados(estado)) Guardar(item);
+        }
+        void Guardar(Dictionary<string,object> item) {
+            int id=Inteiro(Em(item,"id"));
+            if(id<=0 || Texto(Em(item,"status"))!="pronto" || !(Em(item,"tem_arquivo") is bool) || !(bool)Em(item,"tem_arquivo")) return;
+            if(Midias.Tem(id) || semArquivo.Contains(id)) return;
+            foreach(var espera in downloads) if((int)espera[0]==id) return;
+            downloads.Enqueue(new object[] { id,Texto(Em(item,"comando")) ?? "resultado",Texto(Em(item,"concluido_em")) });
+            if(!baixando) { var _=Baixar(); }
+        }
+        async Task Baixar() {
+            if(baixando) return;
+            baixando=true;
+            try {
+                while(downloads.Count>0 && !encerrado) {
+                    var item=downloads.Dequeue(); int id=(int)item[0];
+                    try {
+                        string destino=Midias.DestinoSemExtensao(id,(string)item[1],Midias.DiaDe((string)item[2],DateTime.Now));
+                        string final;
+                        using(var c=Novo()) final=await c.Baixar("/api/bella/estudio/arquivo/"+id,destino);
+                        Midias.Registrar(id,final);
+                        if(!encerrado) tela.Postar(new {tipo="estudio_midia",id=id,url=Midias.Url(id)});
+                    } catch(EstudioNegado) { break; }
+                    catch(UnauthorizedAccessException) { break; }
+                    catch(Exception) { semArquivo.Add(id); }      // já saiu do servidor (ou a rede caiu): não insiste a cada consulta
+                }
+            } finally { baixando=false; }
+        }
+
+        // ── Ações ──
+        void Responder(string pedido,Dictionary<string,object> r) {
+            bool ok=Em(r,"ok") is bool && (bool)Em(r,"ok");
+            tela.Postar(new {tipo="estudio_resposta",pedido=pedido,ok=ok,texto=Texto(Em(r,"texto")) ?? (ok ? "Feito." : "Não deu certo.")});
+        }
+        async Task Simples(string pedido,string rota,object corpo,bool comModelos=false) {
+            Dictionary<string,object> r;
+            using(var c=Novo()) r=await c.Mandar(rota,corpo,40);
+            if(!r.ContainsKey("ok")) r["ok"]=true;
+            if(!r.ContainsKey("texto") && pedido=="modelo") {
+                var m=Obj(Em(r,"modelo"));
+                r["texto"]="Modelo selecionada: "+(Texto(Em(m,"nome")) ?? "Bella (Legado)")+".";
+            }
+            Responder(pedido,r);
+            await Consultar(comModelos,false);
+        }
+        async Task Acao(string comando,string texto,int? duracao) {
+            texto=(texto ?? "").Trim();
+            string erro=RegrasEstudio.Validar(comando,texto,duracao);
+            if(erro!=null) throw new InvalidOperationException(erro);
+            var corpo=new Dictionary<string,object> { {"comando",comando}, {"texto",texto} };
+            if(RegrasEstudio.TemDuracao(comando) && duracao.HasValue) corpo["duracao"]=duracao.Value;
+            Dictionary<string,object> r;
+            using(var c=Novo()) r=await c.Mandar("/api/bella/estudio/acao",corpo,170);      // o /continuar e o /corte esperam a IA escrever o trecho
+            Responder("acao",r);
+            await Consultar(false,false);
+        }
+        void Escolher(string alvo,string descricao) {
+            bool base_=alvo=="base";
+            using(var dialogo=new OpenFileDialog { Title=base_ ? "Escolha a foto base ou o vídeo base" : "Escolha a foto da pessoa",CheckFileExists=true,Multiselect=false,
+                Filter=base_ ? "Fotos e vídeos|*.jpg;*.jpeg;*.png;*.webp;*.mp4|Fotos|*.jpg;*.jpeg;*.png;*.webp|Vídeos MP4|*.mp4" : "Fotos|*.jpg;*.jpeg;*.png;*.webp" }) {
+                if(dialogo.ShowDialog(dono)!=DialogResult.OK) return;
+                var _=Recebido(alvo,descricao,dialogo.FileName);
+            }
+        }
+        async Task Soltou(string alvo,string descricao,string[] caminhos) {
+            if(caminhos==null || caminhos.Length==0) throw new InvalidOperationException("Não consegui ler o arquivo solto. Use o botão Escolher.");
+            await Recebido(alvo,descricao,caminhos[0]);
+        }
+        async Task Recebido(string alvo,string descricao,string caminho) {
+            try {
+                var info=new FileInfo(caminho);
+                if(!info.Exists) throw new InvalidOperationException("Esse arquivo não está mais disponível.");
+                string erro=RegrasEstudio.ValidarMidia(caminho,info.Length,alvo=="base");
+                if(erro!=null) throw new InvalidOperationException(erro);
+                if(alvo=="base") await EnviarBase(caminho,descricao);
+                else {
+                    pessoaCaminho=caminho;
+                    string previa=await Task.Run(()=>Previa(caminho));
+                    tela.Postar(new {tipo="estudio_pessoa_foto",nome=info.Name,previa=previa});
+                }
+            } catch(EstudioNegado e) { Bloquear(e.Message); }
+            catch(Exception e) { tela.Postar(new {tipo="estudio_resposta",pedido="arquivo",ok=false,texto=e.Message}); }
+        }
+        async Task EnviarBase(string caminho,string descricao) {
+            string mime=Midias.MimeDoArquivo(caminho);
+            tela.Postar(new {tipo="estudio_enviando",ativo=true,video=mime=="video/mp4"});
+            try {
+                byte[] bytes=await Task.Run(()=>File.ReadAllBytes(caminho));
+                Dictionary<string,object> r;
+                using(var c=Novo()) r=await c.Enviar("/api/bella/estudio/base",bytes,mime,
+                    new Dictionary<string,string> { {"X-Bella-Descricao",mime=="video/mp4" ? (descricao ?? "").Trim() : ""} });
+                Responder("base",r);
+            } finally { tela.Postar(new {tipo="estudio_enviando",ativo=false,video=false}); }
+            await Consultar(false,false);
+        }
+        async Task Pessoa(string texto) {
+            if(pessoaCaminho==null || !File.Exists(pessoaCaminho)) throw new InvalidOperationException("Escolha antes a foto da pessoa.");
+            string caminho=pessoaCaminho;
+            byte[] bytes=await Task.Run(()=>File.ReadAllBytes(caminho));
+            Dictionary<string,object> r;
+            using(var c=Novo()) r=await c.Enviar("/api/bella/estudio/pessoa",bytes,Midias.MimeDoArquivo(caminho),
+                new Dictionary<string,string> { {"X-Bella-Texto",(texto ?? "").Trim()} },170);
+            Responder("pessoa",r);
+            if(Em(r,"ok") is bool && (bool)Em(r,"ok")) { pessoaCaminho=null; tela.Postar(new {tipo="estudio_pessoa_foto",nome=(string)null,previa=(string)null}); }
+            await Consultar(false,false);
+        }
+        /// <summary>Miniatura para a tela (a foto inteira não precisa atravessar a ponte). WebP não tem prévia: mostra só o nome.</summary>
+        static string Previa(string caminho) {
+            try {
+                using(var img=Image.FromFile(caminho)) {
+                    double k=Math.Min(1.0,360.0/Math.Max(img.Width,img.Height));
+                    using(var mini=new Bitmap(Math.Max(1,(int)(img.Width*k)),Math.Max(1,(int)(img.Height*k)))) {
+                        using(var g=Graphics.FromImage(mini)) { g.InterpolationMode=InterpolationMode.HighQualityBicubic; g.DrawImage(img,0,0,mini.Width,mini.Height); }
+                        using(var m=new MemoryStream()) { mini.Save(m,ImageFormat.Jpeg); return "data:image/jpeg;base64,"+Convert.ToBase64String(m.ToArray()); }
+                    }
+                }
+            } catch { return null; }
+        }
+
+        // ── Galeria ──
+        async Task Galeria(string tipo,string modelo,int antes) {
+            tipo=tipo=="imagem" || tipo=="video" ? tipo : "";
+            string consulta="/api/bella/estudio/resultados?limite=30"+(tipo.Length>0 ? "&tipo="+tipo : "")
+                +(String.IsNullOrEmpty(modelo) ? "" : "&modelo="+Uri.EscapeDataString(modelo))+(antes>0 ? "&antes="+antes : "");
+            Dictionary<string,object> r;
+            using(var c=Novo()) r=await c.Ler(consulta);
+            foreach(var item in Itens(Em(r,"itens"))) Guardar(item);
+            tela.Postar(new {tipo="galeria_itens",itens=Em(r,"itens"),tem_mais=Em(r,"tem_mais") is bool && (bool)Em(r,"tem_mais"),continua=antes>0,arquivos=Urls(r),
+                             filtro_tipo=tipo,filtro_modelo=modelo ?? ""});
+        }
+        /// <summary>Foto: vira a foto base (o mesmo que mandar a foto com /base). Vídeo: vira o vídeo base (/video).</summary>
+        async Task UsarComoBase(int id,string midia) {
+            if(midia=="video") { await Simples("video_base","/api/bella/estudio/video-base",new {id=id}); return; }
+            string caminho=Midias.Caminho(id);
+            if(caminho==null) throw new InvalidOperationException("Essa foto ainda não foi baixada para este computador.");
+            await EnviarBase(caminho,null);
+        }
+        void AbrirPasta(int? id) {
+            string caminho=id.HasValue ? Midias.Caminho(id.Value) : null;
+            if(caminho!=null) { Process.Start("explorer.exe","/select,\""+caminho+"\""); return; }
+            Directory.CreateDirectory(Midias.Raiz);
+            Process.Start("explorer.exe","\""+Midias.Raiz+"\"");
+        }
+        void Salvar(int id) {
+            string caminho=Midias.Caminho(id);
+            if(caminho==null) throw new InvalidOperationException("Esse arquivo ainda não foi baixado para este computador.");
+            string extensao=Path.GetExtension(caminho);
+            using(var dialogo=new SaveFileDialog { Filter="Arquivo|*"+extensao,FileName=Path.GetFileName(caminho),OverwritePrompt=true,
+                InitialDirectory=Environment.GetFolderPath(Environment.SpecialFolder.Desktop) }) {
+                if(dialogo.ShowDialog(dono)!=DialogResult.OK) return;
+                File.Copy(caminho,dialogo.FileName,true);
+                tela.Postar(new {tipo="toast",texto="Cópia salva.",erro=false});
+            }
+        }
+
+        // ── Vozes ──
+        async Task Vozes() {
+            Dictionary<string,object> r;
+            using(var c=Novo()) r=await c.Ler("/api/bella/vozes",30);
+            tela.Postar(new {tipo="vozes_lista",dados=r});
+        }
+        async Task Voz(string pedido,string rota,object corpo) {
+            Dictionary<string,object> r;
+            using(var c=Novo()) r=await c.Mandar(rota,corpo,60);
+            tela.Postar(new {tipo="vozes_resposta",pedido=pedido,ok=Em(r,"ok") is bool && (bool)Em(r,"ok"),texto=Texto(Em(r,"texto"))});
+            await Vozes();
+        }
+        async Task Testar(string id) {
+            var corpo=new Dictionary<string,object>();
+            if(!String.IsNullOrEmpty(id)) corpo["voice_id"]=id;
+            Dictionary<string,object> r;
+            using(var c=Novo()) r=await c.Mandar("/api/bella/vozes/testar",corpo,90);
+            bool ok=Em(r,"ok") is bool && (bool)Em(r,"ok");
+            string audio=Texto(Em(r,"audio_base64")), mime=Texto(Em(r,"mime")) ?? "audio/mpeg";
+            tela.Postar(new {tipo="vozes_audio",id=id,ok=ok,texto=Texto(Em(r,"texto")),
+                             url=ok && audio!=null && Regex.IsMatch(mime,"^audio/[a-z0-9]+$") ? "data:"+mime+";base64,"+audio : null});
+        }
+        async Task Gravar() {
+            if(gravador!=null) return;
+            amostra=null;
+            retomarEscuta=bella.Escutando;
+            if(retomarEscuta) await bella.AlternarEscuta();      // a chamada "Olá Bella" não entra no meio da amostra
+            lock(travaVoz) gravacao=new MemoryStream();
+            var novo=new Microphone();
+            Exception falha=null;
+            try {
+                novo.Start(pcm=> {
+                    lock(travaVoz) { if(gravacao!=null && gravacao.Length<RegrasEstudio.GravarMax*32000L+32000) gravacao.Write(pcm,0,pcm.Length); }
+                    nivelVoz=(int)Capture.Energy(pcm);
+                },erro=> { try { dono.BeginInvoke((Action)(async()=>{ await PararGravacao(true); tela.Postar(new {tipo="vozes_gravacao",estado="erro",texto=erro}); })); } catch { } });
+            } catch(Exception e) { falha=e; }
+            if(falha!=null) {          // o microfone não abriu: devolve a escuta como estava e conta o motivo
+                try { novo.Dispose(); } catch { }
+                lock(travaVoz) gravacao=null;
+                if(retomarEscuta) { retomarEscuta=false; try { await bella.AlternarEscuta(); } catch { } }
+                throw new InvalidOperationException(falha.Message);
+            }
+            gravador=novo;
+            relogioVoz.Start();
+            tela.Postar(new {tipo="vozes_gravacao",estado="gravando",segundos=0.0,nivel=0});
+        }
+        void NivelDaVoz() {
+            if(gravador==null) { relogioVoz.Stop(); return; }
+            long bytes; lock(travaVoz) bytes=gravacao==null ? 0 : gravacao.Length;
+            double segundos=RegrasEstudio.SegundosPcm(bytes);
+            tela.Postar(new {tipo="vozes_gravacao",estado="gravando",segundos=segundos,nivel=nivelVoz});
+            if(segundos>=RegrasEstudio.GravarMax) { var _=PararGravacao(false); }
+        }
+        async Task PararGravacao(bool descartar) {
+            if(gravador==null) return;
+            var antigo=gravador; gravador=null; relogioVoz.Stop();
+            try { await Task.Run(()=>antigo.Dispose()); } catch { }
+            byte[] pcm; lock(travaVoz) { pcm=gravacao==null ? new byte[0] : gravacao.ToArray(); gravacao=null; }
+            if(retomarEscuta && !encerrado) { retomarEscuta=false; try { await bella.AlternarEscuta(); } catch { } }
+            if(descartar || encerrado) return;
+            double segundos=RegrasEstudio.SegundosPcm(pcm.Length);
+            if(segundos<RegrasEstudio.GravarMin) {
+                tela.Postar(new {tipo="vozes_gravacao",estado="curta",segundos=segundos,texto="Ficou curto: grave pelo menos "+RegrasEstudio.GravarMin+" segundos, falando normalmente."});
+                return;
+            }
+            amostra=Capture.Wave(pcm);
+            tela.Postar(new {tipo="vozes_gravacao",estado="pronta",segundos=segundos});
+        }
+        async Task Clonar(string nome,string origem) {
+            nome=(nome ?? "").Trim();
+            if(nome.Length==0) throw new InvalidOperationException("Dê um nome para a voz.");
+            if(nome.Length>60) throw new InvalidOperationException("O nome da voz tem até 60 caracteres.");
+            byte[] bytes; string mime;
+            if(origem=="arquivo") {
+                string caminho;
+                using(var dialogo=new OpenFileDialog { Title="Escolha a amostra de voz (10 a 60 segundos)",CheckFileExists=true,
+                    Filter="Áudio|*.wav;*.mp3;*.ogg;*.opus;*.m4a;*.aac;*.webm" }) {
+                    if(dialogo.ShowDialog(dono)!=DialogResult.OK) return;
+                    caminho=dialogo.FileName;
+                }
+                mime=RegrasEstudio.MimeDoAudio(caminho);
+                if(mime==null) throw new InvalidOperationException("Use um áudio WAV, MP3, OGG, M4A, AAC ou WebM.");
+                if(new FileInfo(caminho).Length>RegrasEstudio.AudioMax) throw new InvalidOperationException("O áudio passa de 20 MB.");
+                bytes=await Task.Run(()=>File.ReadAllBytes(caminho));
+            } else {
+                if(amostra==null) throw new InvalidOperationException("Grave a amostra antes (pelo menos 10 segundos).");
+                bytes=amostra; mime="audio/wav";
+            }
+            tela.Postar(new {tipo="vozes_clonando",ativo=true,nome=nome});
+            try {
+                Dictionary<string,object> r;
+                using(var c=Novo()) r=await c.Enviar("/api/bella/vozes/clonar",bytes,mime,new Dictionary<string,string> { {"X-Bella-Nome",nome} },320);
+                if(Em(r,"ok") is bool && (bool)Em(r,"ok")) amostra=null;
+                tela.Postar(new {tipo="vozes_resposta",pedido="clonar",ok=Em(r,"ok") is bool && (bool)Em(r,"ok"),texto=Texto(Em(r,"texto")),
+                                 pode_repetir=Em(r,"pode_repetir") is bool && (bool)Em(r,"pode_repetir")});
+            } finally { tela.Postar(new {tipo="vozes_clonando",ativo=false,nome=nome}); }
+            await Vozes();
+        }
+        async Task Repetir() {
+            tela.Postar(new {tipo="vozes_clonando",ativo=true,nome=""});
+            try {
+                Dictionary<string,object> r;
+                using(var c=Novo()) r=await c.Mandar("/api/bella/vozes/repetir",null,320);
+                tela.Postar(new {tipo="vozes_resposta",pedido="clonar",ok=Em(r,"ok") is bool && (bool)Em(r,"ok"),texto=Texto(Em(r,"texto")),
+                                 pode_repetir=Em(r,"pode_repetir") is bool && (bool)Em(r,"pode_repetir")});
+            } finally { tela.Postar(new {tipo="vozes_clonando",ativo=false,nome=""}); }
+            await Vozes();
+        }
+
+        public void Dispose() {
+            encerrado=true; relogio.Stop(); relogio.Dispose(); relogioVoz.Stop(); relogioVoz.Dispose();
+            var antigo=gravador; gravador=null;
+            if(antigo!=null) try { antigo.Dispose(); } catch { }
+        }
+    }
+}

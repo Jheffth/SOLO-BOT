@@ -44,6 +44,7 @@
       case "comando_caminho": $("comando-caminho").value = m.caminho; break;
       case "comando_salvo": if (!m.removido) limparComando(); toast(m.removido ? "Comando removido." : "Comando salvo. Já pode falar a frase cadastrada."); break;
       case "captura": if (!MINI) abrirCaptura(m); break;
+      case "ir": irPara(m.pagina); break;
       case "foto_original": if (m.dataUrl) abrirRecorte(m.dataUrl); else toast("A foto original não está mais aqui. Escolha a foto de novo.", true); break;
       default: { const r = window.camarim && window.camarim.receptores[m.tipo]; if (r && !MINI) r(m); }
     }
@@ -66,6 +67,7 @@
     try { localStorage.setItem("camarim.pagina", nome); } catch (e) { }
     if (escolhendoTecla && nome !== "config") cancelarEscolhaDeTecla();
     enviar("medidor", { ligado: nome === "config" });          // o medidor do microfone só anda com as Configurações à vista
+    enviar("pagina", { nome: nome });                           // o C# consulta o Estúdio mais rápido com a página à vista
     if (nome === "galeria" && !silencioso) enviar("imagens_abrir");
     if (nome === "conversa") { rolar(); }
     aoTrocarPagina.forEach(f => { try { f(nome, anterior); } catch (e) { } });

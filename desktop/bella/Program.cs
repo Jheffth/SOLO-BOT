@@ -75,6 +75,7 @@ namespace Bella {
         public static void Run() {
             PerfilModelsTestes.Run();
             CamarimTestes.Run(AppDomain.CurrentDomain.BaseDirectory);
+            EstudioTestes.Run(AppDomain.CurrentDomain.BaseDirectory);
             AnexoTestes.Run();
             PastasTestes.Run(AppDomain.CurrentDomain.BaseDirectory); ArquivosLivresTestes.Run(AppDomain.CurrentDomain.BaseDirectory);
             ImagensTestes.Run(AppDomain.CurrentDomain.BaseDirectory);
@@ -116,7 +117,7 @@ namespace Bella {
             Check(rejected,"chave nunca enviada por HTTP publico");
             // A tela e o WebView2 vão no pacote.
             var raiz=AppDomain.CurrentDomain.BaseDirectory;
-            foreach(var arquivo in new[] { @"ui\index.html",@"ui\bella.css",@"ui\bella.js","Microsoft.Web.WebView2.Core.dll","Microsoft.Web.WebView2.WinForms.dll","WebView2Loader.dll" })
+            foreach(var arquivo in new[] { @"ui\index.html",@"ui\bella.css",@"ui\bella.js",@"ui\estudio.css",@"ui\estudio.js","Microsoft.Web.WebView2.Core.dll","Microsoft.Web.WebView2.WinForms.dll","WebView2Loader.dll" })
                 Check(File.Exists(Path.Combine(raiz,arquivo)),"pacote inclui "+arquivo);
             // A foto: só imagem de verdade entra, e o recorte sobrevive ao reinício.
             var pastaFoto=Path.Combine(raiz,"self-test-foto");

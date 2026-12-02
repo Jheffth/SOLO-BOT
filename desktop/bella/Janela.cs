@@ -23,6 +23,7 @@ namespace Bella {
         readonly GaleriaImagens galeria=new GaleriaImagens();
         readonly Vista tela;
         readonly Nucleo bella;
+        readonly Estudio estudio;
         readonly NotifyIcon tray=new NotifyIcon();
         readonly ToolStripMenuItem itemEscuta;
         readonly Timer esconderMini=new Timer { Interval=5000 };
@@ -59,6 +60,9 @@ namespace Bella {
 
             bella=new Nucleo(this,Settings.Load());
             PosicionarJanela();
+            estudio=new Estudio(this,tela,bella,tray);
+            estudio.EmSegundoPlano=()=>!Visible || WindowState==FormWindowState.Minimized || Form.ActiveForm!=this;
+            estudio.Abrir=Reveal;
             if(!bella.TemChave) retrato.Aplicar(new PerfilDesktop {origem="legado"});
             foto=retrato.Remoto ? null : Foto.Recorte();
             bella.RetratoAtual=()=>retrato.Remoto ? retrato.Foto : Foto.Original() ?? Foto.Recorte();
@@ -230,7 +234,8 @@ namespace Bella {
             if(minimized) { Hide(); Opacity=1; }
             try {
                 ambiente=await CoreWebView2Environment.CreateAsync(null,Path.Combine(Foto.Pasta,"WebView2"),new CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required"));
-                await tela.Iniciar(ambiente,pastaUi,"index.html");
+                Directory.CreateDirectory(estudio.Midias.Raiz);      // a pasta visível dos resultados (Imagens\Solo Camarim)
+                await tela.Iniciar(ambiente,pastaUi,"index.html",estudio.Midias.Raiz);
             } catch(Exception e) {
                 MessageBox.Show("Não consegui abrir a tela do Solo Camarim: "+e.Message+"\n\nConfira se a pasta “ui” está ao lado do Camarim.exe e se o Microsoft Edge WebView2 está instalado.",
                     "Solo Camarim",MessageBoxButtons.OK,MessageBoxIcon.Warning);
@@ -239,6 +244,7 @@ namespace Bella {
             if(!atalhoLivre) tela.Postar(new { tipo="aviso", texto="Ctrl + Alt + B está em uso por outro aplicativo. Use o botão do microfone.", erro=false });
             if(!recorteLivre) tela.Postar(new { tipo="aviso", texto="Ctrl + Alt + S está em uso por outro aplicativo. Para recortar a tela, use o botão ✂️ ou o menu do ícone.", erro=false });
             SolicitarPerfil(); perfilTimer.Start();
+            estudio.Iniciar();
             ConferirVersaoAntiga();
             if(bella.TemChave) await Seguro(bella.StartListening);   // com a chave salva, ela já abre ouvindo
         }
@@ -369,6 +375,7 @@ namespace Bella {
                     case "foto_original":
                         if(!retrato.Remoto) tela.Postar(new { tipo="foto_original", dataUrl=Foto.Original() ?? foto });
                         break;
+                    default: await estudio.Receber(d); break;      // Estúdio, Galeria e Vozes (Estudio.cs)
                 }
             } catch(Exception e) { tela.Postar(new { tipo="aviso", texto=e.Message, erro=true }); }
         }
@@ -509,7 +516,7 @@ namespace Bella {
         public void Sair() {
             if(quitting) return;
             GuardarJanela();
-            quitting=true; teclaFalar.Stop(); perfilTimer.Stop(); bella.Encerrar(); tray.Visible=false;
+            quitting=true; teclaFalar.Stop(); perfilTimer.Stop(); estudio.Dispose(); bella.Encerrar(); tray.Visible=false;
             if(mini!=null) mini.Close();
             Close();
         }
