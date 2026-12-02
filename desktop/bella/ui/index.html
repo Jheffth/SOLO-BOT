@@ -337,7 +337,39 @@
 
   <section class="pagina pg-vozes" id="pg-vozes" data-pagina="vozes" aria-label="Vozes" hidden>
     <header class="pagina-topo"><div><h2>Vozes</h2><p>As vozes do VoiceStudio: usar, testar, apagar e clonar uma voz nova.</p></div></header>
-    <div class="pagina-corpo" id="vozes-corpo"><p class="em-breve">As Vozes estão sendo montadas.</p></div>
+    <div class="pagina-corpo" id="vozes-corpo">
+      <p class="est-aviso voz-aviso" id="voz-aviso" role="alert" hidden></p>
+      <div class="voz-grade">
+        <section class="voz-bloco" aria-label="Vozes do VoiceStudio">
+          <div class="est-titulo-linha"><h3>Vozes do VoiceStudio</h3><button class="btn mini" id="voz-atualizar" type="button">Atualizar</button></div>
+          <p class="ajuda" id="voz-motor"></p>
+          <div class="voz-lista" id="voz-lista"><p class="est-nada">Carregando…</p></div>
+        </section>
+        <section class="voz-bloco" aria-label="Clonar voz nova">
+          <h3>Clonar voz nova</h3>
+          <p class="voz-alerta">Use só uma voz que é sua ou que você tem permissão para clonar.</p>
+          <label class="campo"><span>Nome da voz</span><input id="voz-nome" maxlength="60" placeholder="Bella Casa" autocomplete="off"></label>
+          <div class="voz-gravador">
+            <div class="voz-tempo"><b id="voz-segundos">0:00</b><small id="voz-estado" role="status">Grave de 10 a 15 segundos (mínimo 10, máximo 60), falando normalmente, num lugar silencioso.</small></div>
+            <div class="voz-linha" aria-hidden="true"><i id="voz-progresso"></i><b class="voz-m10" title="mínimo: 10 s"></b><b class="voz-m15" title="ideal: até 15 s"></b></div>
+            <div class="extremos"><span>0</span><span>mínimo 10 s · ideal até 15 s</span><span>60 s</span></div>
+            <div class="medidor voz-medidor" title="Nível do microfone"><i id="voz-nivel"></i></div>
+            <div class="botoes">
+              <button class="btn pri" id="voz-gravar" type="button">Gravar pelo microfone</button>
+              <button class="btn" id="voz-descartar" type="button" hidden>Descartar</button>
+            </div>
+          </div>
+          <div class="botoes">
+            <button class="btn pri" id="voz-clonar" type="button" disabled>Clonar com a gravação</button>
+            <button class="btn" id="voz-arquivo" type="button" disabled>Escolher um arquivo de áudio…</button>
+            <button class="btn" id="voz-repetir" type="button" hidden>Repetir com a amostra guardada</button>
+          </div>
+          <p class="est-resposta" id="voz-resposta" role="status" hidden></p>
+          <p class="ajuda">O computador com o VoiceStudio precisa estar ligado. Se a criação falhar, o servidor guarda a amostra por 30 minutos para repetir sem gravar de novo.</p>
+        </section>
+      </div>
+      <audio id="voz-audio" hidden></audio>
+    </div>
   </section>
 
   <section class="pagina pg-comandos" id="pg-comandos" data-pagina="comandos" aria-label="Comandos" hidden>
@@ -568,5 +600,6 @@
 <script src="frames.js"></script>
 <script src="estudio.js"></script>
 <script src="galeria.js"></script>
+<script src="vozes.js"></script>
 </body>
 </html>
