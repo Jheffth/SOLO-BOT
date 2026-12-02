@@ -67,10 +67,23 @@ Por enquanto é só para a conta administradora, como o Solo Render no chat.
 - Se a nuvem falhar (por exemplo, o crédito do mês acabou), o pedido aparece na Fila com a mensagem do servidor e o
   botão **Refazer no PC**, que o devolve à fila do ComfyUI deste computador.
 
-**Dançar** — no Estúdio, o botão Dançar abre um formulário: a modelo da foto base repete o movimento de um vídeo de
-referência (.mp4 de até 50 MB, até 30 s). O vídeo vem da Galeria, dos importados, do PC ou de um link do Instagram.
-O formulário mostra a modelo, o destino e o tempo previsto. O resultado vira o vídeo base e abre no editor como
-qualquer vídeo.
+**Dançar** — no Estúdio, o botão Dançar abre um modal com dois espaços e o Gerar. Fecha no X, no Esc ou clicando
+fora (pede confirmação se algo já foi escolhido).
+- **Quem dança (foto):** já vem com a foto base atual, se houver. Dá para trocar por uma imagem da Galeria, um
+  importado, um arquivo do PC (botão ou arrastar e soltar) ou uma modelo do catálogo (vale a capa dela no Solo
+  Models). Corpo inteiro, rosto e mãos bem visíveis. A foto escolhida vale **só para aquela dança**: a foto base e o
+  vídeo base do Estúdio não mudam. Sem trocar a foto, vale a foto base e a dancinha vira o vídeo base, como no chat.
+- **Movimento (vídeo):** da Galeria, dos importados, do PC (botão ou arrastar e soltar) ou de um link do Instagram.
+  A prévia toca sem som (o botão no canto liga o som) e mostra a duração. O que vem do PC ou do link entra antes nos
+  Importados e é escolhido sozinho.
+- **Vídeo maior que o limite (30 s):** o modal avisa e mostra dois controles, início e fim, para escolher o trecho;
+  o Camarim recorta com o FFmpeg antes de enviar.
+- **PC / Nuvem** dentro do modal, começando no padrão da conta, com o tempo previsto e, na nuvem, o custo estimado
+  (segundos de GPU pelo preço do `RENDER.md`, mais a espera antes de a GPU desligar).
+- **Gerar** só habilita com os dois espaços prontos. Depois do clique mostra "Enviando…"; quando o servidor aceita,
+  o modal fecha e o pedido aparece na Fila (com ☁ se for na nuvem). Se der erro, o modal fica aberto com a mensagem e
+  com o que estava escolhido.
+- O resultado cai na Galeria (o cartão diz qual foto dançou) e abre no editor como qualquer vídeo.
 
 **Ações do Estúdio** — os botões (Animar, Estender, Continuar, Corte de câmera, Editar foto, Dançar…) vêm do
 servidor, lidos dos manifestos dos workflows. Um workflow novo aparece como botão, com o formulário do que ele pede,

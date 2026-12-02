@@ -102,7 +102,7 @@
     const corpo = el("div");
     const info = el("figcaption", "midia-info");
     info.appendChild(el("b", null, item.titulo || rotulo(item.comando)));
-    info.appendChild(el("small", null, "#" + item.id + " · " + rotulo(item.comando) + (item.concluido_em ? " · " + quando(item.concluido_em) : "") + marca(item)));
+    info.appendChild(el("small", null, "#" + item.id + " · " + rotulo(item.comando) + (item.concluido_em ? " · " + quando(item.concluido_em) : "") + marca(item) + (item.foto_id ? " · foto #" + item.foto_id : "")));
     const acoes = el("div", "midia-acoes");
     if (url) {
       acoes.appendChild(botao("Baixar", () => C.enviar("midia_salvar", { id: item.id }), "ic-baixar", "Baixar: salvar uma cópia em outro lugar"));
@@ -135,7 +135,7 @@
   }
   function fecharVisor() { if ($("visor").hidden) return; if (C.fecharEditor) C.fecharEditor(); $("visor").hidden = true; $("visor-midia").replaceChildren(); }
   C.cartao = cartao; C.abrirVisor = abrirVisor; C.rotulo = rotulo; C.quando = quando; C.botao = botao; C.miniatura = miniatura;
-  C.redesenharResultados = () => { if (estado) desenharResultados(); };
+  C.redesenharResultados = () => { if (estado) desenharResultados(); if (C.danca) C.danca.chegaram(); };
 
   // ── Desenho ────────────────────────────────────────────────
   function avisar(texto, info) {
@@ -331,7 +331,7 @@
   function desenhar() {
     if (!estado) return;
     $("pg-estudio").classList.toggle("est-bloqueado", bloqueado);
-    desenharTopo(); desenharBase(); desenharFila(); desenharResultados(); desenharTempo(); atualizarBotoes();
+    desenharTopo(); desenharBase(); desenharFila(); desenharResultados(); desenharTempo(); atualizarBotoes(); danca.desenhar();
     const d = estado.duracao || { min: 3, max: 15, padrao: 6 }, r = $("est-dur");
     if (mudou("duracao", d)) { r.min = Math.max(3, d.min); r.max = Math.min(15, d.max); r.value = Math.min(r.max, Math.max(r.min, 6)); duracao(); }
   }
@@ -342,6 +342,154 @@
   function resposta(texto, classe) {
     const r = $("est-resposta"); r.hidden = !texto; r.textContent = texto || ""; r.className = "est-resposta" + (classe ? " " + classe : "");
   }
+
+  // ── O modal do Dançar: a foto de quem dança, o vídeo do movimento e o Gerar ──
+  const danca = (() => {
+    let acao = null, enviando = false, mexeu = false, esperaDoPc = null, conhecidos = new Set(), dur = 0, somLigado = false;
+    const modal = $("danca-modal"), video = $("danca-video"), selFoto = $("danca-foto-origem"), selVideo = $("danca-video-origem");
+    const relogio = s => { s = Math.max(0, s); const m = Math.floor(s / 60); return m + ":" + String(Math.floor(s - m * 60)).padStart(2, "0"); };
+    const importados = () => (C.importados || []);
+    const limite = () => (acao && acao.duracao && acao.duracao.max) || 30;
+    // de onde cada coisa pode vir: [valor, rótulo, endereço para a prévia]
+    function fotos() {
+      const lista = [], b = estado && estado.base;
+      if (b) lista.push(["", "Foto base atual · #" + b.id + (b.titulo ? " · " + b.titulo.slice(0, 40) : ""), arquivos[b.id] || null]);
+      importados().filter(i => i.tipo !== "video").slice(0, 40).forEach(i => lista.push(["importado:" + i.nome, "Importada: " + i.nome, i.url]));
+      ((estado && estado.resultados) || []).filter(r => r.tipo !== "video" && arquivos[r.id] && !(b && r.id === b.id)).forEach(r => lista.push(["render:" + r.id, "Galeria · #" + r.id + " · " + (r.titulo || rotulo(r.comando)).slice(0, 44), arquivos[r.id]]));
+      (catalogo || []).forEach(m => lista.push(["modelo:" + m.id, "Modelo do catálogo: " + m.nome + " (a capa dela)", null]));
+      return lista;
+    }
+    function videos() {
+      const lista = [];
+      importados().filter(i => i.tipo === "video" && /\.mp4$/i.test(i.nome)).slice(0, 40).forEach(i => lista.push(["importado:" + i.nome, "Importado: " + i.nome, i.url]));
+      ((estado && estado.resultados) || []).filter(r => r.tipo === "video" && arquivos[r.id]).forEach(r => lista.push(["render:" + r.id, "Galeria · #" + r.id + " · " + (r.titulo || rotulo(r.comando)).slice(0, 44), arquivos[r.id]]));
+      return lista;
+    }
+    function encher(sel, lista, vazio) {
+      const chave = JSON.stringify(lista.map(x => x[0] + x[1]));
+      if (sel.dataset.chave === chave) return;
+      const antes = sel.value; sel.dataset.chave = chave; sel.replaceChildren();
+      if (vazio) { const o = el("option", null, vazio); o.value = "-"; sel.appendChild(o); }
+      lista.forEach(x => { const o = el("option", null, x[1]); o.value = x[0]; sel.appendChild(o); });
+      if ([...sel.options].some(o => o.value === antes)) sel.value = antes;
+    }
+    function recorte() {
+      const max = limite(), ini = Number($("danca-ini").value), fim = Number($("danca-fim").value);
+      return dur > max + 0.05 ? { ini: ini, fim: fim, usa: Math.max(1, fim - ini), recortar: true } : { ini: 0, fim: dur, usa: dur, recortar: false };
+    }
+    function desenhar() {
+      if (modal.hidden || !acao) return;
+      const lf = fotos(), lv = videos();
+      encher(selFoto, lf, lf.length && lf[0][0] === "" ? null : "Escolha a foto…");
+      encher(selVideo, lv, "Escolha o vídeo…");
+      // a foto
+      const f = lf.find(x => x[0] === selFoto.value), img = $("danca-foto-img"), eModelo = selFoto.value.indexOf("modelo:") === 0;
+      const temFoto = !!f && selFoto.value !== "-";
+      img.hidden = !(f && f[2]); if (f && f[2]) { if (img.dataset.de !== f[2]) { img.dataset.de = f[2]; img.src = f[2]; } } else { img.removeAttribute("src"); img.dataset.de = ""; }
+      $("danca-foto-vazio").hidden = !!(f && f[2]);
+      $("danca-foto-vazio").textContent = eModelo ? "A capa desta modelo no Solo Models será usada (a prévia não fica neste computador)." : temFoto ? "Baixando a foto…" : "Escolha a foto, ou arraste para cá";
+      $("danca-lado-foto").classList.toggle("pronto", temFoto);
+      // o vídeo
+      const v = lv.find(x => x[0] === selVideo.value), temVideo = !!v;
+      if (v) { if (video.dataset.de !== v[2]) { video.dataset.de = v[2]; dur = 0; video.src = v[2]; video.muted = !somLigado; video.play().catch(() => { }); } }
+      else if (video.dataset.de) { video.pause(); video.removeAttribute("src"); video.dataset.de = ""; video.load(); dur = 0; }
+      video.hidden = !temVideo; $("danca-video-vazio").hidden = temVideo; $("danca-som").hidden = !temVideo;
+      $("danca-som").textContent = somLigado ? "som ligado" : "som desligado";
+      $("danca-lado-video").classList.toggle("pronto", temVideo);
+      const max = limite(), longo = temVideo && dur > max + 0.05, r = recorte();
+      $("danca-recorte").hidden = !longo;
+      if (longo) {
+        ["danca-ini", "danca-fim"].forEach(id => { $(id).max = dur.toFixed(1); });
+        $("danca-ini-valor").textContent = relogio(r.ini); $("danca-fim-valor").textContent = relogio(r.fim);
+      }
+      $("danca-video-info").textContent = !temVideo ? "Um vídeo .mp4 de até 50 MB. A dança vai até " + max + " s."
+        : !dur ? "Lendo o vídeo…"
+        : longo ? "O vídeo tem " + dur.toFixed(1).replace(".", ",") + " s e o limite é " + max + " s: serão usados " + r.usa.toFixed(1).replace(".", ",") + " s, de " + relogio(r.ini) + " a " + relogio(r.fim) + ". Ajuste o início e o fim abaixo."
+        : "Duração: " + dur.toFixed(1).replace(".", ",") + " s.";
+      // tempo e custo, pelo que o servidor informou
+      const s = temVideo && dur ? r.usa : max / 2, onde2 = onde.valor();
+      const segundos = d => { const p = acao.por_segundo && acao.por_segundo[d]; return p ? p.fixo + p.cada * s : (acao.estimado_s || {})[d]; };
+      const custo = d => { const c = acao.custo && acao.custo[d], t = segundos(d); return c && t != null ? " · cerca de " + (c.moeda || "US$") + " " + (c.por_s * t + (c.espera || 0)).toFixed(2).replace(".", ",") + " (com a espera da GPU)" : d === "local" ? " · sem custo por pedido" : ""; };
+      const frase = d => segundos(d) != null ? (d === "nuvem" ? "Na nuvem" : "No PC") + ": cerca de " + tempo(segundos(d)).replace("~", "") + custo(d) : "";
+      $("danca-tempo").textContent = (temVideo && dur ? "" : "Para um vídeo de " + Math.round(s) + " s. ") + frase(onde2) + ".";
+      $("danca-tempo").title = frase(onde2 === "nuvem" ? "local" : "nuvem");
+      const falta = !temFoto ? "Falta a foto de quem dança." : !temVideo ? "Falta o vídeo do movimento." : !dur ? "Lendo o vídeo…" : "";
+      $("danca-falta").textContent = enviando ? "Enviando… pode levar um minuto." : falta;
+      const gerar = $("danca-gerar"); gerar.disabled = enviando || bloqueado || !!falta;
+      gerar.textContent = enviando ? "Enviando…" : "Gerar " + (onde2 === "nuvem" ? "na nuvem" : "no PC");
+    }
+    function erro(texto) { const r = $("danca-resposta"); r.hidden = !texto; r.textContent = texto || ""; r.className = "est-resposta" + (texto ? " erro" : ""); }
+    function fechar(forcar) {
+      if (enviando) return;
+      if (mexeu && !forcar) { $("danca-confirma").hidden = false; $("danca-confirma-nao").focus(); return; }
+      video.pause(); video.removeAttribute("src"); video.dataset.de = ""; video.load();
+      modal.hidden = true; acao = null; mexeu = false; $("danca-confirma").hidden = true; erro("");
+    }
+    function abrir(a) {
+      acao = a; enviando = false; mexeu = false; esperaDoPc = null; dur = 0; somLigado = false;
+      selFoto.dataset.chave = selVideo.dataset.chave = ""; selFoto.replaceChildren(); selVideo.replaceChildren();
+      $("danca-ini").value = 0; $("danca-fim").value = limite(); $("danca-confirma").hidden = true; erro("");
+      conhecidos = new Set(importados().map(i => i.nome));
+      modal.hidden = false; desenhar();
+      if (estado && estado.base) selFoto.value = "";
+      desenhar(); setTimeout(() => (selFoto.value === "-" || !selFoto.options.length ? selFoto : selVideo).focus(), 0);
+    }
+    // um arquivo trazido do PC (ou do Instagram) entra pelos importados; quando ele aparece, é escolhido no espaço que pediu
+    function chegaram() {
+      if (modal.hidden) return;
+      const novos = importados().filter(i => !conhecidos.has(i.nome)); conhecidos = new Set(importados().map(i => i.nome));
+      selFoto.dataset.chave = selVideo.dataset.chave = ""; desenhar();
+      novos.forEach(i => {
+        const eVideo = i.tipo === "video";
+        if (eVideo && esperaDoPc !== "foto" && /\.mp4$/i.test(i.nome)) { selVideo.value = "importado:" + i.nome; mexeu = true; }
+        if (!eVideo && esperaDoPc !== "video") { selFoto.value = "importado:" + i.nome; mexeu = true; }
+      });
+      if (novos.length) { esperaDoPc = null; erro(""); desenhar(); }
+    }
+    function soltar(lado, qual) {
+      ["dragenter", "dragover"].forEach(n => lado.addEventListener(n, e => { e.preventDefault(); e.stopPropagation(); lado.classList.add("sobre"); }));
+      lado.addEventListener("dragleave", e => { if (e.target === lado) lado.classList.remove("sobre"); });
+      lado.addEventListener("drop", e => {
+        e.preventDefault(); e.stopPropagation(); lado.classList.remove("sobre");
+        const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]; if (!f) return;
+        esperaDoPc = qual;
+        if (C.ponteReal && window.chrome.webview.postMessageWithAdditionalObjects) window.chrome.webview.postMessageWithAdditionalObjects({ acao: "importar_soltar" }, [f]);
+        else erro("Use o botão “Do PC…” para escolher o arquivo.");
+      });
+    }
+    selFoto.onchange = () => { mexeu = true; desenhar(); }; selVideo.onchange = () => { mexeu = true; desenhar(); };
+    $("danca-foto-pc").onclick = () => { esperaDoPc = "foto"; C.enviar("importar_escolher"); };
+    $("danca-video-pc").onclick = () => { esperaDoPc = "video"; C.enviar("importar_escolher"); };
+    $("danca-insta").addEventListener("submit", () => { esperaDoPc = "video"; });
+    $("danca-som").onclick = () => { somLigado = !somLigado; video.muted = !somLigado; desenhar(); };
+    video.addEventListener("loadedmetadata", () => { dur = isFinite(video.duration) ? video.duration : 0; $("danca-ini").value = 0; $("danca-fim").value = Math.min(dur, limite()); desenhar(); });
+    video.addEventListener("timeupdate", () => { const r = recorte(); if (r.recortar && (video.currentTime < r.ini - 0.2 || video.currentTime > r.fim)) { try { video.currentTime = r.ini; } catch (e) { } } });
+    const ajustar = qual => {                              // o trecho fica entre 1 s e o limite: mexer numa ponta arrasta a outra
+      const max = limite(), i = $("danca-ini"), f = $("danca-fim"); let a = Number(i.value), b = Number(f.value);
+      if (qual === "ini") { a = Math.min(a, dur - 1); if (b - a > max) b = a + max; if (b - a < 1) b = Math.min(dur, a + 1); }
+      else { b = Math.max(b, 1); if (b - a > max) a = b - max; if (b - a < 1) a = Math.max(0, b - 1); }
+      i.value = a.toFixed(1); f.value = b.toFixed(1); mexeu = true; try { video.currentTime = qual === "ini" ? a : Math.max(a, b - 1.5); } catch (e) { }
+      desenhar();
+    };
+    $("danca-ini").addEventListener("input", () => ajustar("ini")); $("danca-fim").addEventListener("input", () => ajustar("fim"));
+    soltar($("danca-lado-foto"), "foto"); soltar($("danca-lado-video"), "video");
+    $("danca-fechar").onclick = () => fechar(false);
+    $("danca-confirma-sim").onclick = () => fechar(true);
+    $("danca-confirma-nao").onclick = () => { $("danca-confirma").hidden = true; };
+    modal.addEventListener("mousedown", e => { if (e.target === modal) fechar(false); });
+    document.addEventListener("keydown", e => { if (e.key === "Escape" && !modal.hidden) { e.stopPropagation(); e.preventDefault(); fechar(false); } }, true);
+    $("danca-gerar").onclick = () => {
+      if (!acao || enviando || $("danca-gerar").disabled) return;
+      const r = recorte(), f = selFoto.value, eModelo = f.indexOf("modelo:") === 0;
+      enviando = true; erro(""); $("danca-confirma").hidden = true; desenhar();
+      C.enviar("estudio_danca", { video: selVideo.value, foto: eModelo ? "" : f, modelo: eModelo ? f.slice(7) : "", recortar: r.recortar, ini: r.ini, fim: r.fim,
+        duracao: Math.max(1, Math.min(limite(), Math.ceil(r.usa - 0.05))), destino: onde.paraEnviar() });
+    };
+    onde.aoMudar(() => desenhar());
+    return { abrir: abrir, aberto: () => !modal.hidden, desenhar: desenhar, chegaram: chegaram,
+             respondeu: m => { enviando = false; if (m.ok) { mexeu = false; fechar(true); } else { erro(m.texto || "Não deu certo."); desenhar(); } } };
+  })();
+  C.danca = danca;
 
   // ── Do C# ──────────────────────────────────────────────────
   C.receptores.estudio_estado = m => {
@@ -382,6 +530,7 @@
       if (m.ok && era === "pessoa") $("est-pessoa-texto").value = "";
       atualizarBotoes();
     }
+    if (danca.aberto() && (m.pedido === "danca" || m.pedido === "estudio_danca")) { danca.respondeu(m); if (!m.ok) { if (C.aoResponder) C.aoResponder(m); return; } }
     if (C.pagina() === "estudio" && daqui) resposta(m.texto, m.ok ? "" : "erro");
     else C.toast(m.texto, !m.ok);
     if (C.aoResponder) C.aoResponder(m);
@@ -435,6 +584,7 @@
       const comando = b.dataset.comando, texto = $("est-texto").value.trim();
       if (esperando || bloqueado) return;
       const acao = acoes && acoes.find(a => a.id === comando);
+      if (acao && acao.como === "danca") return danca.abrir(acao);
       if (acao && acao.como !== "acao") return abrirForm(acao);
       if (EXIGE_TEXTO[comando] && !texto) { $("est-texto").focus(); return resposta("Escreva o que deve acontecer. Ex.: " + (comando === "fotoedit" ? "sentada no balcão da cozinha" : "ela vira de costas, a câmera não se move"), "erro"); }
       esperando = comando; atualizarBotoes();
@@ -479,8 +629,8 @@
     C.receptores.estudio_acoes({ destino: "local", acoes: [acao("animafoto", "Animar", "animar", pede("foto", "obrigatorio")), acao("estender", "Estender", "estender", pede("video", "obrigatorio")),
       acao("continuar", "Continuar", "continuar", pede("video", "opcional")), acao("corte", "Corte de câmera", "camera", pede("video", "opcional")),
       acao("fotoedit", "Editar foto", "editar", pede("foto", "obrigatorio", { duracao: false }), { duracao: null, tipo: "imagem" }),
-      acao("danca", "Dançar", "danca", pede("foto", "nao", { video: true }), { como: "danca", workflow: "danca", descricao: "A modelo da foto base repete o movimento do vídeo de referência.", duracao: { min: 1, max: 30, padrao: 15 }, estimado_s: { local: 1200, nuvem: 150 }, por_segundo: { local: { fixo: 0, cada: 222 }, nuvem: { fixo: 60, cada: 25 } } })] });
-    if (new URLSearchParams(location.search).get("form") === "danca") { onde.doServidor("nuvem"); abrirForm(acoes.find(a => a.id === "danca")); }
+      acao("danca", "Dançar", "danca", pede("foto", "nao", { video: true }), { como: "danca", workflow: "danca", descricao: "A modelo da foto base repete o movimento do vídeo de referência.", duracao: { min: 1, max: 30, padrao: 15 }, estimado_s: { local: 1200, nuvem: 150 }, por_segundo: { local: { fixo: 0, cada: 222 }, nuvem: { fixo: 60, cada: 25 } }, custo: { nuvem: { por_s: 0.000942, espera: 0.11, moeda: "US$" } } })] });
+    if (new URLSearchParams(location.search).get("form") === "danca") setTimeout(() => { onde.doServidor("nuvem"); danca.abrir(acoes.find(a => a.id === "danca")); }, 300);
   }
 
   // ── Story: só a tela. O /Story ainda não existe no servidor, então nada daqui é enviado. ──

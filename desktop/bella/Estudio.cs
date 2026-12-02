@@ -344,7 +344,8 @@ namespace Bella {
                     case "estudio_destino": await Simples("destino","/api/bella/estudio/destino",new {destino=destino ?? "local"}); break;
                     case "estudio_refazer": await Simples("refazer","/api/bella/estudio/refazer",new {id=Vista.Inteiro(d,"id") ?? 0,destino=destino ?? "local"}); break;
                     case "estudio_ref_escolher": EscolherReferencia(Vista.Texto(d,"tipo")); break;
-                    case "estudio_danca": await ComArquivo("danca","/api/bella/estudio/danca",Vista.Texto(d,"origem"),Vista.Texto(d,"texto"),Vista.Inteiro(d,"duracao"),destino,true); break;
+                    case "estudio_danca": await Dancar(Vista.Texto(d,"video") ?? Vista.Texto(d,"origem"),Vista.Texto(d,"foto"),Vista.Texto(d,"modelo"),
+                        Vista.Logico(d,"recortar")==true,NumeroDe(d,"ini"),NumeroDe(d,"fim"),Vista.Inteiro(d,"duracao"),destino); break;
                     case "estudio_workflow": {
                         string wf=Vista.Texto(d,"workflow") ?? "";
                         if(!Regex.IsMatch(wf,"^[a-z0-9_]{1,40}$")) throw new InvalidOperationException("Não conheço esse workflow.");
@@ -647,6 +648,75 @@ namespace Bella {
             if(origem.StartsWith("render:",StringComparison.Ordinal)) { int id; return Int32.TryParse(origem.Substring(7),out id) ? Midias.Caminho(id) : null; }
             if(origem.StartsWith("importado:",StringComparison.Ordinal)) return importados.Caminho(origem.Substring(10));
             return null;
+        }
+        static double NumeroDe(Dictionary<string,object> d,string chave) {
+            object v; if(!d.TryGetValue(chave,out v) || v==null || v is string || v is bool) return Double.NaN;
+            try { return Convert.ToDouble(v,System.Globalization.CultureInfo.InvariantCulture); } catch { return Double.NaN; }
+        }
+        /// <summary>O Dançar do modal: a foto de quem dança (opcional; sem ela vale a foto base) e o vídeo do movimento.
+        /// A foto que só existe neste computador sobe antes, por /estudio/danca/foto, e o id dela vai junto com o vídeo
+        /// (um corpo binário por pedido, como o resto do app). Com `recortar`, só o trecho [ini, fim] do vídeo é enviado.</summary>
+        async Task Dancar(string video,string foto,string modelo,bool recortar,double ini,double fim,int? duracao,string destino) {
+            string caminho=CaminhoDaOrigem(video);
+            if(caminho==null || !File.Exists(caminho)) throw new InvalidOperationException("Escolha antes o vídeo do movimento.");
+            if(Midias.MimeDoArquivo(caminho)!="video/mp4" || !Midias.Confere(caminho,"mp4")) throw new InvalidOperationException("O vídeo do movimento precisa ser .mp4.");
+            string recorte=null;
+            tela.Postar(new {tipo="estudio_enviando",ativo=true,video=true});
+            try {
+                if(recortar && !Double.IsNaN(ini) && !Double.IsNaN(fim) && fim-ini>=1) {
+                    if(!Ffmpeg.Disponivel) throw new InvalidOperationException("Falta o FFmpeg na pasta do Camarim para recortar o vídeo.");
+                    recorte=Path.Combine(Path.GetTempPath(),"camarim-danca-"+Guid.NewGuid().ToString("N")+".mp4");
+                    var inv=System.Globalization.CultureInfo.InvariantCulture;
+                    var r0=await Ffmpeg.Rodar("-ss "+Math.Max(0,ini).ToString("0.###",inv)+" -i \""+caminho+"\" -t "+(fim-ini).ToString("0.###",inv)
+                        +" -c:v libopenh264 -b:v 6000k -allow_skip_frames 0 -c:a aac -b:a 192k -movflags +faststart \""+recorte+"\"",null,600);
+                    if(r0.Item1!=0 || !File.Exists(recorte) || new FileInfo(recorte).Length<1000) throw new InvalidOperationException("Não consegui recortar o vídeo.");
+                    caminho=recorte;
+                }
+                if(new FileInfo(caminho).Length>RegrasEstudio.VideoMax) throw new InvalidOperationException("O vídeo passa de 50 MB. Escolha um trecho menor.");
+                var consulta=new List<string>();
+                if(destino!=null) consulta.Add("destino="+destino);
+                if(duracao.HasValue && duracao.Value>0) consulta.Add("duracao="+Math.Min(30,duracao.Value));
+                foto=foto ?? "";
+                if(!String.IsNullOrEmpty(modelo) && Regex.IsMatch(modelo,"^[A-Za-z0-9-]{1,36}$") && foto.Length==0) consulta.Add("modelo="+modelo);
+                else if(foto.Length>0) {
+                    int daGaleria=0; string local=CaminhoDaOrigem(foto);
+                    bool noServidor=foto.StartsWith("render:",StringComparison.Ordinal) && Int32.TryParse(foto.Substring(7),out daGaleria) && daGaleria>0;
+                    if(!noServidor) {
+                        if(local==null || !File.Exists(local)) throw new InvalidOperationException("Essa foto não está mais disponível. Escolha outra.");
+                        daGaleria=await EnviarFotoDaDanca(local);
+                    }
+                    consulta.Add("foto="+daGaleria);
+                }
+                byte[] bytes=await Task.Run(()=>File.ReadAllBytes(caminho));
+                Dictionary<string,object> r;
+                using(var c=Novo()) r=await c.Enviar("/api/bella/estudio/danca"+(consulta.Count>0 ? "?"+String.Join("&",consulta) : ""),bytes,"video/mp4",null,600);
+                // a foto da Galeria já saiu do servidor, mas a cópia está aqui: sobe a cópia e tenta de novo
+                bool ok=Em(r,"ok") is bool && (bool)Em(r,"ok");
+                if(!ok && foto.StartsWith("render:",StringComparison.Ordinal) && (Texto(Em(r,"texto")) ?? "").Contains("essa foto")) {
+                    string copia=CaminhoDaOrigem(foto);
+                    if(copia!=null && File.Exists(copia)) {
+                        consulta.RemoveAll(x=>x.StartsWith("foto=",StringComparison.Ordinal));
+                        consulta.Add("foto="+await EnviarFotoDaDanca(copia));
+                        using(var c=Novo()) r=await c.Enviar("/api/bella/estudio/danca?"+String.Join("&",consulta),bytes,"video/mp4",null,600);
+                    }
+                }
+                Responder("danca",r);
+            } finally {
+                tela.Postar(new {tipo="estudio_enviando",ativo=false,video=false});
+                try { if(recorte!=null && File.Exists(recorte)) File.Delete(recorte); } catch { }
+            }
+            await Consultar(false,false);
+        }
+        async Task<int> EnviarFotoDaDanca(string caminho) {
+            string mime=Midias.MimeDoArquivo(caminho);
+            if(mime==null || mime=="video/mp4") throw new InvalidOperationException("A foto precisa ser JPG, PNG ou WebP.");
+            if(new FileInfo(caminho).Length>RegrasEstudio.FotoMax) throw new InvalidOperationException("A foto passa de 20 MB.");
+            byte[] bytes=await Task.Run(()=>File.ReadAllBytes(caminho));
+            Dictionary<string,object> r;
+            using(var c=Novo()) r=await c.Enviar("/api/bella/estudio/danca/foto",bytes,mime,null,120);
+            int id=Inteiro(Em(r,"id"));
+            if(id<=0) throw new InvalidOperationException(Texto(Em(r,"texto")) ?? "O servidor não aceitou a foto.");
+            return id;
         }
         /// <summary>Uma ação que leva um arquivo no corpo (o vídeo de referência do Dançar, ou o que um workflow novo pedir).</summary>
         async Task ComArquivo(string pedido,string rota,string origem,string texto,int? duracao,string destino,bool exigeVideo) {

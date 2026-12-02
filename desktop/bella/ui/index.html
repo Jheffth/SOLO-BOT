@@ -89,6 +89,41 @@
   </div>
   </section>
 
+  <div class="danca-fundo" id="danca-modal" role="dialog" aria-modal="true" aria-labelledby="danca-titulo" hidden>
+    <div class="danca-caixa">
+      <header class="danca-topo">
+        <div><h3 id="danca-titulo">Dançar</h3><p>A pessoa da foto repete o movimento do vídeo.</p></div>
+        <button class="icobtn" id="danca-fechar" type="button" aria-label="Fechar" title="Fechar (Esc)"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </header>
+      <div class="danca-lados">
+        <section class="danca-lado" id="danca-lado-foto" aria-label="Quem dança">
+          <h4><span>1</span>Quem dança</h4>
+          <div class="danca-previa" id="danca-foto-previa"><img id="danca-foto-img" alt="Foto de quem dança" hidden><span class="danca-vazio" id="danca-foto-vazio">Escolha a foto, ou arraste para cá</span></div>
+          <select id="danca-foto-origem" aria-label="De onde vem a foto"></select>
+          <div class="danca-linha"><button class="btn mini" id="danca-foto-pc" type="button">Do PC…</button><small>Corpo inteiro, rosto e mãos bem visíveis.</small></div>
+        </section>
+        <section class="danca-lado" id="danca-lado-video" aria-label="Movimento">
+          <h4><span>2</span>Movimento</h4>
+          <div class="danca-previa" id="danca-video-previa"><video id="danca-video" muted loop playsinline preload="metadata" hidden></video><span class="danca-vazio" id="danca-video-vazio">Escolha o vídeo, ou arraste para cá</span>
+            <button class="danca-som" id="danca-som" type="button" hidden title="Ligar ou desligar o som da prévia">som desligado</button></div>
+          <select id="danca-video-origem" aria-label="De onde vem o vídeo"></select>
+          <div class="danca-linha"><button class="btn mini" id="danca-video-pc" type="button">Do PC…</button>
+            <form class="res-insta imp-insta" id="danca-insta" autocomplete="off"><input class="imp-link" maxlength="300" placeholder="ou link do Instagram" aria-label="Link do Instagram"><button class="btn mini" type="submit">Baixar</button></form></div>
+          <small id="danca-video-info"></small>
+          <div class="danca-recorte" id="danca-recorte" hidden>
+            <label>Início <b id="danca-ini-valor">0:00</b><input type="range" id="danca-ini" min="0" max="30" step="0.1" value="0" aria-label="Início do trecho"></label>
+            <label>Fim <b id="danca-fim-valor">0:30</b><input type="range" id="danca-fim" min="0" max="30" step="0.1" value="30" aria-label="Fim do trecho"></label>
+          </div>
+        </section>
+      </div>
+      <footer class="danca-pe">
+        <div class="danca-onde"><span>Gerar em</span><span class="seg onde" role="radiogroup" aria-label="Onde a dança é gerada"><button type="button" role="radio" data-destino="local" aria-checked="true" title="O ComfyUI deste PC">PC</button><button type="button" role="radio" data-destino="nuvem" aria-checked="false" title="A GPU da nuvem (Modal): mais rápida, gasta crédito">☁ Nuvem</button></span><small id="danca-tempo"></small></div>
+        <p class="est-resposta" id="danca-resposta" role="status" hidden></p>
+        <div class="danca-confirma" id="danca-confirma" hidden><span>Fechar e perder o que foi escolhido?</span><button class="btn mini" id="danca-confirma-nao" type="button">Voltar</button><button class="btn mini perigo" id="danca-confirma-sim" type="button">Fechar</button></div>
+        <div class="danca-acoes"><small id="danca-falta"></small><button class="btn pri grande" id="danca-gerar" type="button" disabled>Gerar</button></div>
+      </footer>
+    </div>
+  </div>
   <section class="pagina pg-estudio" id="pg-estudio" data-pagina="estudio" aria-label="Estúdio" hidden>
     <header class="pagina-topo">
       <div><h2>Estúdio</h2><p>Fotos e vídeos das modelos pelo Solo Render: a fila fica no servidor e o seu PC gera.</p></div>
