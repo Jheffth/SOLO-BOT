@@ -32,6 +32,7 @@ class Conta(Base):
     render_auto = Column(Boolean, default=False, nullable=True)    # Solo Render: o /promptmodelo gera a foto no ComfyUI do PC (/autorender)
     render_base_id = Column(Integer, nullable=True)               # Solo Render: a foto base (RenderPedido.id); 0 = limpa; vazio = a última pronta
     render_video_id = Column(Integer, nullable=True)              # Solo Render: o vídeo base escolhido com /video <n>; vazio = o último pronto
+    render_destino = Column(String(8), nullable=True)             # Solo Render: onde os pedidos rodam por padrão (/destino): local | nuvem; vazio = local
     avisos_silencio_de = Column(String(5), nullable=True)    # "22:00" — ver nucleo/avisos.py
     avisos_silencio_ate = Column(String(5), nullable=True)   # "07:00"
     avisos_voz = Column(String(10), nullable=True)           # sistema (padrão) | sempre | nunca
@@ -241,6 +242,7 @@ class RenderPedido(Base):
     workflow = Column(String(40), nullable=False)               # pasta em tools/solo_render/workflows/
     comando = Column(String(16), nullable=True, default="modelo")  # modelo | fotoedit | animafoto | base (foto enviada com /base)
     tipo = Column(String(8), nullable=True, default="imagem")     # imagem | video: o que o workflow devolve
+    destino = Column(String(8), nullable=True, default="local")  # quem roda: local (ComfyUI do PC) | nuvem (GPU da Modal); vazio = local
     base_id = Column(Integer, nullable=True)                    # a foto base usada (outro RenderPedido), escolhida ao reservar
     duracao = Column(Integer, nullable=True)                    # vídeo: segundos do clipe gerado
     video_total = Column(Integer, nullable=True)                # vídeo: segundos do arquivo entregue (/estender soma ao anterior)
@@ -387,6 +389,7 @@ def _migrar():
       · contas.prompt_comfy — Modo ComfyUI nos prompts de imagem
       · contas.render_auto — Solo Render: foto automática do /promptmodelo
       · contas.render_base_id e render_pedidos.{comando, tipo, base_id, duracao, arquivo, modelo_id} — sessão de edição
+      · contas.render_destino e render_pedidos.destino — Solo Render na nuvem (local | nuvem)
     """
     from sqlalchemy import inspect, text
     insp = inspect(engine)
@@ -413,11 +416,14 @@ def _migrar():
             con.execute(text("ALTER TABLE contas ADD COLUMN render_base_id INTEGER"))
         if "render_video_id" not in colunas:
             con.execute(text("ALTER TABLE contas ADD COLUMN render_video_id INTEGER"))
+        if "render_destino" not in colunas:                      # Solo Render na nuvem: /destino local|nuvem
+            con.execute(text("ALTER TABLE contas ADD COLUMN render_destino VARCHAR(8)"))
         if "render_pedidos" in insp.get_table_names():          # Solo Render: sessão de edição (/fotoedit, /animafoto)
             rp = {c["name"] for c in insp.get_columns("render_pedidos")}
             for nome, tipo in (("comando", "VARCHAR(16)"), ("tipo", "VARCHAR(8)"), ("base_id", "INTEGER"),
                                ("duracao", "INTEGER"), ("arquivo", "VARCHAR(200)"), ("video_total", "INTEGER"),
-                               ("modelo_id", "VARCHAR(64)"), ("seguinte", "TEXT")):
+                               ("modelo_id", "VARCHAR(64)"), ("seguinte", "TEXT"),
+                               ("destino", "VARCHAR(8)")):       # local | nuvem (vazio nos pedidos antigos = local)
                 if nome not in rp:
                     con.execute(text(f"ALTER TABLE render_pedidos ADD COLUMN {nome} {tipo}"))
         if engine.dialect.name == "postgresql" and not colunas.get("email", {}).get("nullable", True):

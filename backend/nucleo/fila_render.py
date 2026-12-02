@@ -20,6 +20,8 @@ base, as edições e o /promptroupa usam a capa da modelo selecionada (ou outra 
 copiada para cá na hora do pedido.
 """
 import base64
+import contextlib
+import contextvars
 import json
 import logging
 import re
@@ -28,7 +30,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Optional, Tuple
 
-from sqlalchemy import or_
+from sqlalchemy import event, func, or_, select
 from sqlalchemy.orm import Session
 
 import config
@@ -44,6 +46,7 @@ EDICOES = {"fotoedit": ("edicao", "imagem"), "removeroupa": ("edicao", "imagem")
            "addperson": ("adicionar", "imagem"),                                      # foto da pessoa = ref1
            # vídeos: "video_ref" (rosto travado pela foto base, ref1) ou "video_mystic"; ver RENDER_VIDEO_WORKFLOW
            "animafoto": (config.RENDER_VIDEO_WORKFLOW, "video"),
+           "danca": ("danca", "video"),                             # vídeo de referência (ref1, .mp4) + foto da modelo
            "estender": (config.RENDER_VIDEO_WORKFLOW, "video"),     # último quadro do vídeo base → clipe novo → emendado
            "continuar": (config.RENDER_VIDEO_WORKFLOW, "video"),
            "corte": (config.RENDER_VIDEO_WORKFLOW, "video")}        # 2ª etapa do /corte (a 1ª é o quadro_corte)    # igual, mas a IA escreve o prompt pela história
@@ -73,6 +76,78 @@ ENVIADOS = ("upload", "projeto")       # workflows de vídeo que não saíram do
 
 class ErroRender(Exception):
     """Algo que o agente ou a pessoa precisa saber, em português."""
+
+
+# ── Destino: quem roda o pedido ─────────────────────────────────────
+# "local" = o ComfyUI do PC (agente com executor comfy_local); "nuvem" = a GPU da Modal (agente da VPS, executor modal).
+# Vale, nesta ordem: o modificador do comando (`/continuar nuvem`), o padrão da conta (`/destino`) e "local".
+DESTINOS = ("local", "nuvem")
+_MODIFICADOR = re.compile(r"^\s*(?:na\s+)?(nuvem|local)\b[\s,:;\-–]*", re.I)
+_destino_do_comando = contextvars.ContextVar("solo_render_destino", default=None)
+_ONDE = {"local": "🖥️", "nuvem": "☁️"}
+
+
+def separar_destino(texto: str) -> Tuple[Optional[str], str]:
+    """(destino | None, resto). `nuvem ela vira de costas` → ("nuvem", "ela vira de costas")."""
+    m = _MODIFICADOR.match(texto or "")
+    return (m.group(1).lower(), (texto or "")[m.end():].strip()) if m else (None, (texto or "").strip())
+
+
+@contextlib.contextmanager
+def usando_destino(destino: Optional[str]):
+    """Os pedidos criados aqui dentro vão para `destino` (None = o padrão da conta)."""
+    marca = _destino_do_comando.set(destino if destino in DESTINOS else None)
+    try:
+        yield
+    finally:
+        _destino_do_comando.reset(marca)
+
+
+def destino_da_conta(conta) -> str:
+    valor = getattr(conta, "render_destino", None)
+    return valor if valor in DESTINOS else "local"
+
+
+@event.listens_for(RenderPedido, "before_insert")
+def _por_destino(mapper, connection, pedido):      # noqa: ARG001 — assinatura do SQLAlchemy
+    """Todo pedido novo ganha o destino aqui, num lugar só: os comandos do bot, o /autorender e o Solo Camarim criam
+    o RenderPedido em muitos pontos. Quem já escolheu (as etapas seguintes herdam o destino da primeira) fica como está."""
+    if pedido.destino in DESTINOS:
+        return
+    escolhido = _destino_do_comando.get()
+    if escolhido not in DESTINOS:
+        escolhido = connection.execute(select(Conta.render_destino).where(Conta.id == pedido.conta_id)).scalar()
+    pedido.destino = escolhido if escolhido in DESTINOS else "local"
+
+
+def _destino(p) -> str:
+    return p.destino if getattr(p, "destino", None) in DESTINOS else "local"
+
+
+def comando_destino(db: Session, conta: Conta, argumento: str = "") -> str:
+    """/destino [local|nuvem]: onde os pedidos do Solo Render rodam quando o comando não diz."""
+    if not conta.admin:
+        return "🔒 O Solo Render é só do Arquiteto, por enquanto."
+    arg = _sem_acento((argumento or "").strip().lower())
+    atual = destino_da_conta(conta)
+    if arg in ("", "status", "?", "ver"):
+        return (f"{_ONDE[atual]} Os pedidos do Solo Render rodam {'no *PC* (ComfyUI local)' if atual == 'local' else 'na *nuvem* (GPU da Modal)'} "
+                "por padrão. Troque com `/destino local` ou `/destino nuvem`; num pedido só, ponha a palavra depois do "
+                "comando: `/continuar nuvem`, `/animafoto local ...`.")
+    if arg in ("pc", "comfy", "comfyui"):
+        arg = "local"
+    if arg in ("modal", "gpu", "cloud"):
+        arg = "nuvem"
+    if arg not in DESTINOS:
+        return "Use `/destino local` (o ComfyUI do PC) ou `/destino nuvem` (a GPU da Modal)."
+    if arg != atual:
+        conta.render_destino = arg
+        db.commit()
+    if arg == "nuvem":
+        return ("☁️ Padrão: *nuvem*. Os próximos pedidos rodam na GPU da Modal, mesmo com o PC desligado. Cada um "
+                "gasta crédito da Modal; se o crédito do mês acabar, o pedido volta com erro e você refaz no PC com "
+                "`/render local N`.")
+    return "🖥️ Padrão: *local*. Os próximos pedidos rodam no ComfyUI do PC."
 
 
 def _agora() -> datetime:
@@ -224,15 +299,27 @@ def descartar_antigos(db: Session) -> int:
     return len(velhos)
 
 
-def reservar(db: Session) -> Optional[RenderPedido]:
-    """O próximo pedido para o agente: o pendente mais antigo, ou um 'rodando' cujo prazo venceu."""
+def _espera_outro_destino(db: Session, p: RenderPedido) -> bool:
+    """Há um pedido mais antigo da mesma conta, ainda aberto, no OUTRO destino? Então este espera: a base (foto ou
+    vídeo) dele pode ser o resultado daquele, e os dois agentes não podem partir a corrente em duas."""
+    return db.query(RenderPedido.id).filter(
+        RenderPedido.conta_id == p.conta_id, RenderPedido.id < p.id, RenderPedido.status.in_(ESTADOS_ABERTOS),
+        func.coalesce(RenderPedido.destino, "local") != _destino(p), _FORA_DO_LIVRE).first() is not None
+
+
+def reservar(db: Session, destino: str = "local") -> Optional[RenderPedido]:
+    """O próximo pedido para o agente deste `destino`: o pendente mais antigo, ou um 'rodando' cujo prazo venceu."""
     descartar_antigos(db)
     agora = _agora()
+    destino = destino if destino in DESTINOS else "local"
     candidatos = (db.query(RenderPedido)
                   .filter((RenderPedido.status == "pendente")
                           | ((RenderPedido.status == "rodando") & (RenderPedido.reservado_ate < agora)))
+                  .filter(func.coalesce(RenderPedido.destino, "local") == destino)
                   .order_by(RenderPedido.criado_em, RenderPedido.id).limit(5).all())
     for p in candidatos:
+        if p.comando in PRECISA_BASE and not p.base_id and _espera_outro_destino(db, p):
+            continue
         if p.status == "rodando":                      # o agente sumiu no meio: conta como tentativa
             p.tentativas += 1
             if p.tentativas >= config.RENDER_TENTATIVAS:
@@ -342,13 +429,15 @@ def concluir(db: Session, pedido_id: int, b64: str, mime: str, seed=None, segund
     return p
 
 
-def falhar(db: Session, pedido_id: int, erro: str) -> RenderPedido:
-    """O ComfyUI deu erro. Volta para a fila até RENDER_TENTATIVAS; depois fica em 'erro' e avisa."""
+def falhar(db: Session, pedido_id: int, erro: str, definitivo: bool = False) -> RenderPedido:
+    """O ComfyUI deu erro. Volta para a fila até RENDER_TENTATIVAS; depois fica em 'erro' e avisa.
+    `definitivo` (o agente da nuvem): não tenta de novo, porque cada tentativa gasta crédito; o pedido fica em 'erro',
+    com tudo guardado, e o aviso oferece refazer no PC (`/render local N`)."""
     p = _do_agente(db, pedido_id)
     p.tentativas += 1
     p.erro = re.sub(r"\s+", " ", (erro or "erro sem descrição")).strip()[:300]
     p.reservado_ate = None
-    if p.tentativas >= config.RENDER_TENTATIVAS:
+    if definitivo or p.tentativas >= config.RENDER_TENTATIVAS:
         p.status = "erro"
         db.commit()
         _avisar_erro(db, p)
@@ -417,6 +506,10 @@ def _avisar_pronto(db: Session, p: RenderPedido, midia: dict) -> bool:
     else:
         texto = (f"📸 A foto de *{titulo}* ficou pronta e já é a capa do prompt no Solo Prompts. "
                  "Ela é a foto base: edite com `/fotoedit` ou anime com `/animafoto`.")
+    if p.comando == "danca":
+        texto = f"💃 Dancinha pronta: *{titulo}*. Ela é o vídeo base: siga com `/continuar` ou `/estender ...`."
+    if _destino(p) == "nuvem":
+        texto += " ☁️ _Feito na nuvem._"
     return _entregar(db, p, texto, {**midia, "legenda": titulo[:100]})
 
 
@@ -424,27 +517,54 @@ def _avisar_erro(db: Session, p: RenderPedido) -> bool:
     if p.comando in LIVRES:           # o erro aparece no próprio Camarim
         return False
     titulo = p.titulo or "seu prompt"
+    nuvem = _destino(p) == "nuvem"
+    onde = "na nuvem" if nuvem else "no ComfyUI"
+    # nada se perde: o pedido fica guardado em 'erro' e volta para a fila do PC com um comando
+    refazer = f" O pedido ficou guardado: refaça no PC com `/render local {p.id}`." if nuvem else ""
     if p.comando in EDICOES:
         oque = {"fotoedit": "a edição", "removeroupa": "a edição", "addperson": "a pessoa nova",
-                "quadro_pessoa": "a pessoa no último quadro", "entrada": "a entrada da pessoa",
+                "quadro_pessoa": "a pessoa no último quadro", "entrada": "a entrada da pessoa", "danca": "a dancinha",
                 "quadro_corte": "a câmera nova", "corte": "o trecho do corte de câmera", "estender": "a extensão do vídeo", "continuar": "a continuação do vídeo"}.get(p.comando, "o vídeo")
-        return _entregar(db, p, f"⚠️ Não consegui fazer {oque} *{titulo}* no ComfyUI: {p.erro or 'erro desconhecido'}.")
-    return _entregar(db, p, f"⚠️ Não consegui gerar a foto de *{titulo}* no ComfyUI: {p.erro or 'erro desconhecido'}. "
-                            "O prompt continua salvo no Solo Prompts.")
+        return _entregar(db, p, f"⚠️ Não consegui fazer {oque} *{titulo}* {onde}: {p.erro or 'erro desconhecido'}.{refazer}")
+    return _entregar(db, p, f"⚠️ Não consegui gerar a foto de *{titulo}* {onde}: {p.erro or 'erro desconhecido'}. "
+                            f"O prompt continua salvo no Solo Prompts.{refazer}")
 
 
 # ── /render ─────────────────────────────────────────────────────────
 _ROTULOS = {"pendente": "⏳ na fila", "rodando": "🎨 gerando", "pronto": "✅ pronta", "erro": "⚠️ erro", "cancelado": "🚫 cancelado"}
 
 
-_ICONES = {"fotoedit": "✏️ ", "removeroupa": "🩱 ", "animafoto": "🎬 ", "estender": "⏩ ", "continuar": "🤖 ", "roupa": "👗 ", "cosplay": "🎭 ", "addperson": "👥 ", "quadro_pessoa": "👥 ", "entrada": "🚪 ", "quadro_corte": "🎥 ", "corte": "🎥 ", "realismo": "📸 ", "criativo": "📸 "}
+_ICONES = {"danca": "💃 ", "fotoedit": "✏️ ", "removeroupa": "🩱 ", "animafoto": "🎬 ", "estender": "⏩ ", "continuar": "🤖 ", "roupa": "👗 ", "cosplay": "🎭 ", "addperson": "👥 ", "quadro_pessoa": "👥 ", "entrada": "🚪 ", "quadro_corte": "🎥 ", "corte": "🎥 ", "realismo": "📸 ", "criativo": "📸 "}
 
 
 def _linha(p: RenderPedido) -> str:
     extra = f" {p.progresso}%" if p.status == "rodando" and p.progresso else ""
     erro = f" — {p.erro}" if p.status in ("erro", "cancelado") and p.erro else ""
     quando = (p.criado_em + timedelta(hours=config.BELLA_FUSO_HORAS)).strftime("%d/%m %H:%M")
-    return f"`#{p.id}` {_ICONES.get(p.comando, '')}{_ROTULOS.get(p.status, p.status)}{extra} · {p.titulo or 'sem título'} · {quando}{erro}"
+    onde = "☁️ " if _destino(p) == "nuvem" else ""          # só a nuvem ganha marca: o PC é o normal
+    return f"`#{p.id}` {onde}{_ICONES.get(p.comando, '')}{_ROTULOS.get(p.status, p.status)}{extra} · {p.titulo or 'sem título'} · {quando}{erro}"
+
+
+def mudar_destino(db: Session, conta: Conta, destino: str, alvo: str) -> str:
+    """/render local N · /render nuvem N: manda o pedido N (na fila ou que deu erro) para o outro executor."""
+    if not alvo.lstrip("#").isdigit():
+        return f"Diga qual: `/render {destino} 12`."
+    p = db.get(RenderPedido, int(alvo.lstrip("#")))
+    if not p or p.conta_id != conta.id:
+        return "Não achei esse pedido na sua fila."
+    if p.status == "rodando":
+        return f"O pedido #{p.id} está rodando agora; espere terminar ou cancele com `/render cancelar {p.id}`."
+    if p.status not in ("pendente", "erro"):
+        return f"O pedido #{p.id} já terminou ({_ROTULOS.get(p.status, p.status)}): só dá para mudar um da fila ou com erro."
+    if p.workflow in ENVIADOS + ("models", "quadro"):
+        return f"O pedido #{p.id} não passa pelo ComfyUI."
+    voltou = p.status == "erro"
+    p.destino, p.status, p.erro, p.reservado_ate, p.progresso = destino, "pendente", None, None, 0
+    if voltou:
+        p.tentativas = 0
+    db.commit()
+    lugar = "no ComfyUI do PC" if destino == "local" else "na GPU da nuvem"
+    return f"{_ONDE[destino]} Pedido #{p.id} {'voltou para a fila' if voltou else 'mudou'}: vai rodar {lugar}."
 
 
 def comando(db: Session, conta: Conta, argumento: str = "") -> str:
@@ -452,6 +572,8 @@ def comando(db: Session, conta: Conta, argumento: str = "") -> str:
     if not conta.admin:
         return "🔒 A fila do ComfyUI é só do Arquiteto, por enquanto."
     partes = (argumento or "").strip().split()
+    if partes and partes[0].lower() in DESTINOS:
+        return mudar_destino(db, conta, partes[0].lower(), partes[1] if len(partes) > 1 else "")
     if partes and _sem_acento(partes[0].lower()) in ("cancelar", "cancela", "tirar"):
         if len(partes) < 2 or not partes[1].lstrip("#").isdigit():
             return "Diga qual: `/render cancelar 12`."
@@ -470,7 +592,8 @@ def comando(db: Session, conta: Conta, argumento: str = "") -> str:
                                               RenderPedido.workflow.notin_(("upload", "models")))
                 .order_by(RenderPedido.id.desc()).limit(5).all())
     estado = "ligada" if conta.render_auto else "desligada (`/autorender ligar`)"
-    linhas = [f"🎨 *Solo Render* — foto automática {estado}."]
+    padrao = destino_da_conta(conta)
+    linhas = [f"🎨 *Solo Render* — foto automática {estado}. Destino padrão: {_ONDE[padrao]} {padrao} (`/destino`)."]
     if not config.RENDER_TOKEN:
         linhas.append("⚠️ Falta `RENDER_TOKEN` no .env do servidor: o agente do PC não consegue buscar os pedidos.")
     linhas.append(f"\n*Na fila ({len(abertos)})*" if abertos else "\nNada na fila.")
@@ -749,6 +872,46 @@ def arquivo_da_base(db: Session, pedido_id: int) -> Path:
     return alvo
 
 
+# ── Latente da continuação: fica aqui para o próximo trecho rodar em qualquer executor (PC ou nuvem) ──
+LATENTE_MAX = 64 * 1024 * 1024        # um latente do video_ref_latente tem ~8 MB
+
+
+def _arquivo_latente(p: RenderPedido) -> Path:
+    return Path(config.RENDER_DIR) / str(p.conta_id) / f"{p.id}.latente"
+
+
+def guardar_latente(db: Session, pedido_id: int, conteudo: bytes) -> None:
+    """Para o agente: o latente (.safetensors) do trecho que ele acabou de gerar. Vem antes do `concluir`."""
+    p = _do_agente(db, pedido_id)
+    if not conteudo or len(conteudo) > LATENTE_MAX:
+        raise ErroRender("o latente veio vazio ou grande demais")
+    try:
+        alvo = _arquivo_latente(p)
+        alvo.parent.mkdir(parents=True, exist_ok=True)
+        alvo.write_bytes(conteudo)
+    except OSError:
+        log.exception("Render #%s: não consegui guardar o latente", p.id)
+        raise ErroRender("não consegui guardar o latente no servidor") from None
+
+
+def latente_da_base(db: Session, pedido_id: int) -> Path:
+    """Para o agente: o latente do pedido BASE do pedido que ele está rodando (o trecho anterior do vídeo)."""
+    p = _do_agente(db, pedido_id)
+    base = db.get(RenderPedido, p.base_id) if p.base_id else None
+    alvo = _arquivo_latente(base) if base else None
+    if not alvo or not alvo.is_file():
+        raise ErroRender("a base deste pedido não tem latente guardado")
+    return alvo
+
+
+def dados_da_base(db: Session, p: RenderPedido) -> dict:
+    """O que o agente precisa saber da base para decidir se continua do latente: o workflow dela e se há latente aqui."""
+    base = db.get(RenderPedido, p.base_id) if p.base_id else None
+    if not base:
+        return {"base_workflow": None, "base_latente": False}
+    return {"base_workflow": base.workflow, "base_latente": _arquivo_latente(base).is_file()}
+
+
 def limpar_arquivos(db: Session, conta_id: int) -> int:
     """Mantém os RENDER_GUARDAR resultados mais novos da conta e nada mais velho que RENDER_VALIDADE_DIAS.
     A base atual nunca é apagada."""
@@ -771,6 +934,7 @@ def limpar_arquivos(db: Session, conta_id: int) -> int:
                 alvo.unlink(missing_ok=True)
                 alvo.with_name(alvo.stem + "_fim.jpg").unlink(missing_ok=True)
                 alvo.with_name(alvo.stem + "_rosto.jpg").unlink(missing_ok=True)
+                _arquivo_latente(p).unlink(missing_ok=True)
             except OSError:
                 log.warning("Render: não consegui apagar %s", alvo)
                 continue
@@ -782,6 +946,14 @@ def limpar_arquivos(db: Session, conta_id: int) -> int:
     for alvo in pasta.glob("*_ref*.*") if pasta.is_dir() else []:
         try:
             if int(alvo.name.split("_ref", 1)[0]) not in abertos:
+                alvo.unlink(missing_ok=True)
+        except (ValueError, OSError):
+            continue
+    # latentes: só valem enquanto o vídeo deles ainda está guardado (ou o pedido ainda roda)
+    com_arquivo = {p.id for p in guardados if p.arquivo} | abertos
+    for alvo in pasta.glob("*.latente") if pasta.is_dir() else []:
+        try:
+            if int(alvo.stem) not in com_arquivo:
                 alvo.unlink(missing_ok=True)
         except (ValueError, OSError):
             continue
@@ -1026,7 +1198,13 @@ def _pessoas_adicionadas(db: Session, base: Optional[RenderPedido]) -> int:
 
 
 def adicionar_pessoa(db: Session, conta: Conta, canal: str, conteudo: bytes, mime: str, pedido: str = "") -> str:
-    """Foto enviada com a legenda /addperson [onde e o que faz]: a pessoa entra na foto base (uma por vez, até 3)."""
+    """Foto enviada com a legenda /addperson [nuvem] [onde e o que faz]: a pessoa entra na foto base (uma por vez, até 3)."""
+    destino, pedido = separar_destino(pedido)
+    with usando_destino(destino):
+        return _com_destino(db, conta, destino, _adicionar_pessoa(db, conta, canal, conteudo, mime, pedido))
+
+
+def _adicionar_pessoa(db: Session, conta: Conta, canal: str, conteudo: bytes, mime: str, pedido: str = "") -> str:
     if not conta.admin:
         return "🔒 A sessão de edição do ComfyUI é só do Arquiteto, por enquanto."
     if not ligado(conta):
@@ -1180,7 +1358,7 @@ def _etapa_seguinte(db: Session, p: RenderPedido) -> Optional[RenderPedido]:
     b = RenderPedido(conta_id=p.conta_id, workflow="video_quadro_final", comando="entrada", tipo="video",
                      prompt_solo_id="", usuario_solo_id="", titulo=(dados.get("titulo") or "")[:120] or None,
                      positivo=dados.get("positivo") or "", duracao=int(dados.get("duracao") or ENTRADA_PADRAO_S),
-                     canal=p.canal, modelo_id=p.modelo_id)
+                     canal=p.canal, modelo_id=p.modelo_id, destino=_destino(p))   # a 2ª etapa roda onde a 1ª rodou
     db.add(b)
     db.flush()
     _guardar_ref(b, 1, alvo.read_bytes(), _MIME_EXT.get(alvo.suffix.lower(), "image/jpeg"))
@@ -1191,6 +1369,68 @@ def _etapa_seguinte(db: Session, p: RenderPedido) -> Optional[RenderPedido]:
 def entrar_no_video(db: Session, conta: Conta, canal: str, comando: str, conteudo: bytes, mime: str,
                     texto: str = "") -> str:
     """/estender ou /continuar com a foto de uma pessoa: ela entra no vídeo base (até 3 pessoas adicionadas)."""
+    destino, texto = separar_destino(texto)
+    with usando_destino(destino):
+        return _com_destino(db, conta, destino, _entrar_no_video(db, conta, canal, comando, conteudo, mime, texto))
+
+
+def dancar(db: Session, conta: Conta, canal: Optional[str], conteudo: bytes, mime: str, texto: str = "") -> str:
+    """Vídeo enviado com a legenda /danca [nuvem] [8s]: a modelo da foto base repete o movimento do vídeo (workflow
+    `danca`). O vídeo vai como a referência 1 do pedido; a foto é escolhida quando o agente pega o pedido."""
+    destino, texto = separar_destino(texto)
+    with usando_destino(destino):
+        return _com_destino(db, conta, destino, _dancar(db, conta, canal, conteudo, mime, texto))
+
+
+DANCA_MAX_S = 30
+
+
+def _dancar(db: Session, conta: Conta, canal: Optional[str], conteudo: bytes, mime: str, texto: str) -> str:
+    if not conta.admin:
+        return "🔒 A sessão de edição do ComfyUI é só do Arquiteto, por enquanto."
+    from canais import midia as _midia
+    video = _midia.validar({"base64": base64.b64encode(conteudo or b"").decode("ascii"),
+                            "mime": (mime or "").split(";")[0].strip()})
+    if not video or video["tipo"] != "video":
+        return ("💃 O vídeo de referência precisa ser .mp4 de até "
+                f"{_midia.VIDEO_MAX // 1048576} MB. Vídeos .mov (iPhone) precisam ser convertidos para .mp4 antes.")
+    texto = re.sub(r"\s+", " ", texto or "").strip()
+    duracao, m = None, _DURACAO.match(texto)
+    if m:
+        duracao, texto = max(1, min(DANCA_MAX_S, int(m.group(1)))), texto[m.end():].strip()
+    if _tem_termo_de_menor(texto):
+        return "🚫 Não faço isso: o pedido tem termos que sugerem menor de idade."
+    modelo = _selecionado(conta)
+    usou = None
+    if not _ha_base_ou_foto_a_caminho(db, conta, modelo):
+        usou = base_da_modelo(db, conta, modelo)
+        if not usou:
+            return ("🖼️ Não há foto da modelo para dançar. Gere uma com `/promptmodelo` (com `/autorender` ligado), "
+                    "mande uma foto com a legenda `/base` ou escolha uma modelo no Solo Models.")
+    segundos = _duracao_mp4(conteudo)
+    total = max(1, round(segundos)) if segundos else None
+    if duracao and total:
+        total = min(total, duracao)
+    workflow, tipo = EDICOES["danca"]
+    p = RenderPedido(conta_id=conta.id, workflow=workflow, comando="danca", tipo=tipo, prompt_solo_id="",
+                     usuario_solo_id="", titulo=(texto or "dancinha")[:120], positivo=texto[:_CAMPOS_HISTORIA],
+                     duracao=duracao, video_total=total or duracao, canal=(canal or None) and canal[:16], modelo_id=modelo)
+    db.add(p)
+    db.flush()
+    if not _guardar_ref(p, 1, base64.b64decode(video["base64"]), "video/mp4"):
+        db.rollback()
+        return "⚠️ Não consegui guardar o vídeo de referência no servidor."
+    db.commit()
+    na_frente = db.query(RenderPedido).filter(RenderPedido.status.in_(ESTADOS_ABERTOS), RenderPedido.id < p.id).count()
+    fila = f" ({na_frente} na frente)" if na_frente else ""
+    if usou:
+        fila += f" — sem foto base, usei a {usou.titulo}"
+    tempo = f" de até {total or duracao} s" if (total or duracao) else ""
+    return f"💃 Dancinha `#{p.id}`{tempo} na fila{fila}: o vídeo chega aqui quando o ComfyUI terminar."
+
+
+def _entrar_no_video(db: Session, conta: Conta, canal: str, comando: str, conteudo: bytes, mime: str,
+                     texto: str = "") -> str:
     if not conta.admin:
         return "🔒 A sessão de edição do ComfyUI é só do Arquiteto, por enquanto."
     if not ligado(conta):
@@ -1396,7 +1636,7 @@ def _corte_seguinte(db: Session, p: RenderPedido) -> Optional[RenderPedido]:
     b = RenderPedido(conta_id=p.conta_id, workflow=workflow, comando="corte", tipo=tipo, prompt_solo_id="",
                      usuario_solo_id="", titulo=(dados.get("titulo") or "")[:120] or None,
                      positivo=dados.get("positivo") or "", duracao=int(dados.get("duracao") or config.RENDER_VIDEO_PADRAO_S),
-                     canal=p.canal)
+                     canal=p.canal, destino=_destino(p))            # a 2ª etapa roda onde a 1ª rodou
     db.add(b)
     db.flush()
     _guardar_ref(b, REF_QUADRO_CORTE, alvo.read_bytes(), _MIME_EXT.get(alvo.suffix.lower(), "image/jpeg"))
@@ -1564,12 +1804,35 @@ def remover_roupa(alvo: str) -> str:
             "enquadramento, cenário e iluminação.")
 
 
+def _com_destino(db: Session, conta: Conta, destino: Optional[str], resposta: str) -> str:
+    """A resposta de um pedido que entrou na fila, dizendo onde ele vai rodar quando é na nuvem."""
+    if (destino or destino_da_conta(conta)) != "nuvem" or "na fila" not in resposta:
+        return resposta
+    resposta = "☁️ " + resposta.replace("quando o ComfyUI terminar", "quando a GPU da nuvem terminar")
+    presos = db.query(RenderPedido).filter(RenderPedido.conta_id == conta.id, RenderPedido.status.in_(ESTADOS_ABERTOS),
+                                           func.coalesce(RenderPedido.destino, "local") == "local", _FORA_DO_LIVRE).count()
+    if presos:
+        resposta += (f"\n⏳ Há {presos} pedido(s) seu(s) mais antigo(s) na fila do PC: este espera a vez deles. Com o PC "
+                     "desligado, mande-os para a nuvem com `/render nuvem N` ou cancele com `/render cancelar N`.")
+    return resposta
+
+
 def pedir(db: Session, conta: Conta, canal: Optional[str], comando: str, texto: str) -> str:
-    """/fotoedit <instrução> · /animafoto [8s] <instrução> · /estender [8s] <instrução>. Põe na fila e responde na hora."""
+    """/fotoedit <instrução> · /animafoto [8s] <instrução> · /estender [8s] <instrução>. Põe na fila e responde na hora.
+    A 1ª palavra pode dizer onde roda: `/continuar nuvem`, `/animafoto local 8s ...` (sem ela, vale o /destino)."""
+    destino, texto = separar_destino(texto)
+    with usando_destino(destino):
+        return _com_destino(db, conta, destino, _pedir(db, conta, canal, comando, texto))
+
+
+def _pedir(db: Session, conta: Conta, canal: Optional[str], comando: str, texto: str) -> str:
     if comando not in EDICOES:
         return "Comando desconhecido."
     if not conta.admin:
         return "🔒 A sessão de edição do ComfyUI é só do Arquiteto, por enquanto."
+    if comando == "danca":
+        return ("💃 Mande o vídeo de referência (.mp4) com a legenda `/danca`: a modelo da foto base repete o movimento. "
+                "`/danca nuvem` roda na GPU da nuvem; `/danca 8s` limita a duração.")
     texto = (texto or "").strip()
     duracao = None
     if comando in ("animafoto",) + CONTINUACOES:
@@ -1838,8 +2101,9 @@ def livre_foto(db: Session, conta: Conta, conteudo: bytes, mime: str) -> Tuple[s
 
 
 def livre_criar(db: Session, conta: Conta, texto: str, origem_id: Optional[int] = None, animar: bool = False,
-                duracao: Optional[int] = None) -> Tuple[str, Optional[RenderPedido]]:
-    """O prompt da caixa de texto do Criar. Sem origem: gera uma imagem. Com origem: edita a imagem (ou a anima)."""
+                duracao: Optional[int] = None, destino: Optional[str] = None) -> Tuple[str, Optional[RenderPedido]]:
+    """O prompt da caixa de texto do Criar. Sem origem: gera uma imagem. Com origem: edita a imagem (ou a anima).
+    `destino` ("local" | "nuvem"): o seletor "Local / GPU nuvem" do Camarim; vazio, vale o padrão da conta (/destino)."""
     if not conta.admin:
         return "🔒 A criação de imagens pelo ComfyUI é só do Arquiteto, por enquanto.", None
     texto = (texto or "").strip()
@@ -1859,7 +2123,8 @@ def livre_criar(db: Session, conta: Conta, texto: str, origem_id: Optional[int] 
             return "🖼️ O arquivo dessa imagem já saiu do servidor. Envie a foto de novo para continuar dela.", None
     elif animar:
         return "🎬 Para animar, escolha antes uma imagem.", None
-    comum = dict(conta_id=conta.id, prompt_solo_id="", usuario_solo_id="", titulo=original[:120], canal="bella")
+    comum = dict(conta_id=conta.id, prompt_solo_id="", usuario_solo_id="", titulo=original[:120], canal="bella",
+                 **({"destino": destino} if destino in DESTINOS else {}))
     if not origem:                                   # prompt de geração de imagem
         positivo, negativo = separar(original)
         if negativo is None and not cru:

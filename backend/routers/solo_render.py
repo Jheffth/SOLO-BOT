@@ -6,7 +6,7 @@ Fica em /api (o Caddy já publica) e exige o cabeçalho X-Render-Token igual ao 
 """
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -36,17 +36,24 @@ def saude(db: Session = Depends(get_db)):
     return {"ok": True, "pendentes": pendentes, "workflows": sorted(set(fila_render.WORKFLOWS.values()))}
 
 
+class Pergunta(BaseModel):
+    destino: str = Field(default="local", max_length=8)      # que fila o agente atende: local (PC) | nuvem (Modal)
+
+
 @router.post("/proximo", dependencies=[Depends(_agente)])
-def proximo(db: Session = Depends(get_db)):
-    """O pedido mais antigo, já reservado para o agente; 204 quando a fila está vazia."""
-    p = fila_render.reservar(db)
+def proximo(corpo: Optional[Pergunta] = None, db: Session = Depends(get_db)):
+    """O pedido mais antigo do destino do agente, já reservado; 204 quando a fila está vazia.
+    O agente do PC manda {"destino": "local"} (ou nada, como antes); o da nuvem, {"destino": "nuvem"}."""
+    destino = corpo.destino if corpo and corpo.destino in fila_render.DESTINOS else "local"
+    p = fila_render.reservar(db, destino)
     if not p:
         return Response(status_code=204)
     return {"id": p.id, "workflow": p.workflow, "positivo": p.positivo, "negativo": p.negativo,
             "titulo": p.titulo, "prompt_id": p.prompt_solo_id, "tentativa": p.tentativas + 1,
             "comando": p.comando or "modelo", "tipo": p.tipo or "imagem", "duracao": p.duracao,
-            "video_total": p.video_total,
+            "video_total": p.video_total, "destino": destino,
             "base": bool(p.base_id), "base_id": p.base_id, "refs": fila_render.refs_do_pedido(p),
+            **fila_render.dados_da_base(db, p),
             "reservado_ate": p.reservado_ate.isoformat() + "Z", "reserva_minutos": config.RENDER_RESERVA_MINUTOS}
 
 
@@ -72,8 +79,32 @@ def referencia(pedido_id: int, n: int, db: Session = Depends(get_db)):
         alvo = fila_render.arquivo_da_ref(db, pedido_id, n)
     except fila_render.ErroRender as e:
         raise HTTPException(404, str(e))
-    mime = {".png": "image/png", ".webp": "image/webp"}.get(alvo.suffix.lower(), "image/jpeg")
+    mime = {".png": "image/png", ".webp": "image/webp", ".mp4": "video/mp4"}.get(alvo.suffix.lower(), "image/jpeg")
     return FileResponse(alvo, media_type=mime, filename=f"ref{n}_{pedido_id}{alvo.suffix}")
+
+
+@router.get("/{pedido_id}/latente", dependencies=[Depends(_agente)])
+def latente(pedido_id: int, db: Session = Depends(get_db)):
+    """O latente (.safetensors) do pedido BASE deste pedido: o próximo trecho continua dele no PC ou na nuvem."""
+    try:
+        alvo = fila_render.latente_da_base(db, pedido_id)
+    except fila_render.ErroRender as e:
+        raise HTTPException(404, str(e))
+    return FileResponse(alvo, media_type="application/octet-stream", filename=f"latente_{pedido_id}.safetensors")
+
+
+@router.post("/{pedido_id}/latente", dependencies=[Depends(_agente)])
+async def guardar_latente(pedido_id: int, request: Request, db: Session = Depends(get_db)):
+    """O agente guarda aqui o latente do trecho que acabou de gerar (corpo = os bytes; antes do /concluir)."""
+    tamanho = int(request.headers.get("content-length") or 0)
+    if tamanho > fila_render.LATENTE_MAX:
+        raise HTTPException(413, "latente grande demais")
+    conteudo = await request.body()
+    try:
+        fila_render.guardar_latente(db, pedido_id, conteudo)
+    except fila_render.ErroRender as e:
+        raise HTTPException(422 if "latente" in str(e) else 409, str(e))
+    return {"ok": True, "bytes": len(conteudo)}
 
 
 class Progresso(BaseModel):
@@ -114,12 +145,13 @@ def concluir(pedido_id: int, corpo: Conclusao, db: Session = Depends(get_db)):
 
 class Falha(BaseModel):
     erro: str = Field(min_length=1, max_length=2000)
+    definitivo: bool = False             # o agente da nuvem: não tentar de novo (cada tentativa gasta crédito)
 
 
 @router.post("/{pedido_id}/falhar", dependencies=[Depends(_agente)])
 def falhar(pedido_id: int, corpo: Falha, db: Session = Depends(get_db)):
     try:
-        p = fila_render.falhar(db, pedido_id, corpo.erro)
+        p = fila_render.falhar(db, pedido_id, corpo.erro, corpo.definitivo)
     except fila_render.ErroRender as e:
         raise _conflito(e)
     return {"ok": True, "status": p.status, "tentativas": p.tentativas}
