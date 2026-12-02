@@ -203,3 +203,12 @@
 .fio-dur option { background: #1d1a17; }
 .fio-lado .midia-acoes { padding: 0; }
 @media (max-width: 1100px) { .fio-item { grid-template-columns: minmax(180px, 280px) minmax(0, 1fr); } }
+
+/* ── Importar mídia de fora: os botões ficam no topo dos Resultados do Estúdio e na barra da Galeria ── */
+.est-titulo-botoes { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.imp-insta { display: flex; gap: 6px; align-items: center; }
+.imp-insta .imp-link { flex: 1; min-width: 0; padding: 6px 9px; font-size: 12px; }
+.gal-filtros .imp-insta { width: 250px; }
+.midia-selo.fora { background: rgba(244,237,228,.92); }
+.midia-acoes { align-items: flex-start; }
+.est-saida .midia-selo.fora { max-width: 80px; overflow: hidden; text-overflow: ellipsis; }

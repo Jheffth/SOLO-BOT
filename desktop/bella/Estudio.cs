@@ -273,6 +273,8 @@ namespace Bella {
         readonly Nucleo bella;
         readonly NotifyIcon tray;
         public readonly Midias Midias=new Midias();
+        readonly Importados importados;
+        JanelaSaveclip saveclip;
         readonly System.Windows.Forms.Timer relogio=new System.Windows.Forms.Timer { Interval=4000 };
         readonly System.Windows.Forms.Timer relogioVoz=new System.Windows.Forms.Timer { Interval=120 };
         readonly HashSet<int> abertos=new HashSet<int>();
@@ -294,6 +296,7 @@ namespace Bella {
 
         public Estudio(Form janela,Vista vista,Nucleo nucleo,NotifyIcon icone) {
             dono=janela; tela=vista; bella=nucleo; tray=icone;
+            importados=new Importados(Midias.Raiz);
             relogio.Tick+=async(s,e)=>await Tique();
             relogioVoz.Tick+=(s,e)=>NivelDaVoz();
             tray.BalloonTipClicked+=(s,e)=>{ if(!encerrado) { Abrir(); tela.Postar(new {tipo="ir",pagina="galeria"}); } };
@@ -323,7 +326,7 @@ namespace Bella {
             if(acao=="pagina") { pagina=Vista.Texto(d,"nome") ?? "conversa"; if(pagina!="vozes") await PararGravacao(true); return true; }
             if(!acao.StartsWith("estudio_",StringComparison.Ordinal) && !acao.StartsWith("galeria_",StringComparison.Ordinal)
                 && !acao.StartsWith("vozes_",StringComparison.Ordinal) && !acao.StartsWith("midia_",StringComparison.Ordinal)
-                && !acao.StartsWith("criar_",StringComparison.Ordinal)) return false;
+                && !acao.StartsWith("criar_",StringComparison.Ordinal) && !acao.StartsWith("importar_",StringComparison.Ordinal)) return false;
             try {
                 switch(acao) {
                     case "estudio_abrir": await Consultar(true,true); break;
@@ -346,6 +349,13 @@ namespace Bella {
                     case "criar_escolher": CriarEscolher(); break;
                     case "criar_soltar": await CriarArquivo((Em(d,"_arquivos") as string[] ?? new string[0]).FirstOrDefault()); break;
                     case "criar_imagem": await CriarColada(Vista.Texto(d,"dataUrl")); break;
+                    case "importar_listar": await PostarImportados(null); break;
+                    case "importar_escolher": await ImportarArquivos(); break;
+                    case "importar_soltar": await ImportarCaminhos(Em(d,"_arquivos") as string[]); break;
+                    case "importar_instagram": AbrirSaveclip(Vista.Texto(d,"link")); break;
+                    case "importar_pasta": Process.Start("explorer.exe","/select,\""+importados.Caminho(Vista.Texto(d,"nome"))+"\""); break;
+                    case "importar_base": await ImportadoComoBase(Vista.Texto(d,"nome")); break;
+                    case "importar_criar": await CriarArquivo(importados.Caminho(Vista.Texto(d,"nome"))); break;
                     case "vozes_listar": await Vozes(); break;
                     case "vozes_usar": await Voz("usar","/api/bella/vozes/usar",new {voice_id=Vista.Texto(d,"id")}); break;
                     case "vozes_apagar": await Voz("apagar","/api/bella/vozes/apagar",new {voice_id=Vista.Texto(d,"id")}); break;
@@ -664,6 +674,55 @@ namespace Bella {
             await CriarFoto(Convert.FromBase64String(m.Groups[2].Value),m.Groups[1].Value,true);
         }
 
+        // ── Importar mídia de fora (Importar.cs): tudo local, até a pessoa pedir para usar como base ──
+        async Task PostarImportados(string novo) {
+            var itens=await Task.Run(()=>importados.Listar());
+            if(!encerrado) tela.Postar(new {tipo="importados",itens=itens,novo=novo});
+        }
+        async Task ImportarArquivos() {
+            string[] escolhidos;
+            using(var dialogo=new OpenFileDialog { Title="Importar vídeo ou foto para a Galeria",CheckFileExists=true,Multiselect=true,
+                Filter="Fotos e vídeos|*.jpg;*.jpeg;*.png;*.webp;*.mp4;*.mov;*.webm;*.m4v|Fotos|*.jpg;*.jpeg;*.png;*.webp|Vídeos|*.mp4;*.mov;*.webm;*.m4v" }) {
+                if(dialogo.ShowDialog(dono)!=DialogResult.OK) return;
+                escolhidos=dialogo.FileNames;
+            }
+            await ImportarCaminhos(escolhidos);
+        }
+        async Task ImportarCaminhos(string[] caminhos) {
+            if(caminhos==null || caminhos.Length==0) throw new InvalidOperationException("Não consegui ler o arquivo solto. Use o botão Importar.");
+            if(caminhos.Length>30) throw new InvalidOperationException("Importe até 30 arquivos por vez.");
+            tela.Postar(new {tipo="importando",ativo=true,quantos=caminhos.Length});
+            string ultimo=null; var erros=new List<string>();
+            try {
+                foreach(string caminho in caminhos) {
+                    try { ultimo=await Task.Run(()=>importados.Importar(caminho)); }
+                    catch(Exception e) { erros.Add(e.Message); }
+                }
+            } finally { tela.Postar(new {tipo="importando",ativo=false,quantos=0}); }
+            int feitos=caminhos.Length-erros.Count;
+            if(feitos>0) tela.Postar(new {tipo="toast",texto=feitos==1 ? "Importado para a Galeria." : feitos+" arquivos importados para a Galeria.",erro=false});
+            if(erros.Count>0) tela.Postar(new {tipo="toast",texto=erros[0]+(erros.Count>1 ? " (e mais "+(erros.Count-1)+")" : ""),erro=true});
+            await PostarImportados(ultimo);
+        }
+        void AbrirSaveclip(string texto) {
+            Uri link;
+            if(!Importados.LinkInstagram(texto,out link)) throw new InvalidOperationException("Cole um link do Instagram (https://www.instagram.com/…).");
+            try { Clipboard.SetText(link.AbsoluteUri); } catch { }
+            if(saveclip!=null && !saveclip.IsDisposed) saveclip.Close();
+            saveclip=new JanelaSaveclip(importados,link.AbsoluteUri,nome=> {
+                if(encerrado) return;
+                tela.Postar(new {tipo="toast",texto="Importado do Instagram para a Galeria.",erro=false});
+                var _=PostarImportados(nome);
+            });
+            saveclip.Show(dono);
+        }
+        async Task ImportadoComoBase(string nome) {
+            string caminho=importados.Caminho(nome);
+            string erro=RegrasEstudio.ValidarMidia(caminho,new FileInfo(caminho).Length,true);
+            if(erro!=null) throw new InvalidOperationException(erro+(Importados.Tipo(caminho)=="video" ? " Para ser o vídeo base, ele precisa ser .mp4 de até 50 MB." : ""));
+            await EnviarBase(caminho,null);
+        }
+
         // ── Vozes ──
         async Task Vozes() {
             Dictionary<string,object> r;
@@ -777,6 +836,7 @@ namespace Bella {
             encerrado=true; relogio.Stop(); relogio.Dispose(); relogioVoz.Stop(); relogioVoz.Dispose();
             var antigo=gravador; gravador=null;
             if(antigo!=null) try { antigo.Dispose(); } catch { }
+            if(saveclip!=null && !saveclip.IsDisposed) try { saveclip.Close(); } catch { }
         }
     }
 }

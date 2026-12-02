@@ -20,7 +20,8 @@
       return [{ texto: "Continuar este vídeo", pri: true, dica: "Vira o vídeo base: as próximas ações do Estúdio continuam dele", acao: () => C.enviar("galeria_base", { id: item.id, midia: "video" }) }];
     return [{ texto: "Usar como base", pri: true, dica: "Vira a foto base do Estúdio (editar, animar, adicionar pessoa)", acao: () => C.enviar("galeria_base", { id: item.id, midia: "imagem" }) }];
   }
-  C.acoesDoVisor = item => (C.pagina() === "galeria" || arquivos[item.id]) && item.status === "pronto" ? extras(item).filter(x => item.tipo === "video" || arquivos[item.id]) : [];
+  C.redesenharGaleria = () => desenhar();
+  C.acoesDoVisor = item => item.importado ? [] : (C.pagina() === "galeria" || arquivos[item.id]) && item.status === "pronto" ? extras(item).filter(x => item.tipo === "video" || arquivos[item.id]) : [];
 
   function cartao(item) {
     const url = arquivos[item.id];
@@ -34,6 +35,9 @@
     if (!itens.length) {
       grade.appendChild(el("p", "est-nada", carregando ? "Carregando…" : filtro.tipo || filtro.modelo ? "Nada com esse filtro." : "Ainda não há resultados. Crie um prompt com o autorender ligado ou use o Estúdio."));
     } else itens.forEach(i => grade.appendChild(cartao(i)));
+    // o que foi importado de fora entra na mesma grade, no começo (some com o filtro de modelo, que é só do Solo Render)
+    const de_fora = filtro.modelo ? [] : (C.importados || []).filter(i => !filtro.tipo || i.tipo === filtro.tipo);
+    if (de_fora.length) { const vazio = grade.querySelector(".est-nada"); if (vazio) vazio.remove(); de_fora.slice().reverse().forEach(i => grade.prepend(C.cartaoImportado(i))); }
     $("gal-mais").hidden = !temMais; $("gal-mais").disabled = carregando;
     $("gal-conta").textContent = itens.length ? itens.length + (temMais ? "+" : "") + " na tela · tudo é guardado em Imagens\\Solo Camarim" : "fotos e vídeos prontos da sua conta";
     document.querySelectorAll("#gal-tipo button").forEach(b => b.setAttribute("aria-checked", String(b.dataset.tipo === filtro.tipo)));

@@ -86,13 +86,17 @@
     $("visor-detalhe").textContent = "#" + item.id + " · " + rotulo(item.comando) + (item.video_total ? " · " + item.video_total + " s" : "") + (item.concluido_em ? " · " + quando(item.concluido_em) : "");
     const acoes = $("visor-acoes"); acoes.replaceChildren();
     const grande = (texto, acao, pri) => { const b = el("button", "btn" + (pri ? " pri" : ""), texto); b.type = "button"; b.onclick = acao; acoes.appendChild(b); };
-    grande("Baixar", () => C.enviar("midia_salvar", { id: item.id }));
-    grande("Abrir pasta", () => C.enviar("midia_pasta", { id: item.id }));
+    if (item.importado) $("visor-detalhe").textContent = "Importado · " + (item.quando || "");
+    else {
+      grande("Baixar", () => C.enviar("midia_salvar", { id: item.id }));
+      grande("Abrir pasta", () => C.enviar("midia_pasta", { id: item.id }));
+    }
     (extras || window.camarim.acoesDoVisor && window.camarim.acoesDoVisor(item) || []).forEach(x => grande(x.texto, () => { fecharVisor(); x.acao(); }, x.pri));
     $("visor").hidden = false;
   }
   function fecharVisor() { if ($("visor").hidden) return; $("visor").hidden = true; $("visor-midia").replaceChildren(); }
-  C.cartao = cartao; C.abrirVisor = abrirVisor; C.rotulo = rotulo; C.quando = quando; C.botao = botao;
+  C.cartao = cartao; C.abrirVisor = abrirVisor; C.rotulo = rotulo; C.quando = quando; C.botao = botao; C.miniatura = miniatura;
+  C.redesenharResultados = () => { if (estado) desenharResultados(); };
 
   // ── Desenho ────────────────────────────────────────────────
   function avisar(texto, info) {
@@ -161,9 +165,11 @@
   }
   function desenharResultados() {
     const itens = estado.resultados || [];
-    if (!mudou("resultados", itens.map(r => [r.id, arquivos[r.id], r.tem_arquivo]))) return;
+    const de_fora = (C.importados || []).slice(0, 6);          // o que foi importado de fora aparece no topo
+    if (!mudou("resultados", [itens.map(r => [r.id, arquivos[r.id], r.tem_arquivo]), de_fora.map(i => i.nome)])) return;
     const lista = $("est-resultados"); lista.replaceChildren();
-    if (!itens.length) { lista.appendChild(el("p", "est-nada", "Os resultados aparecem aqui.")); return; }
+    if (!itens.length && !de_fora.length) { lista.appendChild(el("p", "est-nada", "Os resultados aparecem aqui.")); return; }
+    de_fora.forEach(i => lista.appendChild(C.cartaoImportado(i)));
     itens.forEach(r => lista.appendChild(cartao(r, arquivos[r.id])));
   }
   function desenharTempo() {

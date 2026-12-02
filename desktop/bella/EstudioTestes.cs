@@ -65,6 +65,41 @@ namespace Bella {
             Check(RegrasEstudio.Intervalo(true,true)==1 && RegrasEstudio.Intervalo(true,false)>1,"4 s so com pedido aberto");
             Check(RegrasEstudio.Intervalo(false,true)>RegrasEstudio.Intervalo(true,true) && RegrasEstudio.Intervalo(false,false)>RegrasEstudio.Intervalo(false,true),"segundo plano consulta mais devagar");
 
+            // ── Importar midia de fora: nome seguro, tipo conferido, copia sem sobrescrever, link so do Instagram ──
+            var quando=new DateTime(2026,12,2,10,15,0);
+            Check(Importados.NomeSeguro(@"C:\x\Férias na Praia (1).MP4",quando)=="20261202-101500-ferias-na-praia-1.mp4","nome seguro para a pasta e a URL");
+            Check(Importados.NomeSeguro("../../segredo.exe",quando)==null && Importados.NomeSeguro("???.png",quando)=="20261202-101500.png","so foto e video; nome sem letras vira so a data");
+            Check(Importados.Tipo("a.MOV")=="video" && Importados.Tipo("a.webp")=="imagem" && Importados.Tipo("a.gif")==null,"tipos aceitos na importacao");
+            Uri link;
+            Check(Importados.LinkInstagram(" https://www.instagram.com/reel/Cabc123/?igsh=x ",out link) && link.Host=="www.instagram.com","link do Instagram aceito");
+            foreach(string ruim in new[] { "http://www.instagram.com/reel/a/","https://instagram.com.evil.example/reel/a/","https://example.com/?u=instagram.com","https://user@instagram.com/reel/a/","instagram.com/reel/a","https://www.instagram.com/","" })
+                Check(!Importados.LinkInstagram(ruim,out link),"link recusado: "+ruim);
+            var pastaImportar=Path.Combine(raiz,"self-test-importar");
+            try {
+                if(Directory.Exists(pastaImportar)) Directory.Delete(pastaImportar,true);
+                Directory.CreateDirectory(Path.Combine(pastaImportar,"fora"));
+                var fotoFora=Path.Combine(pastaImportar,"fora","Minha Foto.jpg"); File.WriteAllBytes(fotoFora,new byte[] { 0xFF,0xD8,0xFF,0xE0,0,0x10,(byte)'J',(byte)'F',(byte)'I',(byte)'F',0,1,2,3 });
+                var videoFora=Path.Combine(pastaImportar,"fora","clipe.mov"); File.WriteAllBytes(videoFora,new byte[] { 0,0,0,0x14,(byte)'f',(byte)'t',(byte)'y',(byte)'p',(byte)'q',(byte)'t',32,32,0,0 });
+                var falso=Path.Combine(pastaImportar,"fora","virus.mp4"); File.WriteAllText(falso,"MZ isto nao e um video de verdade");
+                var imp=new Importados(Path.Combine(pastaImportar,"midias"));
+                Check(imp.Listar().Length==0,"pasta de importados comeca vazia");
+                string n1=imp.Importar(fotoFora,quando), n2=imp.Importar(fotoFora,quando), n3=imp.Importar(videoFora,quando);
+                Check(n1=="20261202-101500-minha-foto.jpg" && n2=="20261202-101500-minha-foto-2.jpg" && n3=="20261202-101500-clipe.mov","copia com nome novo e sem sobrescrever");
+                Check(File.Exists(fotoFora) && File.ReadAllBytes(imp.Caminho(n1)).Length==14,"o original fica onde estava");
+                bool recusou=false; try { imp.Importar(falso,quando); } catch(InvalidOperationException) { recusou=true; }
+                Check(recusou,"arquivo que nao e midia nao entra");
+                recusou=false; try { imp.Importar(Path.Combine(pastaImportar,"fora","nao-existe.png"),quando); } catch(InvalidOperationException) { recusou=true; }
+                Check(recusou,"arquivo ausente e explicado");
+                var lista=imp.Listar();
+                Check(lista.Length==3 && lista.All(i=>i.url.StartsWith("https://midia.camarim.local/Importados/")) && lista.Count(i=>i.tipo=="video")==1,"importados aparecem pela pasta virtual");
+                Check(lista.First(i=>i.nome==n1).serve_de_base && !lista.First(i=>i.nome==n3).serve_de_base,"foto serve de base; .mov ainda nao (so .mp4)");
+                foreach(string ruim in new[] { @"..\fora\Minha Foto.jpg","C:/Windows/win.ini","x.exe",null }) {
+                    recusou=false; try { imp.Caminho(ruim); } catch(InvalidOperationException) { recusou=true; }
+                    Check(recusou,"so nomes da propria pasta de importados");
+                }
+                Check(Path.GetDirectoryName(imp.Reservar("reel do insta.mp4",quando))==imp.Pasta,"download da janela interna cai na pasta dos importados");
+            } finally { if(Directory.Exists(pastaImportar)) Directory.Delete(pastaImportar,true); }
+
             // ── Pasta de midia ──
             Check(Midias.NomeBase(123,"animafoto")=="00123-animafoto" && Midias.NomeBase(7,"../x y")=="00007-xy" && Midias.NomeBase(9,"")=="00009-resultado","nome do arquivo sem caminho");
             Check(Midias.Extensao("image/jpeg")=="jpg" && Midias.Extensao("video/mp4")=="mp4" && Midias.Extensao("text/html")==null,"so foto e video");

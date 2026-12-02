@@ -205,7 +205,7 @@
       "titulo": "Importar mídia de fora para a Galeria",
       "descricao": "Ordem sugerida: primeiro desta leva (é pequena e alimenta o editor). Botão Importar vídeo/foto (arquivos do Higgsfield, do celular etc.): copia o original para a pasta do Camarim e mostra na Galeria, pronto para usar como base ou editar. Campo colar link do Instagram: abre https://saveclip.app numa janela interna (WebView2), onde o Arquiteto baixa como faz hoje; o Camarim detecta o arquivo baixado e importa sozinho. Sem código nosso de raspagem do Instagram. Os botões ficam no topo da lista Resultados do Estúdio (ao lado de Abrir pasta) e na Galeria; nenhuma página, aba ou seção nova.",
       "responsavel": "Claude",
-      "status": "pendente"
+      "status": "feito"
     },
     {
       "id": 42,
