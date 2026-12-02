@@ -217,6 +217,14 @@
       "status": "feito"
     },
     {
+      "id": 43,
+      "grupo": "Solo Camarim",
+      "titulo": "Continuação por latente no fluxo do editor (trocar só o som do vídeo base)",
+      "descricao": "Aguardando: por enquanto os vídeos desse fluxo são curtos, e o ganho só pesa em correntes longas. Hoje, depois de cada continuação com a música do projeto, o editor reenvia o vídeo inteiro como vídeo base novo. Vídeo enviado não tem latente, então toda continuação desse fluxo parte do último quadro, e cada reenvio recodifica a imagem. Plano: em vez de reenviar, o Camarim troca só o som do vídeo que o servidor já tem (mesmo pedido, imagem copiada sem recodificar), e a continuação seguinte usa o latente do trecho anterior. Vale só enquanto a imagem do projeto for igual à do servidor; se o usuário cortar a imagem, volta o envio normal. Mexe no servidor (rota para trocar o arquivo do pedido), no agente (a cópia local usada na emenda) e no app. Teste de 02/12/2026 (mesmo texto, semente e trava do #279, pelo latente do #276): ganho pequeno, só na continuidade do movimento na emenda; o rosto saiu igual. O ganho de não recodificar em correntes longas não foi medido.",
+      "responsavel": "Claude",
+      "status": "pendente"
+    },
+    {
       "id": 17,
       "grupo": "Adiados",
       "titulo": "Várias referências no posehotex e no posemystic",

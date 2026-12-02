@@ -261,3 +261,19 @@
 .ed-som-painel span { color: var(--suave); font-size: 12px; flex: 1; min-width: 0; }
 .est-base-titulo { margin-top: 4px; }
 .est-base-titulo h4 { margin: 0; min-width: 0; }
+/* Resultados do Estúdio: cabeçalho numa linha só, link do Instagram como um campo único, botões dos cartões compactos */
+.res-topo { margin-top: 10px; }
+.res-topo h3 { margin: 0; }
+.res-topo .est-titulo-botoes { flex-wrap: nowrap; gap: 6px; }
+.res-topo .btn.mini { height: 28px; padding: 0 11px; font-size: 11.5px; border-radius: 9px; }
+.imp-insta { gap: 0; padding: 3px; border-radius: 11px; background: rgba(255,244,230,.04); border: 1px solid var(--linha2); }
+.imp-insta:focus-within { border-color: rgba(232,194,122,.55); box-shadow: 0 0 0 4px rgba(212,162,76,.12); }
+.imp-insta .imp-link, .imp-insta .imp-link:focus { border: 0; background: transparent; box-shadow: none; padding: 5px 8px; }
+.imp-insta .btn.mini { height: 26px; padding: 0 11px; border-radius: 8px; flex: 0 0 auto; }
+.midia-acoes .btn svg { display: none; width: 14px; height: 14px; }
+.est-saida .midia-info { padding: 9px 10px 2px; }
+.est-saida .midia-acoes { flex-wrap: wrap; align-items: center; gap: 5px; padding: 6px 9px 9px; }
+.est-saida .midia-acoes .btn.mini { flex: 0 0 auto; height: 26px; min-width: 0; padding: 0 9px; font-size: 11px; line-height: 1; border-radius: 8px; box-shadow: none; white-space: nowrap; }
+.est-saida .midia-acoes .btn.ic-baixar, .est-saida .midia-acoes .btn.ic-pasta { width: 28px; padding: 0; }
+.est-saida .midia-acoes .btn.ic-baixar svg, .est-saida .midia-acoes .btn.ic-pasta svg { display: block; }
+.est-saida .midia-acoes .btn.ic-baixar span, .est-saida .midia-acoes .btn.ic-pasta span { display: none; }

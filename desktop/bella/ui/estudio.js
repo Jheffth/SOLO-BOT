@@ -57,8 +57,18 @@
     caixa.onclick = () => abrirVisor(item, url);
     return caixa;
   }
+  // Botões que, na coluna estreita dos Resultados, aparecem só como ícone (o texto fica no title e no aria-label)
+  const ICONES = { "ic-baixar": "M12 4v11m0 0l-4-4m4 4l4-4M5 20h14", "ic-pasta": "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" };
   function botao(texto, acao, classe, dica) {
-    const b = el("button", "btn mini" + (classe ? " " + classe : ""), texto); b.type = "button"; if (dica) b.title = dica; b.onclick = acao; return b;
+    const b = el("button", "btn mini" + (classe ? " " + classe : "")); b.type = "button"; b.title = dica || texto; b.onclick = acao;
+    const icone = (classe || "").split(" ").find(c => ICONES[c]);
+    if (icone) {
+      const NS = "http://www.w3.org/2000/svg", svg = document.createElementNS(NS, "svg"), traco = document.createElementNS(NS, "path");
+      svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("aria-hidden", "true"); traco.setAttribute("d", ICONES[icone]); svg.appendChild(traco);
+      b.appendChild(svg); b.setAttribute("aria-label", texto);
+    }
+    b.appendChild(el("span", null, texto));
+    return b;
   }
   function cartao(item, url, extras) {
     const card = el("figure", "midia-card"); card.dataset.id = item.id;
@@ -69,8 +79,8 @@
     info.appendChild(el("small", null, "#" + item.id + " · " + rotulo(item.comando) + (item.concluido_em ? " · " + quando(item.concluido_em) : "")));
     const acoes = el("div", "midia-acoes");
     if (url) {
-      acoes.appendChild(botao("Baixar", () => C.enviar("midia_salvar", { id: item.id }), null, "Salvar uma cópia em outro lugar"));
-      acoes.appendChild(botao("Abrir pasta", () => C.enviar("midia_pasta", { id: item.id }), null, "Mostra o arquivo em Imagens\\Solo Camarim"));
+      acoes.appendChild(botao("Baixar", () => C.enviar("midia_salvar", { id: item.id }), "ic-baixar", "Baixar: salvar uma cópia em outro lugar"));
+      acoes.appendChild(botao("Abrir pasta", () => C.enviar("midia_pasta", { id: item.id }), "ic-pasta", "Abrir pasta: mostra o arquivo em Imagens\\Solo Camarim"));
     }
     (extras || []).forEach(b => acoes.appendChild(b));
     corpo.append(info, acoes); card.appendChild(corpo);

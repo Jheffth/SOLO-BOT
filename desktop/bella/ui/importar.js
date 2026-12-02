@@ -18,9 +18,9 @@
   }
   function acoes(i) {
     const lista = [];
-    if (i.serve_de_base) lista.push({ texto: i.tipo === "video" ? "Usar como vídeo base" : "Usar como base", pri: true, dica: i.tipo === "video" ? "Envia o vídeo e ele vira o vídeo base do Estúdio" : "Envia a foto e ela vira a foto base do Estúdio", acao: () => { C.toast("Enviando para o Estúdio…"); C.enviar("importar_base", { nome: i.nome }); } });
+    if (i.serve_de_base) lista.push({ texto: "Usar como base", pri: true, dica: i.tipo === "video" ? "Envia o vídeo e ele vira o vídeo base do Estúdio" : "Envia a foto e ela vira a foto base do Estúdio", acao: () => { C.toast("Enviando para o Estúdio…"); C.enviar("importar_base", { nome: i.nome }); } });
     if (i.tipo === "imagem" && i.serve_de_base) lista.push({ texto: "Modificar no Criar", dica: "Leva a foto para a aba Criar da Galeria", acao: () => { C.irPara("galeria"); const aba = document.querySelector('[data-gal-aba="criar"]'); if (aba) aba.click(); C.enviar("importar_criar", { nome: i.nome }); } });
-    lista.push({ texto: "Abrir pasta", dica: "Mostra o arquivo em Imagens\\Solo Camarim\\Importados", acao: () => C.enviar("importar_pasta", { nome: i.nome }) });
+    lista.push({ texto: "Abrir pasta", classe: "ic-pasta", dica: "Abrir pasta: mostra o arquivo em Imagens\\Solo Camarim\\Importados", acao: () => C.enviar("importar_pasta", { nome: i.nome }) });
     return lista;
   }
   C.cartaoImportado = i => {
@@ -32,7 +32,7 @@
     info.appendChild(el("b", null, item.titulo));
     info.appendChild(el("small", null, "Importado · " + i.quando + " · " + tamanho(i.tamanho) + (i.serve_de_base ? "" : i.tipo === "video" ? " · para ser base precisa ser .mp4 de até 50 MB" : "")));
     const barra = el("div", "midia-acoes");
-    acoes(i).forEach(a => barra.appendChild(C.botao(a.texto, a.acao, a.pri ? "pri" : null, a.dica)));
+    acoes(i).forEach(a => barra.appendChild(C.botao(a.texto, a.acao, a.pri ? "pri" : a.classe || null, a.dica)));
     corpo.append(info, barra); card.append(thumb, corpo);
     return card;
   };
@@ -43,7 +43,7 @@
     redesenhar();
     if (m.novo) { const novo = document.querySelector('.pagina:not([hidden]) .midia-card[data-id="' + m.novo + '"]'); if (novo) novo.scrollIntoView({ block: "nearest", behavior: "smooth" }); }
   };
-  C.receptores.importando = m => { document.querySelectorAll(".imp-arquivo").forEach(b => { b.disabled = !!m.ativo; b.textContent = m.ativo ? "Importando…" : "Importar vídeo/foto"; }); };
+  C.receptores.importando = m => { document.querySelectorAll(".imp-arquivo").forEach(b => { b.disabled = !!m.ativo; b.textContent = m.ativo ? "Importando…" : b.dataset.rotulo || "Importar vídeo/foto"; }); };
   const respostaAntes = C.aoResponder;
   C.aoResponder = m => {
     if (respostaAntes) respostaAntes(m);
