@@ -429,6 +429,15 @@ def concluir(db: Session, pedido_id: int, b64: str, mime: str, seed=None, segund
     return p
 
 
+def devolver(db: Session, pedido_id: int) -> RenderPedido:
+    """O agente foi encerrado no meio do pedido (deploy, docker stop): ele volta para a fila agora, sem contar como
+    tentativa e sem esperar a reserva vencer. A base e as referências já escolhidas ficam como estão."""
+    p = _do_agente(db, pedido_id)
+    p.status, p.progresso, p.reservado_ate = "pendente", 0, None
+    db.commit()
+    return p
+
+
 def falhar(db: Session, pedido_id: int, erro: str, definitivo: bool = False) -> RenderPedido:
     """O ComfyUI deu erro. Volta para a fila até RENDER_TENTATIVAS; depois fica em 'erro' e avisa.
     `definitivo` (o agente da nuvem): não tenta de novo, porque cada tentativa gasta crédito; o pedido fica em 'erro',

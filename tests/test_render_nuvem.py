@@ -453,6 +453,52 @@ def test_agente_na_nuvem_sem_credito_falha_com_mensagem_e_nao_some(tmp_path):
     assert (tipo, pid) == ("falhar", 8) and "Modal" in erro and "crédito do mês" in erro
 
 
+def test_agente_da_nuvem_encerrado_no_meio_cancela_na_modal_e_devolve_o_pedido(tmp_path):
+    """Um deploy na VPS recria o contêiner do agente (docker stop = SIGTERM): nada fica cobrando nem preso."""
+    modal = ModalDeMentira(tmp_path)
+    ex = _executor(modal)
+    bot = BotNuvem()
+    bot.devolvidos = []
+    bot.devolver = lambda pid: bot.devolvidos.append(pid) or (200, {"ok": True})
+    a = agente.Agente(_cfg(tmp_path, **CFG_NUVEM), bot, ex)
+    assert a.ao_parar() is False and bot.devolvidos == []                 # parado sem pedido: nada a desfazer
+    tarefa = ex.enfileirar(dict(WF_LATENTE))
+    a._pedido_atual = 7
+    assert a.ao_parar() is True
+    assert modal.cancelados == [f"fc-{tarefa}"] and bot.devolvidos == [7]
+    assert [k for k in modal.estado if k.startswith("t:")] == []          # a tarefa saiu da nuvem
+    # o Solo Bot caiu junto (o deploy recria os dois): a reserva vence e o pedido volta sozinho
+    bot.devolver = lambda pid: (0, None)
+    ex.enfileirar(dict(WF_LATENTE))
+    assert a.ao_parar() is False
+    # no PC o agente não desfaz nada: o ComfyUI termina o que começou
+    local = agente.Agente(_cfg(tmp_path), bot, ex)
+    local._pedido_atual = 7
+    assert local.ao_parar() is False
+    vistos = []
+    solo = agente.SoloBot("http://x", "t")
+    solo._pedir = lambda metodo, rota, corpo=None: vistos.append((metodo, rota)) or (200, {})
+    solo.devolver(7)
+    assert vistos == [("POST", "/7/devolver")]
+
+
+def test_pedido_devolvido_volta_para_a_fila_sem_contar_tentativa(cliente, banco):
+    db, conta = banco
+    _pronto(db, conta)
+    fila_render.pedir(db, conta, "telegram", "fotoedit", "nuvem de óculos")
+    pid = _ultimo(db).id
+    pego = cliente.post("/api/render/proximo", headers=_h(), json={"destino": "nuvem"}).json()
+    assert pego["id"] == pid
+    assert cliente.post(f"/api/render/{pid}/devolver", headers={"X-Render-Token": "errado"}).status_code == 403
+    assert cliente.post(f"/api/render/{pid}/devolver", headers=_h()).json() == {"ok": True, "status": "pendente"}
+    db.expire_all()
+    p = db.get(RenderPedido, pid)
+    assert (p.status, p.tentativas, p.base_id, p.reservado_ate) == ("pendente", 0, pego["base_id"], None)
+    assert cliente.post(f"/api/render/{pid}/devolver", headers=_h()).status_code == 409    # só quem está rodando devolve
+    de_novo = cliente.post("/api/render/proximo", headers=_h(), json={"destino": "nuvem"}).json()
+    assert (de_novo["id"], de_novo["tentativa"]) == (pid, 1)                                 # pega de novo na hora
+
+
 PEDIDO_CONTINUA = {"id": 9, "base_id": 7, "workflow": "video_ref_latente", "base_workflow": "video_ref_latente",
                    "base_latente": True, "comando": "estender"}
 

@@ -143,6 +143,16 @@ def concluir(pedido_id: int, corpo: Conclusao, db: Session = Depends(get_db)):
     return {"ok": True}
 
 
+@router.post("/{pedido_id}/devolver", dependencies=[Depends(_agente)])
+def devolver(pedido_id: int, db: Session = Depends(get_db)):
+    """O agente vai parar no meio do pedido: volta para a fila agora, sem contar tentativa."""
+    try:
+        p = fila_render.devolver(db, pedido_id)
+    except fila_render.ErroRender as e:
+        raise _conflito(e)
+    return {"ok": True, "status": p.status}
+
+
 class Falha(BaseModel):
     erro: str = Field(min_length=1, max_length=2000)
     definitivo: bool = False             # o agente da nuvem: não tentar de novo (cada tentativa gasta crédito)

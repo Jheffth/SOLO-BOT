@@ -155,6 +155,10 @@ class SoloBot:
     def proximo(self):
         return self._pedir("POST", "/proximo", {"destino": self.destino})
 
+    def devolver(self, pid: int):
+        """O agente vai parar no meio do pedido: ele volta para a fila agora, sem contar como tentativa."""
+        return self._pedir("POST", f"/{pid}/devolver", {})
+
     def baixar_latente(self, pid: int):
         """(status, bytes|None): o latente do pedido BASE do pedido `pid` (gerado no PC ou na nuvem)."""
         return self._baixar(pid, f"/api/render/{pid}/latente")
@@ -261,6 +265,28 @@ class Agente:
         self.comfy = comfy or criar_executor(cfg)
         self.dormir, self.relogio = dormir, relogio
         self._abri_comfy = False
+        self._pedido_atual = None            # o pedido em andamento, para o agente da nuvem desfazer ao ser encerrado
+
+    def ao_parar(self) -> bool:
+        """O agente foi encerrado (deploy na VPS, docker stop) no meio de um pedido da nuvem: cancela a tarefa na Modal,
+        para a GPU não seguir cobrando por um resultado que ninguém vai buscar, e devolve o pedido à fila. Se o Solo
+        Bot não responder agora, o pedido volta sozinho quando a reserva vencer. No PC não faz nada: o ComfyUI termina."""
+        pid = self._pedido_atual
+        if not (self.na_nuvem and pid):
+            return False
+        log.info("Agente encerrado no meio do pedido #%s: cancelo na nuvem e devolvo à fila", pid)
+        try:
+            self.comfy.interromper()
+        except Exception:  # noqa: BLE001
+            log.warning("Não consegui cancelar a tarefa do pedido #%s na nuvem", pid, exc_info=True)
+        try:
+            devolver = getattr(self.bot, "devolver", None)
+            st = devolver(pid)[0] if devolver else 0
+        except Exception:  # noqa: BLE001
+            st = 0
+        if st != 200:
+            log.warning("Pedido #%s: o Solo Bot não respondeu à devolução (HTTP %s); ele volta quando a reserva vencer", pid, st)
+        return st == 200
 
     # Uma volta do laço: devolve quantos segundos esperar antes da próxima.
     def uma_volta(self) -> float:
@@ -282,7 +308,9 @@ class Agente:
             else:
                 log.warning("Não consegui buscar pedido (HTTP %s)", status)
             return self.cfg["espera_solo_bot_fora_s"]
+        self._pedido_atual = pedido.get("id")
         self.processar(pedido)
+        self._pedido_atual = None            # só chega aqui se o pedido terminou (pronto ou com erro avisado)
         return 0
 
     def _tentar_abrir_comfy(self):
@@ -760,9 +788,19 @@ def main(argv=None) -> int:
     if args.teste:
         return testar(cfg)
     configurar_log()
+
+    def encerrar(_sinal, _quadro):           # docker stop manda SIGTERM: trata como o Ctrl+C
+        raise KeyboardInterrupt
     try:
-        Agente(cfg).rodar()
+        import signal
+        signal.signal(signal.SIGTERM, encerrar)
+    except (ImportError, ValueError, OSError):
+        pass
+    agente = Agente(cfg)
+    try:
+        agente.rodar()
     except KeyboardInterrupt:
+        agente.ao_parar()
         log.info("Solo Render parado")
     return 0
 

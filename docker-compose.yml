@@ -41,8 +41,8 @@ services:
       dockerfile: tools/solo_render/Dockerfile.nuvem
     container_name: solo_render_nuvem
     restart: unless-stopped
-    depends_on:
-      - solo-bot
+    # Sem depends_on de propósito: com ele, recriar o solo-bot recriava este serviço e matava o pedido em andamento.
+    # O agente espera sozinho quando o Solo Bot está fora do ar.
     environment:
       SOLO_RENDER_EXECUTOR: modal
       SOLO_RENDER_SOLO_BOT_URL: http://solo_bot:8000

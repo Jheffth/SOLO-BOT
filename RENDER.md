@@ -557,6 +557,19 @@ bot / Camarim ──▶ Solo Bot (VPS): RenderPedido.destino = local | nuvem
 - **Modelos:** volume `solo-render-modelos`, com a mesma estrutura de `models/`; é a pasta `models/` do ComfyUI da
   nuvem (link para `/models`).
 
+### Deploy na VPS e pedidos em andamento
+
+- O deploy (`.github/workflows/deploy.yml`) roda `BUILDX_NO_DEFAULT_ATTESTATIONS=1 docker compose up -d --build`.
+  Sem essa variável, cada build ganhava um identificador novo (o atestado de proveniência muda a cada vez), mesmo
+  com tudo em cache, e o compose recriava o bot e o agente da nuvem em **todo** push, até num push só do Camarim.
+  No teste de 02/12/2026 isso matou um `/animafoto nuvem` no meio. Agora só reinicia o contêiner cuja imagem mudou.
+- O serviço `solo-render-nuvem` não tem `depends_on`: recriar o bot não recria o agente. Com o Solo Bot fora do ar
+  por alguns segundos, o agente espera e tenta de novo.
+- Quando o agente da nuvem é mesmo encerrado no meio de um pedido (mudou algo em `tools/solo_render`), ele cancela a
+  tarefa na Modal, para a GPU não seguir cobrando, e devolve o pedido com `POST /api/render/{id}/devolver`: volta para
+  a fila na hora, sem contar tentativa. Se o Solo Bot não responder nesse instante, o pedido volta sozinho quando a
+  reserva vencer (`RENDER_RESERVA_MINUTOS`).
+
 ### Destino: como escolher
 
 - `/destino local` · `/destino nuvem`: o padrão da conta (`contas.render_destino`; vazio = local).
