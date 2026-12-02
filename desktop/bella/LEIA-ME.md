@@ -103,6 +103,12 @@ Mora **dentro do visualizador**: ao abrir um vídeo (nos Resultados ou na Galeri
   do vídeo e duas trilhas, **imagem** e **som**. Cortar não altera arquivos: só a lista de trechos do projeto.
 - **Cortar:** pare no ponto, **Marcar início** e **Marcar fim** (teclas I e O), escolha Imagem, Som ou os dois e
   **Cortar**. **Aparar início** e **Aparar fim** removem o que vem antes ou depois do ponto atual. **Desfazer** volta.
+- **Com a mão:** cada trecho, da imagem e do som, tem uma alça em cada borda: arrastar encurta ou estica de volta (até
+  onde o vídeo original vai). Arrastar o meio de um trecho da imagem troca a ordem dos trechos; clicar num trecho o
+  escolhe, e ele pode ser apagado. **Ctrl + Z** desfaz.
+- **Exemplo (a música continua):** num vídeo de dança com música, puxe a borda direita da imagem até o ponto do
+  corte (o som fica inteiro), use Mandar para a base e peça o Continuar com a cena nova; o trecho novo entra depois do
+  corte, a música original segue tocando e o som gerado do trecho novo pode ser apagado.
 - **Som:** arraste um clipe de som para movê-lo na linha do tempo; clique nele para mudar o volume, silenciar ou apagar.
 - **Prévia:** Tocar (Espaço) toca as duas trilhas juntas; as setas andam quadro a quadro (com Shift, 1 s).
 - **Mandar para a base:** renderiza só a imagem editada e a envia como vídeo base do Estúdio. O som do projeto fica
