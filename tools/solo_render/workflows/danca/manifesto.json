@@ -1,0 +1,50 @@
+{
+  "id": "danca",
+  "nome": "Dancinha: a modelo da foto faz o movimento do vídeo de referência (Wan 2.2 Animate 14B + SeC + ViTPose)",
+  "tipo": "video",
+  "comando": "/danca",
+  "origem": "DANCINHAS WANN.json (ComfyUI/user/default/workflows), sem mudar parâmetros; saídas de depuração removidas",
+  "tempo_estimado_s": 1200,
+  "limite_s": 5400,
+  "acertar_cor": false,
+  "campos": [
+    {
+      "id": "imagem",
+      "rotulo": "Foto da modelo (rosto e mãos bem visíveis)",
+      "tipo": "imagem",
+      "no": "391",
+      "entrada": "image",
+      "obrigatorio": true
+    },
+    {
+      "id": "video_entrada",
+      "rotulo": "Vídeo de referência (o movimento e o som)",
+      "tipo": "video_entrada",
+      "no": "392",
+      "entrada": "video",
+      "obrigatorio": true
+    },
+    {
+      "id": "duracao",
+      "rotulo": "Duração máxima (s); um vídeo de referência mais curto manda",
+      "tipo": "duracao",
+      "no": "341",
+      "entrada": "Number",
+      "padrao": 15,
+      "min": 1,
+      "max": 30
+    },
+    {
+      "id": "seed",
+      "rotulo": "Seed",
+      "tipo": "seed",
+      "no": "335",
+      "entrada": "seed",
+      "padrao": "aleatoria"
+    }
+  ],
+  "saida": {
+    "no": "326",
+    "tipo": "video"
+  }
+}

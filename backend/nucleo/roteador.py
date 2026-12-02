@@ -323,8 +323,8 @@ def _ajuda_hub(db: Session, conta: Conta) -> Resposta:
         "▸ `/charactersheet2` — frente, lado e costas, informações e detalhes",
         "▸ `/estilo GTA V` — a foto anexa vira arte nesse estilo (mesma pessoa, roupa e pose)",
         "▸ `/comfymode` — Modo ComfyUI: prompts em inglês com negative prompt (`ligar`, `desligar`, `status`)",
-        *(["▸ `/autorender` — o `/promptmodelo` gera a foto no ComfyUI · `/render` fila (`cancelar N`)",
-           "▸ `/fotoedit ...` edita a base · `/removeroupa ...` · `/animafoto [8s] ...` anima · `/estender [8s] ...` continua · `/continuar` IA · `/corte` · `/base` (`voltar`, `limpar`, vídeo) · `/video`"] if conta.admin else []),
+        *(["▸ `/autorender` — `/promptmodelo` gera a foto · `/render` (`cancelar N`, `local N`) · `/destino local|nuvem`",
+           "▸ `/fotoedit ...` · `/removeroupa ...` · `/animafoto [8s] ...` · `/estender [8s] ...` · `/continuar` IA · `/corte` · `/danca` · `/base` (`voltar`, `limpar`, vídeo) · `/video`"] if conta.admin else []),
         "    _A opção *Sem sensualização* (prompts neutros) fica no painel do Solo Bot._",
     ])
     bloco("🔊 VOZ DAS RESPOSTAS", [
@@ -672,9 +672,12 @@ def atender_texto(db: Session, canal: str, origem: str, texto: str,
     if cmd == "/render":
         from nucleo import fila_render
         return Resposta().diz(fila_render.comando(db, conta, resto))
-    if cmd in ("/fotoedit", "/animafoto", "/estender", "/continuar", "/corte", "/removeroupa"):
+    if cmd in ("/fotoedit", "/animafoto", "/estender", "/continuar", "/corte", "/removeroupa", "/danca"):
         from nucleo import fila_render
         return Resposta().diz(fila_render.pedir(db, conta, canal, cmd[1:], resto))
+    if cmd == "/destino":
+        from nucleo import fila_render
+        return Resposta().diz(fila_render.comando_destino(db, conta, resto))
     if cmd == "/addperson":
         return Resposta().diz("👥 Mande a foto da pessoa com a legenda `/addperson` e, se quiser, onde ela fica e o que "
                               "faz: `/addperson sentado ao lado dela no sofá`. Uma pessoa por vez, até 3.")
@@ -1582,10 +1585,17 @@ def atender_video(db: Session, canal: str, origem: str, conteudo: bytes, mime: s
     conta = conta_de(db, canal, str(origem))
     if not conta:
         return _boas_vindas()
+    m_danca = re.match(r"^\s*/dan[cç]a\b[\s:,\-–]*(.*)$", legenda or "", re.I | re.S)
+    if m_danca:                                               # Solo Render: a modelo repete o movimento deste vídeo
+        if not conteudo:
+            return Resposta().diz("⚠️ Não consegui baixar o vídeo. Se ele passa de 20 MB, corte ou comprima antes.")
+        from nucleo import fila_render
+        return Resposta().diz(fila_render.dancar(db, conta, canal, conteudo, mime, m_danca.group(1)))
     m = re.match(r"^\s*/base\b[\s:,\-–]*(.*)$", legenda or "", re.I | re.S)
     if not m:
         return Resposta().diz("🎬 Para usar um vídeo, mande com a legenda `/base` (ou `/base <o que acontece nele>`): "
-                              "ele vira o vídeo base e você continua com `/estender ...` ou `/continuar`.")
+                              "ele vira o vídeo base e você continua com `/estender ...` ou `/continuar`. Com `/danca`, "
+                              "a modelo repete o movimento dele.")
     if not conteudo:
         return Resposta().diz("⚠️ Não consegui baixar o vídeo. Se ele passa de 20 MB, corte ou comprima antes.")
     from nucleo import fila_render

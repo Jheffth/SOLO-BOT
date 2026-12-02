@@ -511,6 +511,189 @@ Sem aprovação do roteiro; os trechos chegam no chat conforme ficam prontos; du
   retomada com `/continuar`. Reancoragem do rosto a cada 3–4 trechos como opção (desligada no começo).
 - **Tempo:** 4–6 min por trecho; 15 trechos ≈ 1h–1h30.
 
+## Nuvem (Modal) (02/12/2026)
+
+O mesmo pipeline do PC roda também numa GPU alugada por segundo na Modal (RTX PRO 6000 Blackwell, 96 GB). Cada
+pedido tem um **destino**: `local` (o ComfyUI do PC, como sempre) ou `nuvem`. Um workflow novo exige só "subir os
+modelos + o JSON": não há código específico de workflow na nuvem.
+
+### Arquitetura
+
+```
+bot / Camarim ──▶ Solo Bot (VPS): RenderPedido.destino = local | nuvem
+                       │
+        ┌──────────────┴───────────────┐
+ agente do PC (executor comfy_local)   agente da VPS (executor modal, contêiner solo_render_nuvem)
+ POST /proximo {"destino":"local"}     POST /proximo {"destino":"nuvem"}
+        │                               │  POST /tarefas (workflow pronto + entradas) ─▶ endpoint da Modal (CPU)
+ ComfyUI 127.0.0.1:8188                 │  GET /tarefas/{id} de 5 em 5 s                    │ spawn
+                                        │  GET .../arquivos/n, DELETE /tarefas/{id}         ▼
+                                        │                                   Executor (GPU): ComfyUI 0.46.0 headless
+        └── emenda, âncora de cor, latente e PNG do último quadro: iguais nos dois (video_util.py) ──┘
+```
+
+- **Executor plugável** (`tools/solo_render/agente.py`): `"executor": "comfy_local"` (padrão) ou `"modal"`. O
+  `ExecutorModal` (`executor_modal.py`) tem o mesmo contrato do `Comfy`: `no_ar`, `enviar_imagem`, `enfileirar`,
+  `esperar`, `baixar`, `interromper`. O manifesto continua decidindo o que entra onde. Todo o pós-processo fica no
+  agente e não muda.
+- **Agente da VPS:** serviço `solo-render-nuvem` do `docker-compose.yml` (perfil `nuvem`), com `Dockerfile.nuvem`
+  próprio: ffmpeg + PyAV 19.0.2 + numpy 2.5.4 + Pillow 13.0.0, as mesmas versões do PC. A VPS não tinha ffmpeg nem
+  essas bibliotecas (conferido em 02/12/2026), por isso vão dentro do contêiner. A nuvem funciona com o PC desligado.
+- **App da Modal** (`tools/solo_render/nuvem/app.py`, app `solo-render-nuvem`):
+  - Imagem Debian 13 + Python 3.12 + PyTorch 2.14.1+cu130 (o mesmo build do PC). ComfyUI no commit `a277b5b` e os 20
+    nós personalizados no mesmo commit do PC (`inventario.json`), com os pacotes travados nas versões do PC
+    (`constraints.txt`). O `ComfyUI-Manager` fica de fora (fala com a internet ao subir e troca pacotes sozinho). O
+    `jefferson_utils`, que não tem git, é copiado do PC no deploy.
+  - **SageAttention 2.2.0** compilada na imagem a partir do mesmo fork e da mesma versão do wheel do PC
+    (`woct0rdho/SageAttention`, tag `v2.2.0-windows.post6`), para a sm_120. Conferida na GPU: erro médio de 0,0011
+    contra o sdpa (no PC, 0,0008). Se um dia não compilar, a imagem sobe mesmo assim e o executor troca
+    `attention_mode: sageattn` por `sdpa` (mesmo resultado, mais lento) e avisa no log.
+  - `Executor` (GPU `RTX-PRO-6000`, um pedido por vez, desliga depois de 120 s parado, até 4 h por pedido): sobe o
+    ComfyUI com `--cache-none` e chama `rodador.py`, que grava as entradas, envia ao `/prompt`, espera e devolve
+    **todas** as saídas (vídeo, imagem, prévias e o latente `.safetensors`).
+  - `web` (só CPU): a fila por HTTP (`fila_api.py`), protegida pelo cabeçalho `X-Nuvem-Chave`. `POST /tarefas` devolve
+    o id na hora; ninguém fica com conexão aberta esperando o vídeo. As saídas ficam num volume (`solo-render-saidas`)
+    só até o agente baixar e apagar (ou 6 h, o que vier antes).
+- **Modelos:** volume `solo-render-modelos`, com a mesma estrutura de `models/`; é a pasta `models/` do ComfyUI da
+  nuvem (link para `/models`).
+
+### Destino: como escolher
+
+- `/destino local` · `/destino nuvem`: o padrão da conta (`contas.render_destino`; vazio = local).
+- Num pedido só, a palavra vem logo depois do comando: `/continuar nuvem`, `/corte nuvem`, `/animafoto nuvem 8s ...`,
+  `/estender local ...`, `/fotoedit nuvem ...`, `/danca nuvem` (na legenda do vídeo).
+- `/render` marca com ☁️ os pedidos da nuvem. `/render local N` e `/render nuvem N` mandam um pedido da fila (ou que
+  deu erro) para o outro executor.
+- As etapas de um pedido em duas partes (`/corte`, pessoa entrando no vídeo) rodam onde a primeira rodou.
+- Um pedido que precisa de base espera enquanto houver pedido mais antigo da mesma conta aberto no **outro** destino,
+  para os dois agentes não partirem a corrente em duas. O bot avisa quando isso acontece.
+- **Camarim (seletor "Local / GPU nuvem", a fazer por outra sessão):** o campo é `destino`, com os valores `"local"`
+  ou `"nuvem"`. `fila_render.livre_criar(..., destino=...)` já aceita; as rotas de `/api/bella/criar` e
+  `/api/bella/estudio/*` só precisam repassar o campo do corpo. Para os pedidos que passam por `fila_render.pedir`, o
+  texto pode levar o modificador (`"nuvem ..."`) ou a rota pode envolver a chamada em
+  `with fila_render.usando_destino("nuvem"):`. Sem o campo, vale o padrão da conta. O valor atual da conta sai de
+  `fila_render.destino_da_conta(conta)` e cada `RenderPedido` traz `destino` para a tela mostrar o ícone.
+
+### Latente na corrente que mistura PC e nuvem
+
+O latente de cada trecho (`video_ref_latente`, ~8 MB) passa a ficar **também** no Solo Bot:
+
+1. Quem gera o trecho manda o latente: `POST /api/render/{id}/latente` (corpo = os bytes), antes do `/concluir`. O PC
+   lê de `pasta_saida_comfy`; na nuvem ele volta junto com as saídas. Fica em `RENDER_DIR/<conta>/<id>.latente` e sai
+   junto com o vídeo dele na limpeza.
+2. O `/proximo` informa `base_workflow` e `base_latente`. Quem roda o trecho seguinte usa o latente que já tem (o PC,
+   na pasta do ComfyUI); se não tem, busca com `GET /api/render/{id}/latente` e entrega ao executor: o PC grava em
+   `pasta_saida_comfy`; a nuvem recebe como entrada `output/solo_render_latente/clip_NNNNN.safetensors`.
+3. Sem latente disponível (workflow diferente, arquivo apagado, `pasta_saida_comfy` não configurada no PC), o trecho
+   nasce do último quadro, como antes.
+
+Para o PC participar disso, o `config.json` dele precisa de `"pasta_saida_comfy"` (a pasta `output` do ComfyUI). O
+vídeo base em qualidade cheia continua sendo a cópia de quem gerou; o outro executor baixa a do Solo Bot.
+
+### Sincronizar os modelos
+
+```
+%LOCALAPPDATA%\Solo\Render\venv-nuvem\Scripts\python.exe tools\solo_render\nuvem\inventariar.py
+%LOCALAPPDATA%\Solo\Render\venv-nuvem\Scripts\python.exe tools\solo_render\nuvem\sincronizar_modelos.py
+%LOCALAPPDATA%\Solo\Render\venv-nuvem\Scripts\python.exe tools\solo_render\nuvem\sincronizar_modelos.py --enviar
+```
+
+- `inventariar.py` lê os workflows, a pasta `models/`, o git de cada nó e os pacotes do venv, e grava
+  `inventario.json` e `constraints.txt`. Hoje: 26 arquivos, 115,65 GB.
+- `sincronizar_modelos.py` sem `--enviar` só mostra o que falta. Com `--enviar`, sobe o que falta; pula o que já está
+  no volume com o mesmo tamanho. `--workflow video_ref` limita aos modelos de um workflow.
+- Modelo que não está no PC: `modal run tools/solo_render/nuvem/app.py::baixar_do_hf --repo dono/repo --arquivo
+  x.safetensors --pasta loras` baixa direto do Hugging Face para o volume (só CPU). Repositório fechado: ponha o
+  token no Secret `solo-render-hf` (`HF_TOKEN`).
+- Modelo que o nó carrega sem o nome aparecer no workflow: declare em `modelos_extras.json`.
+- O executor recarrega o volume antes de cada pedido: modelo enviado com a GPU ligada aparece no pedido seguinte.
+- O `constraints.txt` fica sempre em LF (`nuvem/.gitattributes`). Ele entra na imagem por cópia; com CRLF o conteúdo
+  muda e a Modal reconstrói a imagem inteira (8 min) em vez de usar o cache (16 s).
+
+### Adicionar um workflow novo
+
+1. Crie a pasta em `tools/solo_render/workflows/<nome>/` (`workflow_api.json`, `manifesto.json`, `INFO.md`), como
+   sempre. Vídeo de entrada: campo de tipo `video_entrada`.
+2. `inventariar.py` (o teste `test_inventario_do_repositorio_cobre_todos_os_workflows` lembra se esquecer).
+3. `sincronizar_modelos.py --enviar` para os modelos novos.
+4. Se o workflow usa um nó personalizado novo: `modal deploy tools/solo_render/nuvem/app.py` (reconstrói só a camada
+   do nó). Sem nó novo, não precisa de deploy.
+5. Commit e push: a VPS reconstrói o agente da nuvem com a pasta nova.
+
+### Variáveis e segredos (só os nomes)
+
+| Onde | Nome | Para quê |
+|---|---|---|
+| `.env` da VPS | `COMPOSE_PROFILES=nuvem` | liga o serviço `solo-render-nuvem` no `docker compose up` |
+| `.env` da VPS | `SOLO_RENDER_NUVEM_URL` | endereço do endpoint da Modal |
+| `.env` da VPS | `SOLO_RENDER_NUVEM_CHAVE` | a mesma chave do Secret `solo-render-nuvem` |
+| `.env` da VPS | `SOLO_RENDER_RESULTADOS_DIAS` | opcional (padrão 14): dias que o agente da VPS guarda as cópias |
+| `.env` da VPS | `RENDER_TOKEN` | já existe; o agente da VPS usa o mesmo |
+| Modal Secret `solo-render-nuvem` | `SOLO_RENDER_NUVEM_CHAVE` | a chave que o endpoint exige |
+| Modal Secret `solo-render-hf` | `HF_TOKEN` | downloads do Hugging Face (opcional) |
+| `config.json` do PC | `pasta_saida_comfy` | latente indo e voltando entre PC e nuvem |
+| `config.json` do PC | `executor`, `nuvem_url`, `nuvem_chave` | só para rodar o agente do PC contra a nuvem (testes) |
+| PC, `~/.modal.toml` | (token da Modal) | deploy e sincronização; nunca copiar nem comitar |
+
+A chave gerada no deploy está em `%LOCALAPPDATA%\Solo\Render\nuvem.json`, fora do repositório.
+
+### Custos
+
+Preços da Modal em 02/12/2026: RTX PRO 6000 a US$ 0,000942/s (US$ 3,39/h); CPU a US$ 0,0000131 por núcleo/s; volume
+a US$ 0,09/GiB/mês com 1 TiB grátis (os 116 GB de modelos não custam). O plano Starter dá US$ 30/mês de crédito,
+perto de 8 h 50 min de GPU. A GPU cobra do instante em que liga até 120 s depois do último pedido.
+
+| Medida | Valor |
+|---|---|
+| ComfyUI subir no contêiner (20 nós) | 22 a 25 s |
+| Diagnóstico completo (ligar a GPU, subir, conferir, desligar) | 49 a 58 s, ~US$ 0,05 |
+| Pedido mínimo pelo endpoint, GPU fria (workflow sem modelo: carrega e salva uma imagem) | 47 s do pedido ao arquivo: 32 s até o ComfyUI estar pronto, 1 s de geração |
+| Custo fixo de um pedido isolado | ~US$ 0,14: os ~30 s do arranque mais os 120 s que a GPU espera antes de desligar |
+| Envio dos modelos do PC para o volume | 115,65 GB a ~40 a 50 MB/s |
+
+Pedidos em sequência dividem o custo fixo: a GPU só desliga 120 s depois do último.
+
+**Testes reais de 02/12/2026** (`nuvem/teste_real.py`: a mesma foto, o mesmo prompt e a mesma seed nos dois lados; os
+vídeos ficaram em `%LOCALAPPDATA%\Solo\Render\testes`). O custo é a conta dos segundos de GPU pelo preço acima; o
+relatório de uso da Modal fecha por hora e confirma o total depois.
+
+| Teste | PC (RTX 5060 Ti 16 GB) | Nuvem, GPU fria | Nuvem, GPU quente |
+|---|---|---|---|
+| `video_ref`, 6 s, seed 3737 — total | 163,6 s | 113,9 s (com 35 s de envio das fotos, que disputava a banda com o upload dos modelos) | — |
+| — arranque (fila + ComfyUI) | 0 | 24,3 s | 0,8 s |
+| — geração | ~163 s | 47,5 s (lê os modelos do volume) | 25,6 s |
+| — custo | energia do PC | ~US$ 0,07 (+ US$ 0,11 se for o único pedido) | ~US$ 0,024 |
+| `danca`, 5 s, seed 42 — total | 1110,5 s | 453,2 s | 387,5 s (com 52 s de envio, idem) |
+| — arranque (fila + ComfyUI) | 0 | 28,5 s | 0,7 s |
+| — geração | ~1110 s | 379,1 s | 322,9 s |
+| — custo | energia do PC | ~US$ 0,38 (+ US$ 0,11 se for o único pedido) | ~US$ 0,30 |
+| `modelo` (foto Qwen), seed 3737 — geração | ~125 s (o estimado do manifesto; não rodei no PC) | 43,1 s | — |
+
+**O resultado bateu?**
+
+- Na nuvem, duas rodadas com a mesma seed saem **idênticas** (diferença 0 nos dois workflows).
+- `video_ref`, PC contra nuvem: mesmo número de quadros (141), 512x896, 24 fps. É o mesmo vídeo com um desvio pequeno
+  que cresce ao longo do trecho: diferença média de 3,1 em 255 pixel a pixel (1,2 no 1º quadro, 6,7 no último) e 1,5
+  em blocos de 16 px, o tamanho do movimento entre dois quadros vizinhos (1,4). Não é igual bit a bit: GPUs diferentes
+  arredondam diferente e o desvio se soma a cada passo.
+- `danca`, PC contra nuvem: mesmo formato (153 quadros, 544x960, 30 fps, com o som), mas bate menos: 7,4 pixel a pixel
+  e 5,7 em blocos de 16 px, mais que o dobro do movimento entre quadros vizinhos (2,5). O sampler `dpm++_sde` e a
+  SageAttention (contas em 8 bits) ampliam a diferença entre GPUs. Vale conferir os dois arquivos a olho antes de
+  usar a nuvem para conteúdo final de dancinha.
+- A dancinha ganha menos com a nuvem (3,4x contra 6,4x do `video_ref`) porque o workflow foi mantido igual ao do PC:
+  troca de 30 blocos com a memória (`blocks_to_swap`), modelo no dispositivo de descarga e limpezas de VRAM, que só
+  fazem sentido em 16 GB. Uma variante para 96 GB deve ser bem mais rápida (ver próximos passos na tarefa 28).
+
+### Quando o crédito acaba (ou a Modal falha)
+
+O limite de gasto da conta é US$ 0: acabou o crédito, a Modal para de aceitar carga. O pedido **não se perde**:
+
+- O endpoint devolve erro, ou a tarefa morre; o agente da VPS marca o pedido com `definitivo: true` (uma tentativa
+  só, porque cada tentativa custaria crédito) e o texto do erro vai para o chat com a oferta: `/render local N`.
+- `/render local N` devolve o pedido à fila do PC, com tudo o que ele tinha (prompt, base, referências).
+- `/destino local` faz os próximos pedidos irem para o PC até o crédito voltar (dia 1º) ou até você aumentar o
+  limite de gasto no painel da Modal.
+
 ## Riscos e cuidados
 
 - **Idioma do prompt:** o workflow "modelo" (Qwen) aceita português. Um workflow futuro baseado em SDXL/Flux precisa

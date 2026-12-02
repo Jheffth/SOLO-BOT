@@ -327,13 +327,15 @@
     {
       "id": 28,
       "grupo": "Qualidade do vídeo",
-      "titulo": "Upscale de latente do MiniMax H3 (duas passagens) no Claude Code",
-      "descricao": "Testar no video_ref um upscaler de latente próprio do H3 (2x entre dois samplers, com upscale também do condicionamento das referências; versão em blocos para pouca VRAM se faltar memória). Medir tempo, VRAM, nitidez e se o rosto e as emendas continuam bons. Se valer, usar como modo HD só no conteúdo final/vendido (packs, VIP), não em toda prévia.",
+      "titulo": "Render estúdio na nuvem (Modal): o Solo Render numa RTX PRO 6000, com destino local/nuvem por pedido",
+      "descricao": "O mesmo pipeline do PC rodando numa GPU da Modal (96 GB), escolhida por pedido (destino local ou nuvem), para o conteúdo final e para quando o PC está desligado. Workflow novo = subir modelos + JSON. Plano e operação: RENDER.md, seção \"Nuvem (Modal)\". O modo HD original desta tarefa continua valendo como passo seguinte, agora com VRAM de sobra: testar no video_ref um upscaler de latente próprio do H3 (2x entre dois samplers, com upscale também do condicionamento das referências). Medir tempo, VRAM, nitidez e se o rosto e as emendas continuam bons. Se valer, usar como modo HD só no conteúdo final/vendido (packs, VIP), não em toda prévia.",
       "responsavel": "Claude Code",
-      "status": "pendente",
+      "status": "aguardando",
       "depende_de": [
         9
-      ]
+      ],
+      "resultado": "Pronto em 02/12/2026 (branch worktree-render-nuvem): inventário de modelos e nós (26 arquivos, 115,65 GB); app solo-render-nuvem publicado na Modal (ComfyUI 0.46.0 no commit a277b5b, 20 nós nos commits do PC, PyTorch 2.14.1+cu130, SageAttention 2.2.0 compilada e conferida na GPU); executor genérico e fila por HTTP com chave; executor plugável no agente (comfy_local | modal); campo destino no RenderPedido com migração e /api/render/proximo por destino; latente guardado no Solo Bot para a corrente que mistura PC e nuvem; /destino, modificador nuvem nos comandos, /render local N; workflow e comando /danca; serviço solo-render-nuvem no compose; 30 testes com Modal de mentira. Modelos enviados ao volume (26 arquivos, 115,65 GB, conferidos). Testes reais com a mesma seed: video_ref de 6 s em 163,6 s no PC e 25,6 s de geração na nuvem com a GPU quente (47,5 s fria); danca de 5 s em 1110,5 s no PC e 322,9 s na nuvem quente (379,1 s fria); modelo (foto) em 43,1 s na nuvem. Na nuvem a mesma seed dá vídeo idêntico; PC contra nuvem dá o mesmo vídeo com desvio pequeno no video_ref e maior na danca (tabela no RENDER.md).",
+      "falta": "Ligar o agente da nuvem na VPS (COMPOSE_PROFILES, SOLO_RENDER_NUVEM_URL e SOLO_RENDER_NUVEM_CHAVE no .env) e testar um pedido de ponta a ponta pelo bot; pasta_saida_comfy no config.json do agente do PC (latente entre PC e nuvem); seletor Local / GPU nuvem no Camarim (outra sessão); variante da danca para 96 GB (sem troca de blocos), que hoje só ganha 3,4x; modo HD (upscale de latente)."
     },
     {
       "id": 29,

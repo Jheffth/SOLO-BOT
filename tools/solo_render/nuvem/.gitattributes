@@ -1,0 +1,3 @@
+# O constraints.txt entra na imagem da Modal por cópia: se o Git do Windows trocar LF por CRLF, o conteúdo muda e a
+# Modal reconstrói a imagem inteira (8 min) no deploy seguinte. Fica sempre em LF.
+constraints.txt text eol=lf

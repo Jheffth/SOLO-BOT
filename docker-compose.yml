@@ -31,6 +31,30 @@ services:
     networks:
       - solo-network
 
+  # Solo Render na nuvem (RENDER.md, "Nuvem (Modal)"): o mesmo agente do PC, com o executor "modal". Atende os pedidos
+  # com destino "nuvem" mesmo com o PC desligado; a GPU é a da Modal. Só sobe com o perfil "nuvem":
+  # ponha COMPOSE_PROFILES=nuvem no .env (o deploy passa a subir e atualizar este serviço sozinho).
+  solo-render-nuvem:
+    profiles: ["nuvem"]
+    build:
+      context: .
+      dockerfile: tools/solo_render/Dockerfile.nuvem
+    container_name: solo_render_nuvem
+    restart: unless-stopped
+    depends_on:
+      - solo-bot
+    environment:
+      SOLO_RENDER_EXECUTOR: modal
+      SOLO_RENDER_SOLO_BOT_URL: http://solo_bot:8000
+      SOLO_RENDER_TOKEN: ${RENDER_TOKEN:-}
+      SOLO_RENDER_NUVEM_URL: ${SOLO_RENDER_NUVEM_URL:-}
+      SOLO_RENDER_NUVEM_CHAVE: ${SOLO_RENDER_NUVEM_CHAVE:-}
+      SOLO_RENDER_RESULTADOS_DIAS: ${SOLO_RENDER_RESULTADOS_DIAS:-14}
+    volumes:
+      - render-nuvem:/dados                  # cópias em qualidade cheia (a base do /estender na nuvem) e o log
+    networks:
+      - solo-network
+
 networks:
   solo-network:
     external: true
@@ -39,3 +63,4 @@ volumes:
   bella-audios:
   bella-biblioteca:
   render-fotos:
+  render-nuvem:
