@@ -276,6 +276,7 @@ namespace Bella {
         readonly Importados importados;
         public readonly Editor Editor;
         int[] corrente=new int[0];
+        string historia="";                                   // os títulos da corrente do vídeo base, na ordem (a cena até aqui)
         int ultimoParaOEditor;
         JanelaSaveclip saveclip;
         readonly System.Windows.Forms.Timer relogio=new System.Windows.Forms.Timer { Interval=4000 };
@@ -452,21 +453,24 @@ namespace Bella {
             // Editor: se a continuação de um projeto ficou pronta, ele encaixa só o trecho novo (quando o arquivo já estiver aqui).
             var linha=new List<Dictionary<string,object>>(Itens(Em(estado,"linha_do_tempo")));
             corrente=linha.Select(t=>Inteiro(Em(t,"id"))).ToArray();
+            historia=string.Join(" ",linha.Select(t=>(Texto(Em(t,"titulo")) ?? "").Trim()).Where(t=>t.Length>0 && t!="vídeo enviado").Select(t=>t.TrimEnd('.')+"."));
             AvisarEditor();
         }
         void AvisarEditor() {
             for(int i=corrente.Length-1;i>0;i--) {              // o mais novo da corrente que já está neste computador
                 int id=corrente[i];
                 if(!Midias.Tem(id)) continue;
-                if(id!=ultimoParaOEditor) { ultimoParaOEditor=id; var _=Editor.AoVideoPronto(corrente,id,Midias.Caminho(id)); }
+                if(id!=ultimoParaOEditor) { ultimoParaOEditor=id; var _=Editor.AoVideoPronto(corrente,id,Midias.Caminho(id),abertos.Count==0); }
                 break;
             }
         }
-        /// <summary>O editor manda a imagem editada como vídeo base (a mesma rota do Estúdio). Devolve o id dela no servidor.</summary>
-        async Task<int> EnviarBaseDoEditor(string caminho) {
+        /// <summary>O editor manda o vídeo editado como vídeo base (a mesma rota do Estúdio). Devolve o id dele no servidor.
+        /// Se ele continua a corrente que está no Estúdio, a história dela vai junto, para o /continuar não perder a cena.</summary>
+        async Task<int> EnviarBaseDoEditor(string caminho,int continuaDe) {
             byte[] bytes=await Task.Run(()=>File.ReadAllBytes(caminho));
+            string descricao=continuaDe>0 && corrente.Contains(continuaDe) ? (historia.Length>1500 ? historia.Substring(0,1500) : historia) : "";
             Dictionary<string,object> r;
-            using(var c=Novo()) r=await c.Enviar("/api/bella/estudio/base",bytes,"video/mp4");
+            using(var c=Novo()) r=await c.Enviar("/api/bella/estudio/base",bytes,"video/mp4",new Dictionary<string,string> { {"X-Bella-Descricao",descricao} });
             if(!(Em(r,"ok") is bool) || !(bool)Em(r,"ok")) throw new InvalidOperationException(Texto(Em(r,"texto")) ?? "O servidor não aceitou o vídeo base.");
             int id=Inteiro(Em(Obj(Em(r,"pedido")),"id"));
             ultimoParaOEditor=id;

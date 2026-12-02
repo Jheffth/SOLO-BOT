@@ -108,15 +108,18 @@ do Estúdio também tem o seu botão **Editar**, ao lado do título “Vídeo ba
   onde o vídeo original vai). Arrastar o meio de um trecho da imagem troca a ordem dos trechos; clicar num trecho o
   escolhe, e ele pode ser apagado. **Ctrl + Z** desfaz.
 - **Exemplo (a música continua):** num vídeo de dança com música, puxe a borda direita da imagem até o ponto do
-  corte (o som fica inteiro), use Mandar para a base e peça o Continuar com a cena nova; o trecho novo entra depois do
-  corte, a música original segue tocando e o som gerado do trecho novo pode ser apagado.
+  corte (o som fica inteiro), use Mandar para a base e peça o Continuar com a cena nova. O vídeo base vai com a música
+  até o corte; o trecho novo entra depois do corte e recebe os segundos seguintes da música (um trecho de 6 s ganha os
+  próximos 6 s dela), e o vídeo base do Estúdio é trocado sozinho pelo vídeo inteiro com a música.
 - **Som:** arraste um clipe de som para movê-lo na linha do tempo; clique nele para mudar o volume, silenciar ou apagar.
 - **Prévia:** Tocar (Espaço) toca as duas trilhas juntas; as setas andam quadro a quadro (com Shift, 1 s).
-- **Mandar para a base:** renderiza só a imagem editada e a envia como vídeo base do Estúdio. O som do projeto fica
-  guardado, intocado.
+- **Mandar para a base:** renderiza a imagem editada com o som do projeto, até onde a imagem vai, e envia como vídeo
+  base do Estúdio. O som que passa do fim da imagem fica guardado no projeto, intocado. Clipe silenciado não vai.
 - **Continuação:** quando o `/continuar` (ou o `/estender`) ficar pronto, o vídeo que volta é o anterior mais o trecho
   novo; o editor encaixa só o trecho novo no fim da imagem, e o som gerado dele vira um clipe separado, que dá para
-  apagar, silenciar ou baixar.
+  apagar, silenciar ou baixar. Se o som do projeto já toca nesse trecho (a música que ficou guardada), é ele que
+  continua: o som gerado entra silenciado e o editor manda o vídeo inteiro, com esse som, como o novo vídeo base, para
+  a próxima continuação partir dele. Com pedido na fila, essa troca não é feita: use Mandar para a base depois.
 - **Exportar:** junta a imagem e o som do projeto num `.mp4` na pasta `Importados` (aparece na Galeria). Se a imagem
   não foi cortada, ela é copiada sem recodificar; se foi, é recodificada em H.264 com taxa bem acima da original.
 - Usa o **FFmpeg** que vai no pacote (`ffmpegfmpeg.exe`, build LGPL; ver `TERCEIROS.md`). Tudo local, sem GPU e sem

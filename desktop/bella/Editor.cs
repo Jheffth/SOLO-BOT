@@ -124,12 +124,26 @@ namespace Bella {
             if(p.imagem.Count==1) throw new InvalidOperationException("A imagem precisa de pelo menos um trecho.");
             p.imagem.RemoveAt(indice);
         }
-        /// <summary>Encaixa no fim das trilhas o trecho novo [de,ate] de um vídeo que voltou do servidor (anterior + novo).</summary>
-        public static void EncaixarTrecho(ProjetoEdicao p,string arquivo,double de,double ate,bool temSom) {
-            if(ate-de<Minimo) return;
+        /// <summary>Encaixa no fim das trilhas o trecho novo [de,ate] de um vídeo que voltou do servidor (anterior + novo).
+        /// Se o som do projeto (a música que ficou guardada) já toca nesse intervalo, é ele que continua: o som gerado do
+        /// trecho entra mudo, e a função devolve true.</summary>
+        public static bool EncaixarTrecho(ProjetoEdicao p,string arquivo,double de,double ate,bool temSom) {
+            if(ate-de<Minimo) return false;
             double fimDaImagem=DuracaoImagem(p);
+            bool continua=SomDoProjetoCobre(p,fimDaImagem,fimDaImagem+(ate-de));
             p.imagem.Add(new ClipeImagem { arquivo=arquivo, ini=de, fim=ate });
-            if(temSom) p.som.Add(new ClipeSom { arquivo=arquivo, ini=de, fim=ate, pos=fimDaImagem, gerado=true });
+            if(temSom) p.som.Add(new ClipeSom { arquivo=arquivo, ini=de, fim=ate, pos=fimDaImagem, gerado=true, mudo=continua });
+            return continua;
+        }
+        /// <summary>O som do projeto (clipes que não vieram de continuação, audíveis) toca em pelo menos metade de [de,ate]?</summary>
+        public static bool SomDoProjetoCobre(ProjetoEdicao p,double de,double ate) {
+            if(ate-de<Minimo) return false;
+            double coberto=0;
+            foreach(var s in p.som) {
+                if(s.gerado || s.mudo || s.volume<=0.001) continue;
+                coberto+=Math.Max(0,Math.Min(ate,s.pos+(s.fim-s.ini))-Math.Max(de,s.pos));
+            }
+            return coberto>=(ate-de)*0.5;
         }
         /// <summary>A imagem é um único arquivo inteiro, sem cortes: dá para copiar sem recodificar.</summary>
         public static bool ImagemIntacta(ProjetoEdicao p) {
@@ -308,7 +322,7 @@ namespace Bella {
         readonly Vista tela;
         public readonly ProjetosEdicao Projetos=new ProjetosEdicao();
         readonly Func<string,string> arquivoDaOrigem;         // "render:123" ou "importado:nome" → caminho do vídeo no disco
-        readonly Func<string,Task<int>> enviarBase;           // manda um .mp4 como vídeo base; devolve o id no servidor (0 se recusou)
+        readonly Func<string,int,Task<int>> enviarBase;       // manda um .mp4 como vídeo base (e de qual base ele continua); devolve o id no servidor (0 se recusou)
         readonly Func<string,string> reservarExportacao;      // nome sugerido → caminho livre na pasta do Camarim
         readonly Action aposExportar;
         readonly JavaScriptSerializer json=new JavaScriptSerializer { MaxJsonLength=8*1024*1024 };
@@ -316,7 +330,7 @@ namespace Bella {
         readonly List<string> desfazer=new List<string>();
         bool ocupado;
 
-        public Editor(Form janela,Vista vista,Func<string,string> origem,Func<string,Task<int>> basePeloEstudio,Func<string,string> reservar,Action exportou) {
+        public Editor(Form janela,Vista vista,Func<string,string> origem,Func<string,int,Task<int>> basePeloEstudio,Func<string,string> reservar,Action exportou) {
             dono=janela; tela=vista; arquivoDaOrigem=origem; enviarBase=basePeloEstudio; reservarExportacao=reservar; aposExportar=exportou;
         }
         /// <summary>O andamento do FFmpeg chega por outra linha de execução; a tela (WebView2) só aceita a da janela.</summary>
@@ -396,23 +410,31 @@ namespace Bella {
             }
             atual=existente; desfazer.Clear(); Postar();
         }
+        /// <summary>Renderiza o projeto (a imagem editada com o som do projeto, até onde a imagem vai) e manda como vídeo base.</summary>
+        async Task<int> RenderizarEEnviar(ProjetoEdicao p,bool comAndamento) {
+            string saida=Path.Combine(Projetos.Pasta(p.id),"base.mp4");
+            try {
+                if(comAndamento) tela.Postar(new {tipo="editor_progresso",oque="Renderizando a imagem e o som para a base…",pct=0.0});
+                await Ffmpeg.Renderizar(p,Projetos.Pasta(p.id),saida,true,48L*1024*1024,comAndamento ? Andamento("Renderizando a imagem e o som para a base…") : null);
+                if(new FileInfo(saida).Length>RegrasEstudio.VideoMax) throw new InvalidOperationException("O vídeo editado passa de 50 MB. Corte mais um pouco antes de mandar para a base.");
+                var medida=await Ffmpeg.Ler(saida);
+                if(comAndamento) tela.Postar(new {tipo="editor_progresso",oque="Enviando como vídeo base…",pct=-1.0});
+                int id=await enviarBase(saida,p.base_servidor);
+                if(id<=0) throw new InvalidOperationException("O servidor não aceitou o vídeo base.");
+                p.base_servidor=id; p.ultimo_incorporado=id; p.incorporado_s=medida.duracao;
+                Projetos.Salvar(p);
+                return id;
+            } finally { try { if(File.Exists(saida)) File.Delete(saida); } catch { } }
+        }
         async Task MandarParaBase() {
             if(atual==null || ocupado) return;
             ocupado=true;
-            string saida=Path.Combine(Projetos.Pasta(atual.id),"base.mp4");
             try {
-                tela.Postar(new {tipo="editor_progresso",oque="Renderizando a imagem para a base…",pct=0.0});
-                await Ffmpeg.Renderizar(atual,Projetos.Pasta(atual.id),saida,false,48L*1024*1024,Andamento("Renderizando a imagem para a base…"));
-                if(new FileInfo(saida).Length>RegrasEstudio.VideoMax) throw new InvalidOperationException("A imagem editada passa de 50 MB. Corte mais um pouco antes de mandar para a base.");
-                var medida=await Ffmpeg.Ler(saida);
-                tela.Postar(new {tipo="editor_progresso",oque="Enviando como vídeo base…",pct=-1.0});
-                int id=await enviarBase(saida);
-                if(id<=0) throw new InvalidOperationException("O servidor não aceitou o vídeo base.");
-                atual.base_servidor=id; atual.ultimo_incorporado=id; atual.incorporado_s=medida.duracao;
-                Projetos.Salvar(atual);
-                tela.Postar(new {tipo="editor_resposta",ok=true,texto="A imagem editada é o vídeo base #"+id+". O som do projeto ficou guardado. Quando a continuação ficar pronta, o trecho novo entra aqui sozinho."});
+                bool comSom=atual.som.Any(s=>!s.mudo && s.volume>0.001);
+                int id=await RenderizarEEnviar(atual,true);
+                tela.Postar(new {tipo="editor_resposta",ok=true,texto="O vídeo editado é o vídeo base #"+id+(comSom ? ", com o som do projeto até onde a imagem vai. O resto do som ficou guardado: quando a continuação ficar pronta, o trecho novo entra aqui e recebe a continuação dele." : ". Quando a continuação ficar pronta, o trecho novo entra aqui sozinho.")});
                 Postar();
-            } finally { ocupado=false; try { if(File.Exists(saida)) File.Delete(saida); } catch { } }
+            } finally { ocupado=false; }
         }
         async Task Exportar() {
             if(atual==null || ocupado) return;
@@ -426,7 +448,7 @@ namespace Bella {
             } finally { ocupado=false; }
         }
         /// <summary>A linha do tempo do servidor mudou: se a continuação de um projeto ficou pronta, encaixa só o trecho novo.</summary>
-        public async Task AoVideoPronto(int[] corrente,int id,string arquivoLocal) {
+        public async Task AoVideoPronto(int[] corrente,int id,string arquivoLocal,bool filaLivre) {
             if(ocupado || corrente==null || arquivoLocal==null || !File.Exists(arquivoLocal)) return;
             ProjetoEdicao alvo=null;
             foreach(var p in await Task.Run(()=>Projetos.Todos()))
@@ -438,12 +460,23 @@ namespace Bella {
                 if(lido.duracao-alvo.incorporado_s<0.2) { alvo.ultimo_incorporado=id; Projetos.Salvar(alvo); return; }
                 string fonte=await Task.Run(()=>Projetos.Adicionar(alvo,arquivoLocal));
                 alvo.fontes[fonte]=lido;
-                Edicao.EncaixarTrecho(alvo,fonte,alvo.incorporado_s,lido.duracao,lido.som);
+                bool musica=Edicao.EncaixarTrecho(alvo,fonte,alvo.incorporado_s,lido.duracao,lido.som);
                 double novo=lido.duracao-alvo.incorporado_s;
                 alvo.incorporado_s=lido.duracao; alvo.ultimo_incorporado=id;
                 Projetos.Salvar(alvo);
+                string aviso="Editor: o trecho novo ("+novo.ToString("0.#")+" s) da continuação #"+id+" entrou no projeto “"+alvo.nome+"”.";
+                bool erro=false;
+                // O som do projeto continuou no trecho novo: o vídeo base do Estúdio passa a ser o projeto inteiro, com esse som,
+                // para a próxima continuação partir dele. Com pedido na fila, a base não é trocada no meio do caminho.
+                if(musica) {
+                    if(!Ffmpeg.Disponivel || !filaLivre) aviso+=" O som do projeto continua nele; use “Mandar para a base” para o vídeo base levar esse som.";
+                    else try {
+                        int nova=await RenderizarEEnviar(alvo,false);
+                        aviso+=" O som do projeto continua nele, e o vídeo base agora é o #"+nova+", com esse som.";
+                    } catch(Exception e) { erro=true; aviso+=" Não consegui atualizar o vídeo base com o som do projeto ("+e.Message+"); use “Mandar para a base”."; }
+                }
                 if(atual!=null && atual.id==alvo.id) { atual=alvo; desfazer.Clear(); Postar(); }
-                tela.Postar(new {tipo="toast",texto="Editor: o trecho novo ("+novo.ToString("0.#")+" s) da continuação #"+id+" entrou no projeto “"+alvo.nome+"”.",erro=false});
+                tela.Postar(new {tipo="toast",texto=aviso,erro=erro});
             } catch { } finally { ocupado=false; }
         }
     }

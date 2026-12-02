@@ -74,6 +74,11 @@ namespace Bella {
             Edicao.EncaixarTrecho(p,"fonte2.mp4",6,12,true);
             Check(p.imagem.Count==2 && p.imagem[1].arquivo=="fonte2.mp4" && Perto(p.imagem[1].ini,6) && Perto(Edicao.DuracaoImagem(p),12),"trecho novo encaixado no fim da imagem");
             Check(p.som.Count==2 && p.som[1].gerado && Perto(p.som[1].pos,6) && !p.som[0].gerado && Perto(p.som[0].fim,10),"som gerado entra como clipe separado; o som do projeto fica intacto");
+            Check(p.som[1].mudo,"a musica guardada cobre parte do trecho novo (6 a 10 de 6 a 12): ela continua e o som gerado entra mudo");
+            Check(!Edicao.EncaixarTrecho(p,"fonte2.mp4",12,18,true) && !p.som[2].mudo && Perto(p.som[2].pos,12),"a musica acabou: o trecho seguinte fica com o som gerado");
+            p.imagem.RemoveAt(2); p.som.RemoveAt(2);
+            Check(Edicao.SomDoProjetoCobre(p,6,10) && !Edicao.SomDoProjetoCobre(p,9,12) && !Edicao.SomDoProjetoCobre(p,12,18),"som do projeto cobre o intervalo so quando toca em metade dele");
+            p.som[0].mudo=true; Check(!Edicao.SomDoProjetoCobre(p,6,10),"som do projeto silenciado nao conta"); p.som[0].mudo=false;
             Edicao.EncaixarTrecho(p,"fonte2.mp4",12,12.01,true); Check(p.imagem.Count==2,"trecho vazio nao entra");
 
             // ── Argumentos do FFmpeg ──
