@@ -1,5 +1,5 @@
 {
-  "atualizado_em": "2026-11-30",
+  "atualizado_em": "2026-12-01",
   "meta": {
     "objetivo": "US$ 3.000 por mês de ganhos com o ecossistema Solo (Solo Bot, Solo Models, conteúdo)",
     "compromisso": "Jefferson e Claude trabalham nisso sem descanso até atingir a meta.",
@@ -187,7 +187,7 @@
       "id": 16,
       "grupo": "Adiados",
       "titulo": "Solo Camarim (Bella.exe fase D)",
-      "descricao": "A Bella.exe virou o Solo Camarim (Camarim.exe): navegação lateral, Estúdio pelo Solo Render (mídia base, ações, fila, linha do tempo, resultados), Galeria com todos os resultados e cópia local, Vozes (usar, testar, apagar, clonar) e o painel Story (só a tela; o /Story ainda não existe no servidor). Servidor: routers/bella_estudio.py. Detalhes em desktop/bella/LEIA-ME.md. Falta o teste de ponta a ponta no aplicativo com o servidor atualizado.",
+      "descricao": "A Bella.exe virou o Solo Camarim (Camarim.exe): navegação lateral, Estúdio pelo Solo Render (mídia base, ações, fila, linha do tempo, resultados), Galeria com todos os resultados e cópia local, Vozes (usar, testar, apagar, clonar) e o painel Story (só a tela; o /Story ainda não existe no servidor). Servidor: routers/bella_estudio.py. Detalhes em desktop/bella/LEIA-ME.md. Publicado e testado no aplicativo em 01/12/2026: foto como base, Animar 3 s, Continuar, Galeria, cópia local e gravação da amostra de voz. Falta só criar e apagar uma voz de verdade: o VoiceStudio estava desligado no dia do teste (o caminho de falha, com a amostra guardada e o Repetir, foi conferido).",
       "responsavel": "Claude",
       "status": "aguardando"
     },

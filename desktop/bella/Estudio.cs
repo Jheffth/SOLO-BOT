@@ -277,7 +277,7 @@ namespace Bella {
         readonly System.Windows.Forms.Timer relogioVoz=new System.Windows.Forms.Timer { Interval=120 };
         readonly HashSet<int> abertos=new HashSet<int>();
         readonly HashSet<int> naFila=new HashSet<int>();
-        readonly Queue<object[]> downloads=new Queue<object[]>();
+        readonly List<object[]> downloads=new List<object[]>();      // a base, o vídeo base e os resultados novos passam na frente
         readonly HashSet<int> semArquivo=new HashSet<int>();
         string pagina="conversa", acesso, pessoaCaminho;
         bool consultando, baixando, negado, encerrado, primeiraConsulta=true;
@@ -418,14 +418,23 @@ namespace Bella {
             primeiraConsulta=false; maiorVisto=maior;
             naFila.Clear(); foreach(int id in agoraNaFila) naFila.Add(id);
             abertos.Clear(); foreach(int id in agoraNaFila) abertos.Add(id);
-            foreach(var item in Citados(estado)) Guardar(item);
+            // Ordem de download: a foto base, o vídeo base e os resultados (do mais novo ao mais antigo); só depois os
+            // trechos antigos da linha do tempo, que são vídeos grandes e não podem segurar o que a pessoa está vendo.
+            foreach(var item in Itens(Em(estado,"linha_do_tempo"))) Guardar(item,false);
+            var urgentes=new List<Dictionary<string,object>>();
+            foreach(string chave in new[] { "base","video_base" }) { var d=Obj(Em(estado,chave)); if(d!=null) urgentes.Add(d); }
+            urgentes.AddRange(Itens(Em(estado,"resultados")));
+            for(int i=urgentes.Count-1;i>=0;i--) Guardar(urgentes[i],true);
         }
-        void Guardar(Dictionary<string,object> item) {
+        void Guardar(Dictionary<string,object> item,bool urgente) {
             int id=Inteiro(Em(item,"id"));
             if(id<=0 || Texto(Em(item,"status"))!="pronto" || !(Em(item,"tem_arquivo") is bool) || !(bool)Em(item,"tem_arquivo")) return;
             if(Midias.Tem(id) || semArquivo.Contains(id)) return;
-            foreach(var espera in downloads) if((int)espera[0]==id) return;
-            downloads.Enqueue(new object[] { id,Texto(Em(item,"comando")) ?? "resultado",Texto(Em(item,"concluido_em")) });
+            int posicao=downloads.FindIndex(espera=>(int)espera[0]==id);
+            if(posicao>=0 && !urgente) return;
+            var pedido=posicao>=0 ? downloads[posicao] : new object[] { id,Texto(Em(item,"comando")) ?? "resultado",Texto(Em(item,"concluido_em")) };
+            if(posicao>=0) downloads.RemoveAt(posicao);
+            if(urgente) downloads.Insert(0,pedido); else downloads.Add(pedido);
             if(!baixando) { var _=Baixar(); }
         }
         async Task Baixar() {
@@ -433,7 +442,7 @@ namespace Bella {
             baixando=true;
             try {
                 while(downloads.Count>0 && !encerrado) {
-                    var item=downloads.Dequeue(); int id=(int)item[0];
+                    var item=downloads[0]; downloads.RemoveAt(0); int id=(int)item[0];
                     try {
                         string destino=Midias.DestinoSemExtensao(id,(string)item[1],Midias.DiaDe((string)item[2],DateTime.Now));
                         string final;
@@ -544,7 +553,7 @@ namespace Bella {
                 +(String.IsNullOrEmpty(modelo) ? "" : "&modelo="+Uri.EscapeDataString(modelo))+(antes>0 ? "&antes="+antes : "");
             Dictionary<string,object> r;
             using(var c=Novo()) r=await c.Ler(consulta);
-            foreach(var item in Itens(Em(r,"itens"))) Guardar(item);
+            foreach(var item in Itens(Em(r,"itens"))) Guardar(item,false);
             tela.Postar(new {tipo="galeria_itens",itens=Em(r,"itens"),tem_mais=Em(r,"tem_mais") is bool && (bool)Em(r,"tem_mais"),continua=antes>0,arquivos=Urls(r),
                              filtro_tipo=tipo,filtro_modelo=modelo ?? ""});
         }
