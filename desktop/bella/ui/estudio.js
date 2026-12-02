@@ -320,6 +320,55 @@
       resultados: resultados, duracao: { min: 3, max: 15, padrao: 6 } }, arquivos: urls });
   }
 
+  // ── Story: só a tela. O /Story ainda não existe no servidor, então nada daqui é enviado. ──
+  function story() {
+    const elenco = [];          // {nome, foto (data URL, fica só na tela)}
+    const duracao = () => {
+      const r = $("story-dur"), s = Number(r.value);
+      $("story-dur-valor").textContent = s < 60 ? s + " s" : (s % 60 ? Math.floor(s / 60) + " min " + (s % 60) + " s" : (s / 60) + " min");
+      $("story-trechos").textContent = "cerca de " + Math.ceil(s / 6) + " trechos de 6 s";
+      r.style.setProperty("--p", ((s - r.min) / (r.max - r.min) * 100) + "%");
+    };
+    const desenharElenco = () => {
+      const caixa = $("story-elenco"); caixa.replaceChildren();
+      const protagonista = el("div", "elenco");
+      const foto = el("div", "elenco-foto"); const url = estado && estado.base && arquivos[estado.base.id];
+      if (url) { const img = el("img"); img.alt = "Foto base"; img.src = url; foto.appendChild(img); } else foto.textContent = "sem foto base";
+      protagonista.append(foto, el("b", null, (estado && estado.modelo && estado.modelo.nome) || "Modelo"), el("small", null, "protagonista · foto base"));
+      caixa.appendChild(protagonista);
+      elenco.forEach((p, i) => {
+        const card = el("div", "elenco"), f = el("div", "elenco-foto"), img = el("img"); img.alt = "Foto de " + (p.nome || "pessoa"); img.src = p.foto;
+        const x = el("button", "elenco-x", "×"); x.type = "button"; x.title = "Tirar do elenco"; x.onclick = () => { elenco.splice(i, 1); desenharElenco(); };
+        f.append(img, x);
+        const nome = el("input"); nome.maxLength = 40; nome.placeholder = "Nome ou papel"; nome.value = p.nome; nome.setAttribute("aria-label", "Nome ou papel da pessoa " + (i + 1)); nome.oninput = () => { p.nome = nome.value; };
+        card.append(f, nome); caixa.appendChild(card);
+      });
+      if (elenco.length < 3) {
+        const novo = el("button", "elenco novo", "+ Adicionar pessoa com foto"); novo.type = "button"; novo.onclick = () => $("story-foto").click();
+        caixa.appendChild(novo);
+      }
+    };
+    $("story-foto").onchange = e => {
+      const f = e.target.files[0]; e.target.value = "";
+      if (!f || !/^image\/(png|jpeg|webp)$/.test(f.type)) return C.toast("Use uma foto JPG, PNG ou WebP.", true);
+      if (f.size > 20 * 1024 * 1024) return C.toast("A foto passa de 20 MB.", true);
+      const leitor = new FileReader();
+      leitor.onload = () => { elenco.push({ nome: "", foto: leitor.result }); desenharElenco(); };
+      leitor.readAsDataURL(f);
+    };
+    document.querySelectorAll("#story-modo button").forEach(b => b.onclick = () => {
+      document.querySelectorAll("#story-modo button").forEach(x => x.setAttribute("aria-checked", String(x === b)));
+      const aleatorio = b.dataset.modo === "aleatorio";
+      $("story-roteiro").disabled = aleatorio; $("story-dica-aleatorio").hidden = !aleatorio;
+    });
+    $("story-dur").addEventListener("input", duracao);
+    duracao(); desenharElenco();
+    return desenharElenco;
+  }
+
   ligar();
-  if (!C.ponteReal) demo();
+  const redesenharElenco = story();
+  const estadoAntes = C.receptores.estudio_estado;
+  C.receptores.estudio_estado = m => { estadoAntes(m); redesenharElenco(); };
+  if (!C.ponteReal) { demo(); if (new URLSearchParams(location.search).get("aba") === "story") document.querySelector('[data-est-aba="story"]').click(); }
 })();

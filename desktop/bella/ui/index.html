@@ -155,7 +155,27 @@
             </div>
           </div>
         </div>
-        <div class="est-aba" id="est-aba-story" role="tabpanel" hidden><p class="em-breve">O Story chega em breve.</p></div>
+        <div class="est-aba" id="est-aba-story" role="tabpanel" hidden>
+          <p class="story-selo"><b>Em breve</b> O Story monta um vídeo inteiro sozinho, trecho por trecho, a partir de um roteiro. O servidor ainda não tem esse comando: este painel já mostra como vai ser, mas não envia nada.</p>
+          <div class="story-linha">
+            <span class="est-rotulo">Roteiro</span>
+            <span class="seg" id="story-modo" role="radiogroup" aria-label="De onde vem o roteiro">
+              <button type="button" role="radio" data-modo="roteiro" aria-checked="true">Escrever</button>
+              <button type="button" role="radio" data-modo="aleatorio" aria-checked="false">Aleatório</button>
+            </span>
+          </div>
+          <div class="story-campo"><textarea id="story-roteiro" rows="5" maxlength="4000" placeholder="Conte a história em poucas linhas: onde começa, o que acontece em cada momento e como termina."></textarea></div>
+          <p class="est-dica" id="story-dica-aleatorio" hidden>No modo aleatório a IA inventa a história a partir da foto base e do elenco.</p>
+          <div class="est-duracao">
+            <label for="story-dur">Duração total <b id="story-dur-valor">1 min</b></label>
+            <input type="range" id="story-dur" min="15" max="180" step="15" value="60" aria-label="Duração total do Story em segundos">
+            <div class="extremos"><span>15 s</span><span id="story-trechos">cerca de 10 trechos de 6 s</span><span>3 min</span></div>
+          </div>
+          <div class="story-linha"><span class="est-rotulo">Elenco <small>a modelo selecionada e até 3 pessoas, cada uma com foto</small></span></div>
+          <div class="story-elenco" id="story-elenco"></div>
+          <input type="file" id="story-foto" accept="image/png,image/jpeg,image/webp" hidden>
+          <button class="btn pri story-iniciar" id="story-iniciar" type="button" disabled aria-disabled="true" title="O /Story ainda não existe no servidor">Iniciar Story · em breve</button>
+        </div>
       </section>
 
       <section class="est-col est-saida" aria-label="Fila e resultados">
