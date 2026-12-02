@@ -186,10 +186,10 @@
     {
       "id": 16,
       "grupo": "Adiados",
-      "titulo": "Bella.exe fase D",
-      "descricao": "Próxima fase do app de desktop.",
+      "titulo": "Solo Camarim (Bella.exe fase D)",
+      "descricao": "A Bella.exe virou o Solo Camarim (Camarim.exe): navegação lateral, Estúdio pelo Solo Render (mídia base, ações, fila, linha do tempo, resultados), Galeria com todos os resultados e cópia local, Vozes (usar, testar, apagar, clonar) e o painel Story (só a tela; o /Story ainda não existe no servidor). Servidor: routers/bella_estudio.py. Detalhes em desktop/bella/LEIA-ME.md. Falta o teste de ponta a ponta no aplicativo com o servidor atualizado.",
       "responsavel": "Claude",
-      "status": "pendente"
+      "status": "aguardando"
     },
     {
       "id": 17,

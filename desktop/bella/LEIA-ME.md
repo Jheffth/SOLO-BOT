@@ -1,7 +1,92 @@
-﻿# Bella — assistente do Solo Bot para Windows
+﻿# Solo Camarim — o estúdio das modelos do Solo para Windows
 
 Aplicativo portátil para Windows 10/11 de 64 bits, .NET Framework 4.8 e Microsoft Edge WebView2.
 O computador precisa de um microfone padrão e conexão ao Solo Bot para executar pedidos.
+
+O app se chamava **Bella.exe**. Como ele passou a servir várias modelos (Solo Models), virou o **Solo Camarim**
+(`Camarim.exe`). A **Bella continua sendo a personagem** da Conversa: o nome, a voz, o “Olá Bella” e o modo Safada
+não mudaram. Onde este documento diz “a Bella”, é dela que se fala; o aplicativo é o Camarim.
+
+## Solo Camarim
+
+### O que mudou de nome e o que não mudou
+
+| Mudou | Não mudou |
+|---|---|
+| Título da janela, ícone perto do relógio, balões e mensagens | Rotas `/api/bella/*` e o cabeçalho `X-Bella-Chave` |
+| `Camarim.exe`, `dist\Camarim`, `Camarim-Windows.zip` | A pasta do código (`desktop/bella`) e o namespace `Bella` |
+| O caminho do “iniciar com o Windows” (corrigido no primeiro início) | A pasta de dados `%LOCALAPPDATA%\Solo\Bella` (chave, preferências, WebView2) |
+| Ícone: um espelho de camarim com lâmpadas | Os nomes internos do mutex e do registro (`SoloBella`) |
+
+**Vindo da Bella.exe:** saia da Bella pelo ícone perto do relógio, extraia o `Camarim-Windows.zip` (pode ser na
+mesma pasta) e abra o `Camarim.exe`. Nada se perde: a chave, as preferências, a foto e os comandos estão na pasta
+de dados, que é a mesma. Se o `Bella.exe` antigo estiver na pasta, o Camarim pergunta **uma vez** se pode
+removê-lo e só apaga com o **Sim**. Não há atualização automática: a troca é sempre manual, pelo ZIP.
+
+### As páginas (navegação lateral)
+
+| Página | O que tem |
+|---|---|
+| **Conversa** | O palco, a conversa e o compositor de sempre. |
+| **Estúdio** | Fotos e vídeos pelo Solo Render (abaixo). |
+| **Prompts** | O antigo painel “Ferramentas”: referência, frames de vídeo, criativo, atalhos e montar pedido. |
+| **Galeria** | As imagens do Grok Imagine e todos os resultados do Solo Render da conta. |
+| **Vozes** | As vozes do VoiceStudio: usar, testar, apagar e clonar. |
+| **Comandos** | As automações (a antiga aba Comandos da gaveta). |
+| **Configurações** | Aparência, conversa, escuta, conexão e arquivos (a antiga gaveta). |
+
+A janela abre em 1280×800 (mínimo 1000×680) e lembra tamanho, posição e se estava maximizada.
+A mini janela e o ícone perto do relógio funcionam como antes.
+
+### Estúdio
+
+Tudo passa pelo **Solo Render** (a fila fica no servidor e o agente do PC gera no ComfyUI; ver `RENDER.md`).
+O Camarim não fala com o ComfyUI: cada botão faz o mesmo que o comando do chat, com as mesmas regras.
+Por enquanto é só para a conta administradora, como o Solo Render no chat.
+
+- **Topo:** a modelo selecionada (dá para trocar; é a mesma escolha do `/models`), a chave do `/autorender` e o
+  estado da fila.
+- **Mídia base:** arraste ou escolha uma foto (vira a foto base, como mandar com `/base`) ou um `.mp4` (vira o
+  vídeo base; a descrição do que acontece nele é opcional). Vídeo de até 50 MB.
+- **Ações:** Animar (`/animafoto`), Estender (`/estender`), Continuar (`/continuar`), Corte de câmera (`/corte`) e
+  Editar foto (`/fotoedit`), com a duração de 3 a 15 s (padrão 6). **Animar, Estender e Editar foto exigem texto**;
+  Continuar e Corte aceitam o campo vazio (a IA decide). **Adicionar pessoa** (`/addperson`) pede a foto dela.
+- **Fila:** andamento em %, tempo estimado (a média dos pedidos parecidos já feitos) e Cancelar.
+- **Resultados:** player, Baixar (salva uma cópia onde você quiser) e Abrir pasta.
+- **Linha do tempo:** os trechos do vídeo atual; clicar num trecho pronto faz dele o vídeo base (igual ao `/video`).
+- **Story:** o painel já existe (roteiro ou aleatório, duração total, elenco com fotos), mas o botão Iniciar está
+  desativado: o `/Story` ainda não existe no servidor.
+
+### Galeria
+
+Além das imagens do Grok, mostra **todos** os resultados prontos do Solo Render da conta (prompts com o autorender,
+edições, cosplay, pessoa adicionada e vídeos), do mais novo para o mais antigo, com filtro de foto/vídeo e de modelo.
+Em cada um: ver, Baixar, Abrir pasta, **Usar como base** (foto) ou **Continuar este vídeo** (vídeo).
+
+Tudo o que chega é copiado para `%USERPROFILE%\Pictures\Solo Camarim\AAAA-MM-DD`, porque o servidor apaga os
+resultados antigos. Com o app em segundo plano, o Windows avisa quando um resultado fica pronto. A entrega no
+Telegram e no WhatsApp continua igual.
+
+### Vozes
+
+Lista as vozes do VoiceStudio e mostra a que está em uso. **Usar** troca a voz, **Testar** toca uma frase (sem
+trocar a voz em uso) e **Apagar** pede confirmação. **Clonar voz nova:** dê o nome e grave pelo microfone
+(mínimo 10 s, ideal de 10 a 15 s, para sozinha em 60 s) ou escolha um arquivo de áudio. Use só uma voz que é sua
+ou que você tem permissão para clonar. As regras são as do `/clonarvoz`: só a conta administradora, o nome não se
+repete e, se a criação falhar, o servidor guarda a amostra por 30 minutos para **Repetir**.
+
+### Por dentro
+
+- A tela não tem a chave. Ela pede pela ponte (`postMessage`) e quem fala com o Solo Bot é o `Estudio.cs`, com a
+  chave só no cabeçalho. Fotos, vídeos e áudios sobem em corpo binário; os textos que os acompanham vão em
+  cabeçalhos codificados (não aparecem na URL nem nos registros de acesso).
+- A mídia é baixada com a chave no cabeçalho e exibida por uma pasta virtual do WebView2
+  (`https://midia.camarim.local/`), que só serve `<img>` e `<video>`.
+- No servidor: `backend/routers/bella_estudio.py` (rotas `/api/bella/estudio/*` e `/api/bella/vozes/*`), que só
+  chama as funções que já existiam em `nucleo/fila_render.py`, `nucleo/voicestudio.py` e no `/clonarvoz`.
+- Consulta a cada 4 s com pedido aberto e o Estúdio ou a Galeria à vista; mais devagar em segundo plano.
+- Testes: `tests/test_bella_estudio.py`, `tests/test_bella_vozes.py` e, no `--self-test`, `CamarimTestes` e
+  `EstudioTestes`.
 
 ## Arquivos no Windows
 
@@ -195,8 +280,8 @@ Para nomes com “para” ou “em”, use aspas por texto, como `abrir arquivo 
 
 ## Usar
 
-1. Extraia **todo** o `Bella-Windows.zip` numa pasta permanente. Abra `Bella/Bella.exe`.
-2. Na primeira vez, a Bella mostra três passos. No painel da Conta Solo, seção **Bella no computador**,
+1. Extraia **todo** o `Camarim-Windows.zip` numa pasta permanente. Abra `Camarim/Camarim.exe`.
+2. Na primeira vez, o Camarim mostra três passos. No painel da Conta Solo, seção **Bella no computador**,
    gere uma chave, cole no campo e clique em **Começar**. Ela já começa a ouvir.
 3. Diga **Olá Bella** (ou outra frase cadastrada) e aguarde a saudação falada com seu login. Quando ela terminar, fale o pedido.
    A pausa no fim da frase envia o pedido.
@@ -214,9 +299,9 @@ Para nomes com “para” ou “em”, use aspas por texto, como `abrir arquivo 
 - **A conversa** vem em balões, com o sistema que respondeu (💰 Finances, ⚔️ Rotinas) e, em cinza,
   o que a Bella entendeu (“🧭 Entendi: …”).
 - **🎤** (ou **Ctrl + Alt + B**) chama a Bella sem dizer o nome. **■** interrompe a voz.
-- **⚙ Configurações**: foto da Bella, iniciar com o Windows, Mini-Bella, sensibilidade do microfone
-  (com um medidor ao vivo: fale normalmente, a barra deve passar da marca amarela) e a chave.
-- Fechar a janela mantém a Bella perto do relógio. O ícone muda de cor com o estado; o menu dele
+- **⚙ Configurações** (na navegação lateral): foto da Bella, iniciar com o Windows, Mini-Bella, sensibilidade do
+  microfone (com um medidor ao vivo: fale normalmente, a barra deve passar da marca amarela) e a chave.
+- Fechar a janela mantém o Camarim perto do relógio. O ícone muda de cor com o estado; o menu dele
   oferece abrir, falar, pausar e sair.
 
 ### A foto da Bella
@@ -236,7 +321,7 @@ some sozinha alguns segundos depois. Um clique abre a janela. Dá para desligar 
 ### Requisito: WebView2
 
 A tela é desenhada pelo **Microsoft Edge WebView2**, que já vem no Windows 11 e na maioria dos
-Windows 10 atualizados. Se faltar, a Bella avisa e abre a página oficial de download da Microsoft.
+Windows 10 atualizados. Se faltar, o Camarim avisa e abre a página oficial de download da Microsoft.
 
 ## Áudio e acesso
 
@@ -269,7 +354,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\Compilar.ps1
 
 O script usa o compilador que acompanha o .NET Framework, baixa as bibliotecas oficiais
 para `.cache`, confere o SHA256 do Vosk e a assinatura digital da Microsoft nas DLLs do WebView2,
-copia a tela (`ui/`) e produz `dist/Bella` e `dist/Bella-Windows.zip`.
+copia a tela (`ui/`) e produz `dist/Camarim` (com o `Camarim.exe`) e `dist/Camarim-Windows.zip`. O ícone do
+`.exe` é desenhado pelo próprio programa: o script compila, pede o ícone (`Camarim.exe --icone`) e compila de novo com ele.
 Não instala Python, pacotes globais ou serviços. Os testes internos carregam o modelo real,
 verificam que silêncio não ativa, testam o ciclo de gravação, pausas e bloqueio de duplicação.
 Conferem também que a tela e as DLLs do WebView2 estão no pacote e que a foto só aceita imagem de verdade.
@@ -278,11 +364,11 @@ Os testes de arquivos usam uma pasta temporária, abertura simulada e um provedo
 de Lixeira. Conferem confirmação, cancelamento, limites de acesso, colisões, expiração e
 roteamento de voz; nenhum arquivo pessoal é alterado e nenhuma janela de documento é aberta.
 
-Com a Bella aberta, use `-PrepararAtualizacao` para gerar o pacote em `dist/atualizacao/Bella`, sem alterar o aplicativo em uso. Para aplicar, escolha **Sair** pelo ícone perto do relógio, extraia o ZIP na pasta permanente da Bella e abra novamente. O acesso salvo e a preferência de iniciar com Windows continuam no mesmo usuário.
+Com o Camarim aberto, use `-PrepararAtualizacao` para gerar o pacote em `dist/atualizacao/Camarim`, sem alterar o aplicativo em uso. Para aplicar, escolha **Sair** pelo ícone perto do relógio, extraia o ZIP na pasta permanente do Camarim e abra novamente. O acesso salvo e a preferência de iniciar com Windows continuam no mesmo usuário.
 
-Para obter o pacote já compilado pelo GitHub, abra a execução de **Bella para Windows**
+Para obter o pacote já compilado pelo GitHub, abra a execução de **Solo Camarim para Windows**
 em [Actions](https://github.com/Jheffth/SOLO-BOT/actions/workflows/bella-windows.yml) e
-baixe o artefato `Bella-Windows`. Esse download exige acesso ao GitHub.
+baixe o artefato `Camarim-Windows`. Esse download exige acesso ao GitHub.
 
 Fontes: [API Vosk](https://github.com/alphacep/vosk-api),
 [modelo português](https://alphacephei.com/vosk/models),

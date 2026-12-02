@@ -1,6 +1,13 @@
 # Plano — Estúdio: workflows do ComfyUI dentro da Bella.exe
 
-Status: planejamento (25/11/2026). Ainda nada implementado.
+> **SUBSTITUÍDO em 01/12/2026.** Este plano (o aplicativo falando direto com o ComfyUI em 127.0.0.1) não foi
+> implementado. O Estúdio foi feito de outro jeito no **Solo Camarim** (o novo nome da Bella.exe): tudo passa pelo
+> **Solo Render**, com a fila na VPS e o agente no PC. O que vale hoje está em
+> [desktop/bella/LEIA-ME.md](desktop/bella/LEIA-ME.md) (seção “Solo Camarim”) e em [RENDER.md](RENDER.md).
+> Ideias daqui que foram aproveitadas: a galeria por data (pasta `AAAA-MM-DD`) e o estado da fila à vista.
+> Ficaram para depois: “repetir igual” e “variação (nova seed)”.
+
+Status: substituído (era planejamento de 25/11/2026; nada deste desenho foi implementado).
 
 ## Objetivo
 
