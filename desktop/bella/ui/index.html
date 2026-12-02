@@ -346,7 +346,7 @@
         <div class="gal-mais"><button class="btn" id="criar-mais" type="button" hidden>Carregar mais</button></div>
       </div>
       <div id="criar-fio" hidden>
-        <div class="criar-fio-topo"><button class="btn" id="criar-voltar" type="button">← Voltar à galeria</button><small id="criar-fio-conta"></small></div>
+        <div class="criar-fio-topo"><button class="btn fio-voltar" id="criar-voltar" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>Galeria</button><small id="criar-fio-conta"></small></div>
         <div class="fio-palco">
           <div class="fio-centro">
             <div class="fio-midia" id="fio-midia"></div>
@@ -356,15 +356,18 @@
             </div>
             <p class="fio-prompt" id="fio-prompt" hidden></p>
             <form class="fio-caixa" id="fio-caixa" autocomplete="off">
-              <div class="fio-de"><span class="fio-de-thumb" id="fio-de-thumb"></span><small id="fio-de-texto"></small></div>
-              <textarea id="fio-texto" rows="2" maxlength="8000" aria-label="Prompt para a imagem escolhida"></textarea>
+              <div class="fio-campo">
+                <span class="fio-de-thumb" id="fio-de-thumb"></span>
+                <textarea id="fio-texto" rows="2" maxlength="8000" aria-label="Prompt para a imagem escolhida"></textarea>
+              </div>
               <div class="fio-linha">
                 <span class="seg" id="fio-modo" role="radiogroup" aria-label="O que gerar a partir desta imagem">
-                  <button type="button" role="radio" data-modo="modificar" aria-checked="true">Imagem</button>
-                  <button type="button" role="radio" data-modo="animar" aria-checked="false">Vídeo</button>
+                  <button type="button" role="radio" data-modo="modificar" aria-checked="true"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="M4 17l4.5-4.5 3.5 3.5 3-3 5 5"/></svg>Imagem</button>
+                  <button type="button" role="radio" data-modo="animar" aria-checked="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="12.5" height="12" rx="3"/><path d="M15.5 10.5l5-3v9l-5-3"/></svg>Vídeo</button>
                 </span>
                 <select class="fio-dur" id="fio-dur" aria-label="Duração do vídeo" hidden></select>
-                <button class="btn pri" id="fio-enviar" type="submit" disabled>Gerar imagem</button>
+                <small id="fio-de-texto"></small>
+                <button class="btn pri fio-ir" id="fio-enviar" type="submit" disabled><span id="fio-enviar-texto">Gerar imagem</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5.5 11.5L12 5l6.5 6.5"/></svg></button>
               </div>
             </form>
           </div>

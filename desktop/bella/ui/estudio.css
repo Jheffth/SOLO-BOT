@@ -184,46 +184,81 @@
 .midia-thumb.abre-fio { cursor: pointer; }
 .criar-fio-topo { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
 .criar-fio-topo small { font-size: 12px; color: var(--apagado); }
-.fio-palco { display: grid; grid-template-columns: minmax(0, 1fr) 132px; gap: 16px; align-items: start; }
-.fio-centro { min-width: 0; display: flex; flex-direction: column; gap: 10px; max-width: 980px; width: 100%; margin: 0 auto; }
-.fio-midia { position: relative; display: grid; place-items: center; height: calc(100vh - 420px); min-height: 280px; border-radius: 16px; overflow: hidden; background: #0c0b0a; border: 1px solid var(--linha2); }
-.fio-midia img, .fio-midia video { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: contain; }
-.fio-midia img { cursor: zoom-in; }
-.fio-midia.gerando img { filter: blur(14px) brightness(.45); cursor: default; }
-.fio-espera { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 20px; text-align: center; font-size: 13px; color: var(--tinta); }
-.fio-espera b { font: 650 30px var(--fonte-titulo); color: var(--dourado); font-variant-numeric: tabular-nums; }
-.fio-espera .fila-barra { width: min(320px, 70%); }
+.criar-fio-topo { margin-bottom: 12px; }
+.fio-voltar { padding: 6px 12px 6px 9px; border-radius: 999px; color: var(--suave); background: rgba(255,255,255,.03); }
+.fio-voltar:hover { color: var(--tinta); }
+.fio-voltar svg, .fio-ir svg, #fio-modo svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto; }
+.fio-palco { display: grid; grid-template-columns: minmax(0, 1180px) 118px; justify-content: center; gap: 18px; align-items: start; }
+.fio-centro { min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.criar-fio-topo { max-width: 1316px; margin-left: auto; margin-right: auto; }
+
+/* O palco: a geração escolhida, com ela mesma desfocada ao fundo (sem faixas pretas duras) */
+.fio-midia { position: relative; display: grid; place-items: center; height: calc(100vh - 372px); min-height: 300px; border-radius: 20px; overflow: hidden; isolation: isolate;
+  background: radial-gradient(120% 90% at 50% 0%, #26211c 0%, #131110 70%); border: 1px solid var(--linha2); box-shadow: 0 18px 50px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,244,230,.05); }
+.fio-midia::before { content: ""; position: absolute; inset: -40px; z-index: -1; background: var(--capa, none) center / cover no-repeat; filter: blur(46px) saturate(1.25) brightness(.42); transform: scale(1.1); }
+.fio-midia img, .fio-midia video { position: absolute; inset: 14px; width: calc(100% - 28px); height: calc(100% - 28px); display: block; object-fit: contain; filter: drop-shadow(0 14px 34px rgba(0,0,0,.55)); }
+.fio-midia img { cursor: zoom-in; border-radius: 12px; }
+.fio-midia.gerando img { inset: -30px; width: calc(100% + 60px); height: calc(100% + 60px); object-fit: cover; filter: blur(26px) brightness(.38) saturate(1.1); cursor: default; }
+.fio-midia > .est-vazio, .fio-midia > .est-resposta { position: relative; max-width: 460px; margin: 20px; text-align: center; }
+
+/* Gerando: um cartão de vidro com o anel de andamento */
+.fio-espera { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 26px 34px 22px; min-width: 250px; border-radius: 22px; text-align: center;
+  background: rgba(24,21,18,.62); border: 1px solid rgba(255,244,230,.12); backdrop-filter: blur(18px) saturate(1.2); box-shadow: 0 22px 60px rgba(0,0,0,.5); }
+.fio-anel { position: relative; width: 104px; height: 104px; display: grid; place-items: center; margin-bottom: 8px; }
+.fio-anel i { position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(var(--dourado) calc(var(--p, 0) * 1%), rgba(255,244,230,.09) 0);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 8px), #000 calc(100% - 7px)); mask: radial-gradient(farthest-side, transparent calc(100% - 8px), #000 calc(100% - 7px)); transition: background .4s; }
+.fio-anel.fila i { background: conic-gradient(from 0deg, transparent 0 62%, var(--dourado) 100%); animation: fio-gira 1.3s linear infinite; }
+.fio-anel b { position: relative; font: 650 24px var(--fonte-titulo); color: var(--tinta); font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.fio-anel.fila b { font-size: 13px; font-weight: 600; color: var(--suave); letter-spacing: .08em; text-transform: uppercase; }
+@keyframes fio-gira { to { transform: rotate(360deg); } }
+.fio-espera strong { font: 650 15px var(--fonte-titulo); color: var(--tinta); }
 .fio-espera small { color: var(--suave); font-size: 12px; }
-.fio-espera .btn { flex: 0 0 auto; margin-top: 4px; }
-.fio-info { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.fio-nome { display: flex; align-items: baseline; gap: 10px; min-width: 0; font-size: 13px; }
+.fio-cancelar { margin-top: 12px; padding: 6px 18px; border-radius: 999px; font: 600 12px var(--fonte); color: var(--suave); background: rgba(255,255,255,.05); border: 1px solid var(--linha2); cursor: pointer; transition: color .2s, border-color .2s, background .2s; }
+.fio-cancelar:hover { color: #f5b0b0; border-color: rgba(240,138,138,.5); background: rgba(240,138,138,.08); }
+@media (prefers-reduced-motion: reduce) { .fio-anel.fila i { animation: none; } }
+
+.fio-info { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 2px 4px 0; }
+.fio-nome { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.fio-nome b { font: 650 14px var(--fonte-titulo); }
 .fio-nome small { font-size: 11.5px; color: var(--apagado); }
-.fio-info .midia-acoes { padding: 0; }
-.fio-prompt { font-size: 12px; color: var(--suave); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; user-select: text; }
-.fio-caixa { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 16px; border: 1px solid var(--linha2); background: var(--sup); }
-.fio-caixa textarea { min-height: 52px; }
-.fio-de { display: flex; align-items: center; gap: 9px; min-height: 40px; }
-.fio-de small { font-size: 11.5px; color: var(--apagado); }
-.fio-de-thumb { flex: 0 0 40px; width: 40px; height: 40px; border-radius: 9px; overflow: hidden; background: #0c0b0a; border: 1px solid var(--linha2); }
+.fio-info .midia-acoes { padding: 0; gap: 6px; }
+.fio-info .midia-acoes .btn { border-radius: 999px; padding: 5px 12px; }
+.fio-prompt { margin: -4px 4px 0; font-size: 12px; line-height: 1.45; color: var(--suave); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; user-select: text; }
+
+/* A caixa única */
+.fio-caixa { display: flex; flex-direction: column; gap: 8px; padding: 10px 10px 10px 12px; border-radius: 20px; border: 1px solid var(--linha2); background: linear-gradient(180deg, #25211d, #1e1b18); box-shadow: 0 10px 30px rgba(0,0,0,.3); transition: border-color .2s, box-shadow .2s; }
+.fio-campo { display: flex; align-items: flex-start; gap: 10px; }
+.fio-caixa textarea { flex: 1; min-width: 0; min-height: 44px; max-height: 160px; resize: none; padding: 6px 4px; border: 0; border-radius: 0; background: transparent; font-size: 14px; line-height: 1.5; }
+.fio-de-thumb { flex: 0 0 44px; width: 44px; height: 44px; border-radius: 12px; overflow: hidden; background: #0c0b0a; border: 1px solid var(--linha2); box-shadow: 0 4px 12px rgba(0,0,0,.35); }
 .fio-de-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.fio-linha { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.fio-linha .seg { flex-wrap: nowrap; gap: 0; }
-.fio-linha .btn.pri { margin-left: auto; }
-.fio-cadeia { display: flex; flex-direction: column; gap: 8px; max-height: calc(100vh - 190px); overflow-y: auto; padding: 2px 4px 2px 2px; }
-.fio-cadeia::-webkit-scrollbar { width: 8px; }
+.fio-de-thumb:empty { display: none; }
+.fio-linha { display: flex; align-items: center; gap: 8px; }
+.fio-linha .seg { flex-wrap: nowrap; gap: 0; border-radius: 999px; padding: 3px; background: rgba(0,0,0,.25); }
+.fio-linha .seg button { display: inline-flex; align-items: center; gap: 6px; padding: 6px 13px 6px 10px; border-radius: 999px; font-weight: 600; }
+.fio-linha .seg button[aria-checked="true"] { background: rgba(232,194,122,.16); color: var(--dourado); box-shadow: 0 0 0 1px rgba(232,194,122,.38) inset; }
+.fio-linha small { flex: 1; min-width: 0; font-size: 11.5px; color: var(--apagado); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: 4px; }
+.fio-ir { margin-left: auto; padding: 8px 12px 8px 16px; border-radius: 999px; gap: 8px; font-size: 13px; }
+.fio-ir svg { width: 16px; height: 16px; stroke-width: 2.2; }
+
+/* A cadeia: cada geração saiu da de cima */
+.fio-cadeia { display: flex; flex-direction: column; gap: 0; max-height: calc(100vh - 176px); overflow-y: auto; padding: 4px 6px 8px 4px; scroll-behavior: smooth; }
+.fio-cadeia::-webkit-scrollbar { width: 6px; }
 .fio-cadeia::-webkit-scrollbar-thumb { background: rgba(255,244,230,.12); border-radius: 8px; }
-.fio-elo { position: relative; flex: 0 0 auto; width: 100%; aspect-ratio: 3 / 4; padding: 0; border-radius: 12px; overflow: hidden; background: #0c0b0a; border: 2px solid transparent; cursor: pointer; color: var(--suave); font: inherit; font-size: 11px; }
-.fio-elo + .fio-elo { margin-top: 10px; }
-.fio-elo + .fio-elo::before { content: ""; position: absolute; left: 50%; top: -14px; height: 10px; border-left: 2px dashed var(--linha2); }
-.fio-elo { overflow: visible; }
-.fio-elo > span { position: absolute; inset: 0; display: grid; place-items: center; border-radius: 10px; overflow: hidden; }
+.fio-elo { position: relative; flex: 0 0 auto; width: 100%; aspect-ratio: 3 / 4; padding: 0; border-radius: 14px; background: #0c0b0a; border: 0; cursor: pointer; color: var(--apagado); font: inherit; font-size: 11px;
+  box-shadow: 0 0 0 1px var(--linha2), 0 6px 16px rgba(0,0,0,.35); opacity: .72; transition: opacity .2s, box-shadow .2s, transform .2s; }
+.fio-elo + .fio-elo { margin-top: 18px; }
+.fio-elo + .fio-elo::before { content: ""; position: absolute; left: 50%; top: -15px; width: 2px; height: 12px; margin-left: -1px; border-radius: 2px; background: linear-gradient(180deg, rgba(232,194,122,.15), rgba(232,194,122,.55)); }
+.fio-elo > span { position: absolute; inset: 0; display: grid; place-items: center; border-radius: 14px; overflow: hidden; }
 .fio-elo img, .fio-elo video { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
-.fio-elo:hover { border-color: var(--linha2); }
-.fio-elo.escolhido { border-color: var(--dourado); }
-.fio-elo i { position: absolute; right: 5px; bottom: 5px; padding: 1px 6px; border-radius: 999px; font-style: normal; font-size: 10px; font-weight: 700; color: #1c150c; background: rgba(244,237,228,.9); }
-.fio-elo.rodando i, .fio-elo.pendente i { background: rgba(232,194,122,.95); }
+.fio-elo:hover { opacity: 1; transform: translateY(-1px); }
+.fio-elo.escolhido { opacity: 1; box-shadow: 0 0 0 2px var(--dourado), 0 0 0 5px rgba(232,194,122,.16), 0 10px 24px rgba(0,0,0,.5); }
+.fio-elo em { position: absolute; left: 6px; top: 6px; min-width: 18px; padding: 1px 5px; border-radius: 999px; font: 700 10px var(--fonte); font-style: normal; text-align: center; color: var(--tinta); background: rgba(18,16,14,.72); backdrop-filter: blur(6px); }
+.fio-elo i { position: absolute; right: 6px; bottom: 6px; padding: 1px 7px; border-radius: 999px; font-style: normal; font-size: 10px; font-weight: 700; color: #1c150c; background: rgba(244,237,228,.92); }
+.fio-elo.rodando i, .fio-elo.pendente i { background: var(--dourado); }
+.fio-elo.rodando > span, .fio-elo.pendente > span { background: repeating-linear-gradient(135deg, rgba(232,194,122,.10) 0 8px, rgba(232,194,122,.03) 8px 16px); }
 .fio-elo.erro i { background: #f08a8a; }
-@media (max-width: 1100px) { .fio-palco { grid-template-columns: minmax(0, 1fr) 96px; } }
+@media (prefers-reduced-motion: reduce) { .fio-elo { transition: none; } .fio-elo:hover { transform: none; } }
+@media (max-width: 1100px) { .fio-palco { grid-template-columns: minmax(0, 1fr) 92px; gap: 12px; } }
 .fio-dur { color: var(--tinta); background: var(--sup); border: 1px solid var(--linha2); border-radius: 9px; padding: 6px 8px; font: inherit; font-size: 12.5px; }
 .fio-dur option { background: #1d1a17; }
 

@@ -72,13 +72,14 @@
     return null;
   }
   function esperaDe(item) {
-    const vivo = fila[item.id] || item, caixa = el("div", "fio-espera"), rodando = vivo.status === "rodando";
-    caixa.appendChild(el("b", null, rodando ? (vivo.progresso || 0) + "%" : "na fila"));
-    const barra = el("div", "fila-barra"), nivel = el("i"); nivel.style.width = (rodando ? vivo.progresso || 0 : 0) + "%"; barra.appendChild(nivel);
-    caixa.appendChild(barra);
-    caixa.appendChild(el("span", null, (item.tipo === "video" ? "Gerando o vídeo" : "Gerando a imagem") + " #" + item.id + (item.duracao ? " · " + item.duracao + " s" : "")));
-    caixa.appendChild(el("small", null, rodando ? (vivo.restante_s != null ? "falta " + tempo(vivo.restante_s) : "o ComfyUI está trabalhando…") : (vivo.estimado_s != null ? "leva " + tempo(vivo.estimado_s) : "aguardando o PC")));
-    caixa.appendChild(C.botao("Cancelar", () => C.enviar("estudio_cancelar", { id: item.id }), null, "Tira este pedido da fila"));
+    const vivo = fila[item.id] || item, caixa = el("div", "fio-espera"), rodando = vivo.status === "rodando", pct = rodando ? vivo.progresso || 0 : 0;
+    const anel = el("div", "fio-anel" + (rodando ? "" : " fila")); anel.style.setProperty("--p", pct);
+    anel.append(el("i"), el("b", null, rodando ? pct + "%" : "fila"));
+    const cancelar = el("button", "fio-cancelar", "Cancelar"); cancelar.type = "button"; cancelar.title = "Tira este pedido da fila";
+    cancelar.onclick = () => C.enviar("estudio_cancelar", { id: item.id });
+    caixa.append(anel, el("strong", null, item.tipo === "video" ? "Gerando o vídeo" : "Gerando a imagem"),
+      el("small", null, "#" + item.id + (item.duracao ? " · " + item.duracao + " s" : "") + " · " + (rodando ? (vivo.restante_s != null ? "falta " + tempo(vivo.restante_s) : "o ComfyUI está trabalhando") : (vivo.estimado_s != null ? "leva " + tempo(vivo.estimado_s) : "aguardando o PC"))),
+      cancelar);
     return caixa;
   }
   function desenharCentro(item) {
@@ -87,6 +88,8 @@
     if (assinatura === assinaturaCentro) return;
     assinaturaCentro = assinatura;
     const midia = $("fio-midia"); midia.replaceChildren(); midia.classList.toggle("gerando", aberto);
+    const capa = item.status === "pronto" && item.tipo !== "video" && url ? url : null;      // a própria imagem, desfocada, forra o palco
+    if (capa) midia.style.setProperty("--capa", 'url("' + capa + '")'); else midia.style.removeProperty("--capa");
     if (item.status === "pronto") {
       if (!url) midia.appendChild(el("span", "est-vazio", item.tem_arquivo ? "Baixando…" : "O arquivo já saiu do servidor"));
       else if (item.tipo === "video") { const v = el("video"); v.controls = true; v.loop = true; v.autoplay = true; v.playsInline = true; v.src = url; midia.appendChild(v); }
@@ -123,6 +126,7 @@
           else { const img = el("img"); img.alt = ""; img.loading = "lazy"; img.src = url; dentro.appendChild(img); }
         } else dentro.textContent = i.status === "erro" ? "não deu" : i.status === "pronto" ? "…" : i.tipo === "video" ? "vídeo" : "imagem";
         b.appendChild(dentro);
+        b.appendChild(el("em", null, String(fio.indexOf(i) + 1)));
         const selo = i.status === "erro" ? "erro" : i.status !== "pronto" ? "…" : i.tipo === "video" ? (i.duracao ? i.duracao + " s" : "vídeo") : "";
         if (selo) b.appendChild(el("i", null, selo));
         b.onclick = () => escolher(i.id);
@@ -145,11 +149,11 @@
     }
     const semArquivo = de && !de.tem_arquivo && !arquivos[de.id];
     $("fio-de-texto").textContent = !de ? "Não há imagem pronta de onde partir." : semArquivo ? "O arquivo da imagem #" + de.id + " já saiu do servidor e não há cópia neste computador."
-      : "A partir da imagem #" + de.id + (item && item.id !== de.id ? " (de onde o item escolhido veio)" : "");
+      : "A partir da #" + de.id + (item && item.id !== de.id ? ", de onde a geração escolhida veio" : "") + " · Enter envia";
     $("fio-modo").querySelectorAll("button").forEach(b => b.setAttribute("aria-checked", String((b.dataset.modo === "animar") === !!animar)));
     texto.placeholder = animar ? "O que acontece no vídeo? Ex.: ela sorri e vira de lado, a câmera não se move" : "O que mudar nesta imagem? Ex.: de vestido vermelho, na varanda";
     texto.disabled = !de || semArquivo;
-    $("fio-dur").hidden = !animar; $("fio-enviar").textContent = animar ? "Gerar vídeo" : "Gerar imagem";
+    $("fio-dur").hidden = !animar; $("fio-enviar-texto").textContent = animar ? "Gerar vídeo" : "Gerar imagem";
     $("fio-enviar").disabled = enviando || !de || semArquivo || !texto.value.trim();
   }
   function escolher(id) { escolhido = id; desenharFio(); }
@@ -162,7 +166,7 @@
   function abrirFio(id) {
     fioId = id; fio = []; pedindoFio = true; escolhido = id; assinaturaCentro = assinaturaCadeia = ""; origemDaCaixa = null;
     $("criar-inicio").hidden = true; $("criar-fio").hidden = false;
-    $("fio-midia").classList.remove("gerando"); $("fio-midia").replaceChildren(el("span", "est-vazio", "Abrindo…")); $("fio-cadeia").replaceChildren();
+    $("fio-midia").classList.remove("gerando"); $("fio-midia").style.removeProperty("--capa"); $("fio-midia").replaceChildren(el("span", "est-vazio", "Abrindo…")); $("fio-cadeia").replaceChildren();
     $("fio-nome").textContent = ""; $("fio-quando").textContent = ""; $("fio-prompt").hidden = true; $("fio-acoes").replaceChildren(); $("fio-texto").value = ""; $("fio-enviar").disabled = true;
     resposta(""); C.enviar("criar_fio", { id: id });
   }
