@@ -123,7 +123,7 @@
     const eSom = trilha === "som", len = c.fim - c.ini, linha = c.trilha ? 1 : 0, inicio = c.pos;
     const linhas = eSom ? [faixaS(0), faixaS(1)] : [faixaV(0), faixaV(1)], faixa = linhas[linha];
     const escolhido = eSom ? i === somEscolhido : i === imagemEscolhida;
-    const rotulo = eSom ? (c.gerado ? "som gerado · " : "") + len.toFixed(1) + " s" + (c.mudo ? " · mudo" : c.volume !== 1 ? " · " + Math.round(c.volume * 100) + "%" : "") : len.toFixed(1) + " s";
+    const rotulo = eSom ? (c.gerado ? "som gerado · " : "") + len.toFixed(1) + " s" + (c.mudo ? " · mudo" : c.volume !== 1 ? " · " + Math.round(c.volume * 100) + "%" : "") : (c.nuvem ? "☁ " : "") + len.toFixed(1) + " s";
     const b = el("div", "ed-clipe " + trilha + (eSom ? (c.gerado ? " gerado" : "") + (c.mudo ? " mudo" : "") : (linha ? " cima" : c.arquivo !== "fonte1.mp4" ? " novo" : "")) + (escolhido ? " escolhido" : ""));
     const texto = el("span", "ed-rotulo", rotulo), esq = el("i", "ed-alca esq"), dir = el("i", "ed-alca dir");
     esq.title = "Arraste para encurtar ou esticar o começo"; dir.title = "Arraste para encurtar ou esticar o fim";
@@ -179,7 +179,7 @@
       const pedido = pedidoDe(k, v.a), foto = imagemDe(k, v.a), marcado = espaco && espaco.trilha === k && Math.abs(espaco.a - v.a) < 0.02;
       if (v.fim && !pedido && !marcado && k) return;                 // o fim da linha de cima só aparece se estiver em uso
       const e = el("div", "ed-espaco" + (v.fim ? " fim" : "") + (pedido ? " gerando" : "") + (foto && urls[foto.arquivo] ? " com-imagem" : "") + (marcado ? " escolhido" : ""),
-        pedido ? "gerando #" + pedido.id + "…" : v.fim ? "+ continuar daqui" : (v.b - v.a).toFixed(1) + " s vazio");
+        pedido ? (pedido.destino === "nuvem" ? "☁ " : "") + "gerando #" + pedido.id + "…" : v.fim ? "+ continuar daqui" : (v.b - v.a).toFixed(1) + " s vazio");
       const fimVisto = pedido && v.fim ? Math.min(escala, pedido.b) : v.b;
       e.style.left = pct(v.a); e.style.width = larg(fimVisto - v.a);
       if (foto && urls[foto.arquivo] && !pedido) e.style.backgroundImage = 'linear-gradient(rgba(0,0,0,.45), rgba(0,0,0,.45)), url("' + urls[foto.arquivo] + '")';
@@ -320,7 +320,7 @@
     const texto = $("ed-gerar-texto").value.trim(), livre = !pedido && cabe && !ocupado && p._ffmpeg;
     $("ed-espaco-nome").textContent = espaco.fim ? "Fim do Vídeo " + (espaco.trilha + 1) + " · a partir de " + fmt(espaco.a)
       : "Espaço no Vídeo " + (espaco.trilha + 1) + " · " + fmt(espaco.a) + " a " + fmt(espaco.b) + " · trecho de " + segundos + " s";
-    const dica = pedido ? "O trecho #" + pedido.id + " está sendo gerado para este espaço e entra sozinho quando ficar pronto."
+    const dica = pedido ? "O trecho #" + pedido.id + " está sendo gerado " + (pedido.destino === "nuvem" ? "na nuvem " : "") + "para este espaço e entra sozinho quando ficar pronto."
       : !cabe ? "O gerador faz trechos de 3 a 15 s: arraste um dos trechos para ajustar este espaço." : "";
     $("ed-espaco-dica").hidden = !dica; $("ed-espaco-dica").textContent = dica;
     $("ed-espaco-campo").hidden = !!dica; $("ed-espaco-comandos").hidden = !!dica;
@@ -344,7 +344,7 @@
   }
   const gerar = modo => {
     if (ocupado || !p || !espaco) return; parar(); ocupado = true; botoes(); resposta("");
-    C.enviar("editor_gerar", { trilha: espaco.trilha, a: espaco.a, texto: $("ed-gerar-texto").value, modo: modo, duracao: Number($("ed-gerar-dur").value) });
+    C.enviar("editor_gerar", { trilha: espaco.trilha, a: espaco.a, texto: $("ed-gerar-texto").value, modo: modo, duracao: Number($("ed-gerar-dur").value), destino: C.onde ? C.onde.valor() : null });
     $("ed-gerar-texto").value = ""; painelDoEspaco();
   };
   $("ed-gerar").onclick = () => gerar("ligar");

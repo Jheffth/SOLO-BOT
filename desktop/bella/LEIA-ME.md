@@ -59,6 +59,23 @@ Por enquanto é só para a conta administradora, como o Solo Render no chat.
 
 ### Galeria
 
+**PC ou nuvem** — cada pedido roda no ComfyUI deste PC ou na GPU da nuvem (Modal), que é mais rápida e gasta crédito.
+- O **padrão** da conta muda no topo do Estúdio (o mesmo que o `/destino` do chat).
+- O seletor **Gerar em: PC / Nuvem** aparece no Estúdio, no Criar e na caixinha do espaço vazio do editor. É um valor
+  só para os três e começa no padrão.
+- A marca ☁ aparece nos pedidos da fila, nos resultados, na cadeia do Criar e nos trechos do editor feitos na nuvem.
+- Se a nuvem falhar (por exemplo, o crédito do mês acabou), o pedido aparece na Fila com a mensagem do servidor e o
+  botão **Refazer no PC**, que o devolve à fila do ComfyUI deste computador.
+
+**Dançar** — no Estúdio, o botão Dançar abre um formulário: a modelo da foto base repete o movimento de um vídeo de
+referência (.mp4 de até 50 MB, até 30 s). O vídeo vem da Galeria, dos importados, do PC ou de um link do Instagram.
+O formulário mostra a modelo, o destino e o tempo previsto. O resultado vira o vídeo base e abre no editor como
+qualquer vídeo.
+
+**Ações do Estúdio** — os botões (Animar, Estender, Continuar, Corte de câmera, Editar foto, Dançar…) vêm do
+servidor, lidos dos manifestos dos workflows. Um workflow novo aparece como botão, com o formulário do que ele pede,
+sem tela nova. Com um servidor antigo (sem essa lista), ficam os botões fixos.
+
 **Aba Criar** — uma caixa de texto e o ComfyUI do seu PC (pelo Solo Render); não há API de imagem de terceiros.
 
 - **Sem imagem**, o prompt é de geração: escreva (ou cole) o prompt, clique em **Criar imagem** e a imagem aparece na

@@ -24,6 +24,7 @@ namespace Bella {
         public double pos;            // onde o trecho começa na linha do tempo (pode haver espaço vazio antes dele)
         public int trilha;            // 0: a linha de vídeo de baixo; 1: a de cima, que cobre a de baixo enquanto dura
         public double opacidade=1;    // na linha de cima: 1 cobre o de baixo; menos que isso mistura os dois
+        public bool nuvem;            // trecho gerado na GPU da nuvem (a tela mostra a marca)
     }
     public sealed class ClipeSom {
         public string arquivo; public double ini, fim, pos; public double volume=1; public bool mudo;
@@ -31,7 +32,7 @@ namespace Bella {
         public int trilha;            // em que linha da trilha de som o clipe aparece (todas tocam juntas)
     }
     /// <summary>Um trecho que o ComfyUI está gerando para um espaço vazio do projeto: o pedido no servidor e de onde a onde o espaço ia.</summary>
-    public sealed class TrechoPendente { public int id, trilha; public double a, b; public string texto, modo; }
+    public sealed class TrechoPendente { public int id, trilha; public double a, b; public string texto, modo, destino; }
     /// <summary>Uma imagem carregada num espaço vazio (para ser animada ali): em que linha, onde o espaço começa e o arquivo no projeto.</summary>
     public sealed class ImagemDeEspaco { public int trilha; public double a; public string arquivo; }
     public sealed class FonteEdicao { public double duracao; public int kbps; public bool som; }
@@ -90,8 +91,8 @@ namespace Bella {
                 double s=c.pos, e=Fim(c);
                 if(e<=a) { novo.Add(c); continue; }
                 if(s>=b) { c.pos=s-corte; novo.Add(c); continue; }
-                if(a-s>=Minimo) novo.Add(new ClipeImagem { arquivo=c.arquivo, ini=c.ini, fim=c.ini+(a-s), pos=s, trilha=c.trilha, opacidade=c.opacidade });
-                if(e-b>=Minimo) novo.Add(new ClipeImagem { arquivo=c.arquivo, ini=c.ini+(b-s), fim=c.fim, pos=a, trilha=c.trilha, opacidade=c.opacidade });
+                if(a-s>=Minimo) novo.Add(new ClipeImagem { arquivo=c.arquivo, ini=c.ini, fim=c.ini+(a-s), pos=s, trilha=c.trilha, opacidade=c.opacidade, nuvem=c.nuvem });
+                if(e-b>=Minimo) novo.Add(new ClipeImagem { arquivo=c.arquivo, ini=c.ini+(b-s), fim=c.fim, pos=a, trilha=c.trilha, opacidade=c.opacidade, nuvem=c.nuvem });
             }
             if(novo.Count==0) throw new InvalidOperationException("O corte tiraria a imagem inteira.");
             p.imagem=novo; Ordenar(p);
@@ -106,8 +107,8 @@ namespace Bella {
                 foreach(var c in p.imagem) {
                     if(t-c.pos<0.1 || Fim(c)-t<0.1) { novo.Add(c); continue; }
                     double meio=c.ini+(t-c.pos);
-                    novo.Add(new ClipeImagem { arquivo=c.arquivo, ini=c.ini, fim=meio, pos=c.pos, trilha=c.trilha, opacidade=c.opacidade });
-                    novo.Add(new ClipeImagem { arquivo=c.arquivo, ini=meio, fim=c.fim, pos=t, trilha=c.trilha, opacidade=c.opacidade });
+                    novo.Add(new ClipeImagem { arquivo=c.arquivo, ini=c.ini, fim=meio, pos=c.pos, trilha=c.trilha, opacidade=c.opacidade, nuvem=c.nuvem });
+                    novo.Add(new ClipeImagem { arquivo=c.arquivo, ini=meio, fim=c.fim, pos=t, trilha=c.trilha, opacidade=c.opacidade, nuvem=c.nuvem });
                     feitos++;
                 }
                 p.imagem=novo; Ordenar(p);
@@ -577,13 +578,13 @@ namespace Bella {
         readonly Func<string,string> reservarExportacao;      // nome sugerido → caminho livre na pasta do Camarim
         readonly Action aposExportar;
         readonly Func<string,int,string,Task<int>> enviarFinal;   // manda o vídeo final do projeto (Galeria e chat); devolve o id no servidor
-        readonly Func<byte[],byte[],string,int,string,Task<int>> enviarTrecho;   // pede o trecho de um espaço vazio (quadro de antes, quadro de depois, texto, segundos); devolve o id
+        readonly Func<byte[],byte[],string,int,string,string,Task<int>> enviarTrecho;   // pede o trecho de um espaço vazio (quadro de antes, quadro de depois, texto, segundos); devolve o id
         readonly JavaScriptSerializer json=new JavaScriptSerializer { MaxJsonLength=8*1024*1024 };
         ProjetoEdicao atual;
         readonly List<string> desfazer=new List<string>();
         bool ocupado;
 
-        public Editor(Form janela,Vista vista,Func<string,string> origem,Func<string,int,Task<int>> basePeloEstudio,Func<string,string> reservar,Action exportou,Func<string,int,string,Task<int>> finalPeloEstudio,Func<byte[],byte[],string,int,string,Task<int>> trechoPeloEstudio=null) {
+        public Editor(Form janela,Vista vista,Func<string,string> origem,Func<string,int,Task<int>> basePeloEstudio,Func<string,string> reservar,Action exportou,Func<string,int,string,Task<int>> finalPeloEstudio,Func<byte[],byte[],string,int,string,string,Task<int>> trechoPeloEstudio=null) {
             dono=janela; tela=vista; arquivoDaOrigem=origem; enviarBase=basePeloEstudio; reservarExportacao=reservar; aposExportar=exportou; enviarFinal=finalPeloEstudio;
             enviarTrecho=trechoPeloEstudio;
         }
@@ -639,7 +640,7 @@ namespace Bella {
                     case "editor_mover_som": Mudar(p=>Edicao.MoverSom(p,Vista.Inteiro(d,"i") ?? -1,Numero(d,"pos"),Vista.Inteiro(d,"trilha") ?? -1)); break;
                     case "editor_importar": await Importar(Numero(d,"t")); break;
                     case "editor_misturar": Mudar(p=>Edicao.Misturar(p,Vista.Inteiro(d,"i") ?? -1,Numero(d,"opacidade"))); break;
-                    case "editor_gerar": await GerarNoEspaco(Vista.Inteiro(d,"trilha") ?? 0,Numero(d,"a"),Vista.Texto(d,"texto"),Vista.Texto(d,"modo"),Vista.Inteiro(d,"duracao") ?? 0); break;
+                    case "editor_gerar": await GerarNoEspaco(Vista.Inteiro(d,"trilha") ?? 0,Numero(d,"a"),Vista.Texto(d,"texto"),Vista.Texto(d,"modo"),Vista.Inteiro(d,"duracao") ?? 0,Vista.Texto(d,"destino")); break;
                     case "editor_imagem_espaco": await ImagemNoEspaco(Vista.Inteiro(d,"trilha") ?? 0,Numero(d,"a")); break;
                     case "editor_imagem_tirar": { int k=Vista.Inteiro(d,"trilha") ?? 0; double a=Numero(d,"a"); Mudar(p=>p.imagens.RemoveAll(x=>x.trilha==k && Math.Abs(x.a-a)<0.05)); break; }
                     case "editor_esquecer": { int id=Vista.Inteiro(d,"id") ?? 0; Mudar(p=>p.pendentes.RemoveAll(x=>x.id==id)); break; }
@@ -755,7 +756,8 @@ namespace Bella {
         /// usado nem trocado. Modos: ligar (do último quadro do trecho de antes ao primeiro do de depois), continuar (parte do
         /// último quadro do trecho de antes e a IA decide), estender (parte dele e faz o que o texto diz) e animar (anima a
         /// imagem carregada no espaço). O espaço fica marcado, e o trecho entra nele sozinho quando ficar pronto.</summary>
-        async Task GerarNoEspaco(int trilha,double a,string texto,string modo,int duracaoPedida) {
+        async Task GerarNoEspaco(int trilha,double a,string texto,string modo,int duracaoPedida,string destino=null) {
+            if(destino!="local" && destino!="nuvem") destino=null;       // vazio: o padrão da conta
             if(atual==null) throw new InvalidOperationException("Abra um vídeo no editor antes.");
             if(ocupado) throw new InvalidOperationException("Espere a renderização terminar.");
             if(enviarTrecho==null) throw new InvalidOperationException("A geração não está disponível aqui.");
@@ -793,13 +795,13 @@ namespace Bella {
                 byte[] ultimo=modo=="ligar" ? await Ffmpeg.QuadroEm(Path.Combine(pasta,pontas[1].arquivo),pontas[1].ini) : null;
                 if(primeiro==null || (modo=="ligar" && ultimo==null)) throw new InvalidOperationException("Não consegui tirar os quadros das pontas do espaço.");
                 tela.Postar(new {tipo="editor_progresso",oque="Pedindo o trecho ao ComfyUI…",pct=-1.0});
-                int id=await enviarTrecho(primeiro,ultimo,texto,segundos,modo);
+                int id=await enviarTrecho(primeiro,ultimo,texto,segundos,modo,destino);
                 if(id<=0) throw new InvalidOperationException("O servidor não aceitou o pedido do trecho.");
-                atual.pendentes.Add(new TrechoPendente { id=id, trilha=trilha, a=inicio, b=noFim ? inicio+segundos : e[1], texto=texto, modo=modo });
+                atual.pendentes.Add(new TrechoPendente { id=id, trilha=trilha, a=inicio, b=noFim ? inicio+segundos : e[1], texto=texto, modo=modo, destino=destino });
                 Projetos.Salvar(atual); Postar();
                 string oque=modo=="ligar" ? "ele vai do último quadro do trecho de antes ao primeiro do de depois"
                     : modo=="animar" ? "ele anima a imagem carregada" : "ele parte do último quadro do trecho de antes";
-                tela.Postar(new {tipo="editor_resposta",ok=true,texto="Trecho #"+id+" na fila ("+segundos+" s): "+oque+" e entra sozinho "+(noFim ? "no fim da linha" : "neste espaço")+" quando ficar pronto."});
+                tela.Postar(new {tipo="editor_resposta",ok=true,texto="Trecho #"+id+" na fila ("+segundos+" s"+(destino=="nuvem" ? ", na nuvem" : "")+"): "+oque+" e entra sozinho "+(noFim ? "no fim da linha" : "neste espaço")+" quando ficar pronto."});
             } finally { ocupado=false; }
         }
         /// <summary>Carrega uma imagem do computador num espaço vazio: ela fica guardada no projeto para ser animada ali.</summary>
@@ -843,6 +845,8 @@ namespace Bella {
                 double quadro=1/Math.Max(1,alvo.fps), ini=modo=="animar" ? 0 : Math.Min(quadro,lido.duracao/4), fim=modo=="ligar" ? Math.Max(ini+0.1,lido.duracao-quadro) : lido.duracao;
                 if(modo=="animar") alvo.imagens.RemoveAll(x=>x.trilha==pedido.trilha && Math.Abs(x.a-pedido.a)<0.05);
                 bool musica=Edicao.EncaixarNoEspaco(alvo,pedido.trilha,pedido.a,fonte,ini,fim,lido.som);
+                var encaixado=alvo.imagem.FirstOrDefault(c=>c.arquivo==fonte);
+                if(encaixado!=null) encaixado.nuvem=pedido.destino=="nuvem";
                 alvo.pendentes.RemoveAll(x=>x.id==id);
                 Edicao.Ligar(alvo,id);
                 Projetos.Salvar(alvo);

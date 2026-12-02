@@ -94,6 +94,7 @@
       <div><h2>Estúdio</h2><p>Fotos e vídeos das modelos pelo Solo Render: a fila fica no servidor e o seu PC gera.</p></div>
       <div class="est-topo">
         <label class="est-campo"><span>Modelo</span><select id="est-modelo" aria-label="Modelo selecionada"><option value="">Carregando…</option></select></label>
+        <span class="est-campo" title="Onde os pedidos rodam quando você não escolhe (o mesmo que o /destino do chat)"><span>Padrão</span><span class="seg" id="est-destino" role="radiogroup" aria-label="Onde os pedidos rodam por padrão"><button type="button" role="radio" data-destino="local" aria-checked="true">PC</button><button type="button" role="radio" data-destino="nuvem" aria-checked="false">☁ Nuvem</button></span></span>
         <label class="est-chave" title="Com o autorender ligado, os prompts criados na Conversa viram foto sozinhos e as ações do Estúdio entram na fila."><span>Autorender</span><input type="checkbox" class="sw" id="est-autorender"></label>
         <span class="est-fila-estado" id="est-fila-estado" role="status">Consultando a fila…</span>
       </div>
@@ -128,12 +129,32 @@
             <input type="range" id="est-dur" min="3" max="15" step="1" value="6" aria-label="Duração em segundos">
             <div class="extremos"><span>3 s</span><span>15 s</span></div>
           </div>
+          <div class="est-onde"><span>Gerar em</span><span class="seg onde" role="radiogroup" aria-label="Onde este pedido roda"><button type="button" role="radio" data-destino="local" aria-checked="true" title="O ComfyUI deste PC">PC</button><button type="button" role="radio" data-destino="nuvem" aria-checked="false" title="A GPU da nuvem (Modal): mais rápida, gasta crédito">☁ Nuvem</button></span><small id="est-onde-dica"></small></div>
           <div class="est-botoes" id="est-botoes">
             <button class="btn pri est-acao" type="button" data-comando="animafoto" data-exige="1" title="Anima a foto base. Ex.: ela vira de costas, a câmera não se move"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9.5v5l4.5-2.5z"/></svg>Animar</button>
             <button class="btn est-acao" type="button" data-comando="estender" data-exige="1" title="Continua o vídeo base com o que você escrever. Ex.: ela olha por cima do ombro"><svg viewBox="0 0 24 24"><path d="M4 12h12M12 6l6 6-6 6M20 5v14"/></svg>Estender</button>
             <button class="btn est-acao" type="button" data-comando="continuar" title="A IA escreve o próximo trecho pela história do vídeo. O texto é opcional (uma ideia)."><svg viewBox="0 0 24 24"><path d="M12 3l1.8 4.6L18 9.4l-4.2 1.8L12 16l-1.8-4.8L6 9.4l4.2-1.8zM18.5 15.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/></svg>Continuar</button>
             <button class="btn est-acao" type="button" data-comando="corte" title="Troca de câmera: mesma cena de outro ângulo. O texto é opcional (ex.: close no rosto)."><svg viewBox="0 0 24 24"><path d="M4 8h3l1.5-2h7L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.2"/></svg>Corte de câmera</button>
             <button class="btn est-acao" type="button" data-comando="fotoedit" data-exige="1" title="Edita a foto base. Ex.: sentada no balcão da cozinha"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/></svg>Editar foto</button>
+          </div>
+          <div class="est-form" id="est-form" hidden>
+            <div class="est-form-topo"><b id="est-form-nome"></b><button class="btn mini" id="est-form-fechar" type="button">Fechar</button></div>
+            <p class="est-dica" id="est-form-descricao"></p>
+            <div class="est-form-modelo"><span class="est-form-foto"><img id="est-form-foto" alt="Foto base" hidden></span><span><b id="est-form-modelo"></b><small id="est-form-base"></small></span></div>
+            <div class="est-form-ref" id="est-form-ref">
+              <label for="est-form-origem" id="est-form-ref-rotulo">Vídeo de referência</label>
+              <div class="est-form-linha">
+                <select id="est-form-origem" aria-label="De onde vem o arquivo"></select>
+                <button class="btn mini" id="est-form-pc" type="button" title="Escolher um arquivo deste computador">Do PC…</button>
+              </div>
+              <form class="res-insta imp-insta" id="est-form-insta" autocomplete="off"><input class="imp-link" maxlength="300" placeholder="Ou cole um link do Instagram" aria-label="Link do Instagram"><button class="btn mini" type="submit">Baixar</button></form>
+            </div>
+            <div class="est-duracao" id="est-form-dur-caixa">
+              <label for="est-form-dur">Duração máxima <b id="est-form-dur-valor">15 s</b></label>
+              <input type="range" id="est-form-dur" min="1" max="30" step="1" value="15" aria-label="Duração máxima em segundos">
+            </div>
+            <p class="est-dica" id="est-form-tempo"></p>
+            <button class="btn pri" id="est-form-enviar" type="button" disabled>Enviar</button>
           </div>
           <p class="est-dica" id="est-dica">Animar, Estender e Editar foto precisam do texto. Continuar e Corte de câmera aceitam o campo vazio: a IA decide.</p>
           <p class="est-resposta" id="est-resposta" role="status" hidden></p>
@@ -337,6 +358,7 @@
           <textarea id="criar-texto" rows="3" maxlength="8000" aria-label="Prompt da imagem" placeholder="Descreva a imagem que quer criar. Para modificar uma foto sua, anexe a foto e escreva o prompt na caixa dela."></textarea>
           <div class="criar-barra">
             <button class="btn" id="criar-anexar" type="button">Anexar foto</button>
+            <span class="seg onde" role="radiogroup" aria-label="Onde este pedido roda"><button type="button" role="radio" data-destino="local" aria-checked="true" title="O ComfyUI deste PC">PC</button><button type="button" role="radio" data-destino="nuvem" aria-checked="false" title="A GPU da nuvem (Modal): mais rápida, gasta crédito">☁ Nuvem</button></span>
             <small>Ou arraste a foto para cá, ou cole com Ctrl + V. Clique numa imagem da galeria para modificar ou animar.</small>
             <button class="btn pri" id="criar-enviar" type="submit" disabled>Criar imagem</button>
           </div>
@@ -366,6 +388,7 @@
                   <button type="button" role="radio" data-modo="animar" aria-checked="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="12.5" height="12" rx="3"/><path d="M15.5 10.5l5-3v9l-5-3"/></svg>Vídeo</button>
                 </span>
                 <select class="fio-dur" id="fio-dur" aria-label="Duração do vídeo" hidden></select>
+                <span class="seg onde" role="radiogroup" aria-label="Onde este pedido roda"><button type="button" role="radio" data-destino="local" aria-checked="true" title="O ComfyUI deste PC">PC</button><button type="button" role="radio" data-destino="nuvem" aria-checked="false" title="A GPU da nuvem (Modal): mais rápida, gasta crédito">☁ Nuvem</button></span>
                 <small id="fio-de-texto"></small>
                 <button class="btn pri fio-ir" id="fio-enviar" type="submit" disabled><span id="fio-enviar-texto">Gerar imagem</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5.5 11.5L12 5l6.5 6.5"/></svg></button>
               </div>
@@ -671,6 +694,7 @@
               <textarea id="ed-gerar-texto" rows="2" maxlength="1500" placeholder="O que acontece aqui? (Continuar aceita em branco: a IA decide)" aria-label="O que acontece neste espaço"></textarea>
             </div>
             <div class="ed-flutua-linha" id="ed-espaco-comandos">
+              <span class="seg onde" role="radiogroup" aria-label="Onde este trecho é gerado"><button type="button" role="radio" data-destino="local" aria-checked="true" title="O ComfyUI deste PC">PC</button><button type="button" role="radio" data-destino="nuvem" aria-checked="false" title="A GPU da nuvem (Modal): mais rápida, gasta crédito">☁ Nuvem</button></span>
               <select class="fio-dur" id="ed-gerar-dur" aria-label="Duração do trecho" hidden></select>
               <button class="btn mini" id="ed-gerar-continuar" type="button">Continuar</button>
               <button class="btn mini" id="ed-gerar-estender" type="button">Estender</button>

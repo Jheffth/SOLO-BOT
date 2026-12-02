@@ -43,6 +43,27 @@
 #est-texto, .story-campo textarea { width: 100%; resize: vertical; min-height: 92px; background: rgba(0,0,0,.22); color: var(--tinta); border: 1px solid var(--linha2); border-radius: 12px; padding: 11px 12px; font: inherit; font-size: 13.5px; line-height: 1.5; outline: none; user-select: text; }
 .est-duracao label { display: flex; justify-content: space-between; font-size: 12.5px; color: var(--suave); margin-bottom: 8px; }
 .est-duracao label b { color: var(--dourado); }
+.est-topo .seg { flex-wrap: nowrap; gap: 0; }
+.seg.onde { flex-wrap: nowrap; gap: 0; flex: 0 0 auto; }
+.seg.onde button[aria-checked="true"][data-destino="nuvem"], #est-destino button[aria-checked="true"][data-destino="nuvem"] { color: #9fd0f0; box-shadow: 0 0 0 1px rgba(159,208,240,.45) inset; background: rgba(159,208,240,.10); }
+.est-onde { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--suave); }
+.est-onde small { flex: 1; min-width: 0; font-size: 11.5px; color: var(--apagado); }
+.nuvem-marca { color: #9fd0f0; font-style: normal; white-space: nowrap; }
+.est-form { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 14px; background: rgba(0,0,0,.18); border: 1px solid rgba(232,194,122,.35); }
+.est-form-topo { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.est-form-topo b { font: 650 14px var(--fonte-titulo); color: var(--dourado); }
+.est-form-modelo { display: flex; align-items: center; gap: 10px; font-size: 12.5px; }
+.est-form-modelo > span:last-child { display: flex; flex-direction: column; min-width: 0; }
+.est-form-modelo small { color: var(--apagado); font-size: 11.5px; }
+.est-form-foto { flex: 0 0 46px; width: 46px; height: 46px; border-radius: 11px; overflow: hidden; background: #0c0b0a; border: 1px solid var(--linha2); }
+.est-form-foto img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.est-form-ref { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--suave); }
+.est-form-linha { display: flex; gap: 6px; }
+.est-form-linha select { flex: 1; min-width: 0; color: var(--tinta); background: var(--sup); border: 1px solid var(--linha2); border-radius: 10px; padding: 7px 10px; font: inherit; font-size: 12.5px; }
+.est-form-linha select option { background: #1d1a17; }
+.est-form .btn.pri { align-self: flex-end; min-width: 130px; }
+.fila-item.erro { border-color: rgba(240,138,138,.35); }
+.fila-item.erro .fila-titulo { color: #f5b0b0; white-space: normal; }
 .est-botoes { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
 .est-acao { padding: 10px 12px; font-size: 13px; justify-content: flex-start; }
 .est-acao svg { width: 17px; height: 17px; flex: none; }

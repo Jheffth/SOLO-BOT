@@ -78,7 +78,7 @@
     const cancelar = el("button", "fio-cancelar", "Cancelar"); cancelar.type = "button"; cancelar.title = "Tira este pedido da fila";
     cancelar.onclick = () => C.enviar("estudio_cancelar", { id: item.id });
     caixa.append(anel, el("strong", null, item.tipo === "video" ? "Gerando o vídeo" : "Gerando a imagem"),
-      el("small", null, "#" + item.id + (item.duracao ? " · " + item.duracao + " s" : "") + " · " + (rodando ? (vivo.restante_s != null ? "falta " + tempo(vivo.restante_s) : "o ComfyUI está trabalhando") : (vivo.estimado_s != null ? "leva " + tempo(vivo.estimado_s) : "aguardando o PC"))),
+      el("small", null, "#" + item.id + (item.duracao ? " · " + item.duracao + " s" : "") + " · " + (rodando ? (vivo.restante_s != null ? "falta " + tempo(vivo.restante_s) : "o ComfyUI está trabalhando") : (vivo.estimado_s != null ? "leva " + tempo(vivo.estimado_s) : item.destino === "nuvem" ? "aguardando a nuvem" : "aguardando o PC")) + (item.destino === "nuvem" ? " · ☁ nuvem" : "")),
       cancelar);
     return caixa;
   }
@@ -101,7 +101,7 @@
       if (de && arquivos[de.id]) { const img = el("img"); img.alt = ""; img.src = arquivos[de.id]; midia.appendChild(img); }
       midia.appendChild(esperaDe(item));
     }
-    $("fio-nome").textContent = "#" + item.id + " · " + C.rotulo(item.comando) + (item.duracao ? " · " + item.duracao + " s" : "");
+    $("fio-nome").textContent = "#" + item.id + " · " + C.rotulo(item.comando) + (item.duracao ? " · " + item.duracao + " s" : "") + (item.destino === "nuvem" ? " · ☁ nuvem" : "");
     $("fio-quando").textContent = (item.origem_id ? "a partir da #" + item.origem_id + (item.concluido_em ? " · " : "") : "") + (item.concluido_em ? C.quando(item.concluido_em) : "");
     const prompt = $("fio-prompt"), temTexto = item.titulo && item.comando !== "imagem_foto";
     prompt.hidden = !temTexto; prompt.textContent = temTexto ? item.titulo : ""; prompt.title = temTexto ? item.titulo : "";
@@ -126,7 +126,7 @@
           else { const img = el("img"); img.alt = ""; img.loading = "lazy"; img.src = url; dentro.appendChild(img); }
         } else dentro.textContent = i.status === "erro" ? "não deu" : i.status === "pronto" ? "…" : i.tipo === "video" ? "vídeo" : "imagem";
         b.appendChild(dentro);
-        b.appendChild(el("em", null, String(fio.indexOf(i) + 1)));
+        b.appendChild(el("em", null, String(fio.indexOf(i) + 1) + (i.destino === "nuvem" ? " ☁" : "")));
         const selo = i.status === "erro" ? "erro" : i.status !== "pronto" ? "…" : i.tipo === "video" ? (i.duracao ? i.duracao + " s" : "vídeo") : "";
         if (selo) b.appendChild(el("i", null, selo));
         b.onclick = () => escolher(i.id);
@@ -254,7 +254,7 @@
     const animar = modos[de.id] === "animar";
     enviando = true; ajustarCaixa();
     resposta(animar ? "Preparando a animação…" : "Preparando a edição… a IA lê o prompt antes de entrar na fila.", "espera");
-    C.enviar("criar_gerar", { texto: t, origem: de.id, animar: animar, duracao: Number($("fio-dur").value), reenviar: !de.tem_arquivo });
+    C.enviar("criar_gerar", { texto: t, origem: de.id, animar: animar, duracao: Number($("fio-dur").value), reenviar: !de.tem_arquivo, destino: C.onde ? C.onde.valor() : null });
   };
   function atualizarNovo() { $("criar-enviar").disabled = enviando || !$("criar-texto").value.trim(); }
   function mostrarAba(nome) {
@@ -269,7 +269,7 @@
     e.preventDefault();
     const t = $("criar-texto").value.trim(); if (!t || enviando) return;
     enviando = true; atualizarNovo(); resposta("Enviando para a fila…", "espera");
-    C.enviar("criar_gerar", { texto: t, origem: 0, animar: false });
+    C.enviar("criar_gerar", { texto: t, origem: 0, animar: false, destino: C.onde ? C.onde.valor() : null });
   };
   $("criar-anexar").onclick = () => C.enviar("criar_escolher");
   $("criar-mais").onclick = () => listar(true);

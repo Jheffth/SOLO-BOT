@@ -335,13 +335,24 @@ namespace Bella {
             if(!acao.StartsWith("estudio_",StringComparison.Ordinal) && !acao.StartsWith("galeria_",StringComparison.Ordinal)
                 && !acao.StartsWith("vozes_",StringComparison.Ordinal) && !acao.StartsWith("midia_",StringComparison.Ordinal)
                 && !acao.StartsWith("criar_",StringComparison.Ordinal) && !acao.StartsWith("importar_",StringComparison.Ordinal)) return false;
+            string destino=Onde(Vista.Texto(d,"destino"));           // "local", "nuvem" ou null (o padrão da conta)
             try {
                 switch(acao) {
-                    case "estudio_abrir": await Consultar(true,true); break;
-                    case "estudio_acao": await Acao(Vista.Texto(d,"comando"),Vista.Texto(d,"texto"),Vista.Inteiro(d,"duracao")); break;
+                    case "estudio_abrir": await Consultar(true,true); await Acoes(); break;
+                    case "estudio_acao": await Acao(Vista.Texto(d,"comando"),Vista.Texto(d,"texto"),Vista.Inteiro(d,"duracao"),destino); break;
+                    case "estudio_acoes": await Acoes(); break;
+                    case "estudio_destino": await Simples("destino","/api/bella/estudio/destino",new {destino=destino ?? "local"}); break;
+                    case "estudio_refazer": await Simples("refazer","/api/bella/estudio/refazer",new {id=Vista.Inteiro(d,"id") ?? 0,destino=destino ?? "local"}); break;
+                    case "estudio_ref_escolher": EscolherReferencia(Vista.Texto(d,"tipo")); break;
+                    case "estudio_danca": await ComArquivo("danca","/api/bella/estudio/danca",Vista.Texto(d,"origem"),Vista.Texto(d,"texto"),Vista.Inteiro(d,"duracao"),destino,true); break;
+                    case "estudio_workflow": {
+                        string wf=Vista.Texto(d,"workflow") ?? "";
+                        if(!Regex.IsMatch(wf,"^[a-z0-9_]{1,40}$")) throw new InvalidOperationException("Não conheço esse workflow.");
+                        await ComArquivo("workflow","/api/bella/estudio/workflow/"+wf,Vista.Texto(d,"origem"),Vista.Texto(d,"texto"),Vista.Inteiro(d,"duracao"),destino,false);
+                        break; }
                     case "estudio_escolher": Escolher(Vista.Texto(d,"alvo"),Vista.Texto(d,"descricao")); break;
                     case "estudio_soltar": await Soltou(Vista.Texto(d,"alvo"),Vista.Texto(d,"descricao"),Em(d,"_arquivos") as string[]); break;
-                    case "estudio_pessoa": await Pessoa(Vista.Texto(d,"texto")); break;
+                    case "estudio_pessoa": await Pessoa(Vista.Texto(d,"texto"),destino); break;
                     case "estudio_pessoa_tirar": pessoaCaminho=null; tela.Postar(new {tipo="estudio_pessoa_foto",nome=(string)null,previa=(string)null}); break;
                     case "estudio_video_base": await Simples("video_base","/api/bella/estudio/video-base",new {id=Vista.Inteiro(d,"id") ?? 0}); break;
                     case "estudio_cancelar": await Simples("cancelar","/api/bella/estudio/cancelar",new {id=Vista.Inteiro(d,"id") ?? 0}); break;
@@ -353,7 +364,7 @@ namespace Bella {
                     case "midia_salvar": Salvar(Vista.Inteiro(d,"id") ?? 0); break;
                     case "criar_listar": await CriarListar(Vista.Inteiro(d,"antes") ?? 0); break;
                     case "criar_fio": await CriarFio(Vista.Inteiro(d,"id") ?? 0); break;
-                    case "criar_gerar": await CriarGerar(Vista.Texto(d,"texto"),Vista.Inteiro(d,"origem") ?? 0,Vista.Logico(d,"animar")==true,Vista.Inteiro(d,"duracao"),Vista.Logico(d,"reenviar")==true); break;
+                    case "criar_gerar": await CriarGerar(Vista.Texto(d,"texto"),Vista.Inteiro(d,"origem") ?? 0,Vista.Logico(d,"animar")==true,Vista.Inteiro(d,"duracao"),Vista.Logico(d,"reenviar")==true,destino); break;
                     case "criar_escolher": CriarEscolher(); break;
                     case "criar_soltar": await CriarArquivo((Em(d,"_arquivos") as string[] ?? new string[0]).FirstOrDefault()); break;
                     case "criar_imagem": await CriarColada(Vista.Texto(d,"dataUrl")); break;
@@ -470,15 +481,16 @@ namespace Bella {
         }
         /// <summary>O editor pede o trecho de um espaço vazio: o quadro do fim vai primeiro (o servidor devolve o id dele) e o
         /// do começo vai com o pedido. Devolve o id do pedido na fila.</summary>
-        async Task<int> EnviarTrechoDoEditor(byte[] primeiro,byte[] ultimo,string texto,int duracao,string modo) {
+        async Task<int> EnviarTrechoDoEditor(byte[] primeiro,byte[] ultimo,string texto,int duracao,string modo,string destino) {
+            string onde=Onde(destino)!=null ? "&destino="+destino : "";
             Dictionary<string,object> r; int fim=0;
             if(ultimo!=null) {                        // só o modo "ligar" tem quadro de chegada
-                using(var c=Novo()) r=await c.Enviar("/api/bella/estudio/trecho/quadro",ultimo,"image/jpeg",null,120);
+                using(var c=Novo()) r=await c.Enviar("/api/bella/estudio/trecho/quadro"+(onde.Length>0 ? "?"+onde.Substring(1) : ""),ultimo,"image/jpeg",null,120);
                 fim=Inteiro(Em(r,"id"));
                 if(fim<=0) throw new InvalidOperationException("O servidor não aceitou o quadro do fim do espaço.");
             }
             modo=Array.IndexOf(new[] { "ligar","continuar","estender","animar" },modo)<0 ? "ligar" : modo;
-            using(var c=Novo()) r=await c.Enviar("/api/bella/estudio/trecho?fim="+fim+"&duracao="+duracao+"&modo="+modo,primeiro,"image/jpeg",new Dictionary<string,string> { {"X-Bella-Descricao",texto ?? ""} },120);
+            using(var c=Novo()) r=await c.Enviar("/api/bella/estudio/trecho?fim="+fim+"&duracao="+duracao+"&modo="+modo+onde,primeiro,"image/jpeg",new Dictionary<string,string> { {"X-Bella-Descricao",texto ?? ""} },120);
             if(!(Em(r,"ok") is bool) || !(bool)Em(r,"ok")) throw new InvalidOperationException(Texto(Em(r,"texto")) ?? "O servidor não aceitou o pedido do trecho.");
             int id=Inteiro(Em(Obj(Em(r,"pedido")),"id"));
             await Consultar(false,false);
@@ -595,11 +607,73 @@ namespace Bella {
             Responder(pedido,r);
             await Consultar(comModelos,false);
         }
-        async Task Acao(string comando,string texto,int? duracao) {
+        /// <summary>Onde o pedido roda: "local" (o ComfyUI do PC) ou "nuvem" (a GPU da Modal). Qualquer outra coisa: o padrão da conta.</summary>
+        static string Onde(string destino) { return destino=="local" || destino=="nuvem" ? destino : null; }
+        static string Consulta(string destino,int? duracao) {
+            var partes=new List<string>();
+            if(destino!=null) partes.Add("destino="+destino);
+            if(duracao.HasValue && duracao.Value>0) partes.Add("duracao="+duracao.Value);
+            return partes.Count==0 ? "" : "?"+String.Join("&",partes);
+        }
+        /// <summary>As ações do Estúdio, lidas dos manifestos dos workflows no servidor. Servidor antigo (sem a rota): a tela
+        /// segue com os botões fixos.</summary>
+        async Task Acoes() {
+            if(encerrado || negado || !bella.TemChave) return;
+            try {
+                Dictionary<string,object> r;
+                using(var c=Novo()) r=await c.Ler("/api/bella/estudio/acoes");
+                if(!encerrado) tela.Postar(new {tipo="estudio_acoes",acoes=Em(r,"acoes"),destino=Texto(Em(r,"destino"))});
+            } catch { }
+        }
+        string referencia;                                   // o arquivo do PC escolhido como referência (o vídeo do Dançar)
+        void EscolherReferencia(string tipo) {
+            bool foto=tipo=="foto";
+            using(var dialogo=new OpenFileDialog { Title=foto ? "Escolha a foto" : "Escolha o vídeo de referência",CheckFileExists=true,Multiselect=false,
+                Filter=foto ? "Fotos|*.jpg;*.jpeg;*.png;*.webp" : "Vídeos MP4|*.mp4",
+                InitialDirectory=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures),"Solo Camarim") }) {
+                if(dialogo.ShowDialog(dono)!=DialogResult.OK) return;
+                var info=new FileInfo(dialogo.FileName);
+                string erro=RegrasEstudio.ValidarMidia(dialogo.FileName,info.Length,!foto);
+                if(erro==null && !foto && Midias.MimeDoArquivo(dialogo.FileName)!="video/mp4") erro="O vídeo de referência precisa ser .mp4.";
+                if(erro!=null) throw new InvalidOperationException(erro);
+                referencia=dialogo.FileName;
+                tela.Postar(new {tipo="estudio_ref",nome=info.Name});
+            }
+        }
+        /// <summary>De onde vem o arquivo de uma ação: o escolhido no PC ("arquivo"), um resultado ("render:12") ou um importado.</summary>
+        string CaminhoDaOrigem(string origem) {
+            origem=origem ?? "";
+            if(origem=="arquivo") return referencia;
+            if(origem.StartsWith("render:",StringComparison.Ordinal)) { int id; return Int32.TryParse(origem.Substring(7),out id) ? Midias.Caminho(id) : null; }
+            if(origem.StartsWith("importado:",StringComparison.Ordinal)) return importados.Caminho(origem.Substring(10));
+            return null;
+        }
+        /// <summary>Uma ação que leva um arquivo no corpo (o vídeo de referência do Dançar, ou o que um workflow novo pedir).</summary>
+        async Task ComArquivo(string pedido,string rota,string origem,string texto,int? duracao,string destino,bool exigeVideo) {
+            byte[] bytes=new byte[0]; string mime="application/octet-stream";
+            if(exigeVideo || !String.IsNullOrEmpty(origem)) {
+                string caminho=CaminhoDaOrigem(origem);
+                if(caminho==null || !File.Exists(caminho)) throw new InvalidOperationException(exigeVideo ? "Escolha antes o vídeo de referência." : "Escolha antes o arquivo.");
+                mime=Midias.MimeDoArquivo(caminho);
+                string erro=RegrasEstudio.ValidarMidia(caminho,new FileInfo(caminho).Length,true);
+                if(erro==null && exigeVideo && mime!="video/mp4") erro="O vídeo de referência precisa ser .mp4.";
+                if(erro!=null) throw new InvalidOperationException(erro);
+                bytes=await Task.Run(()=>File.ReadAllBytes(caminho));
+            }
+            tela.Postar(new {tipo="estudio_enviando",ativo=true,video=mime=="video/mp4"});
+            Dictionary<string,object> r;
+            try {
+                using(var c=Novo()) r=await c.Enviar(rota+Consulta(destino,duracao),bytes,mime,new Dictionary<string,string> { {"X-Bella-Descricao",(texto ?? "").Trim()} },600);
+            } finally { tela.Postar(new {tipo="estudio_enviando",ativo=false,video=false}); }
+            Responder(pedido,r);
+            await Consultar(false,false);
+        }
+        async Task Acao(string comando,string texto,int? duracao,string destino=null) {
             texto=(texto ?? "").Trim();
             string erro=RegrasEstudio.Validar(comando,texto,duracao);
             if(erro!=null) throw new InvalidOperationException(erro);
             var corpo=new Dictionary<string,object> { {"comando",comando}, {"texto",texto} };
+            if(destino!=null) corpo["destino"]=destino;
             if(RegrasEstudio.TemDuracao(comando) && duracao.HasValue) corpo["duracao"]=duracao.Value;
             // o vídeo base saiu de um projeto do editor: o trecho novo é rascunho (entra no projeto; a entrega é no Finalizar)
             if((comando=="continuar" || comando=="estender" || comando=="corte") && await Editor.BaseDeProjeto(corrente)) corpo["rascunho"]=true;
@@ -649,12 +723,12 @@ namespace Bella {
             } finally { tela.Postar(new {tipo="estudio_enviando",ativo=false,video=false}); }
             await Consultar(false,false);
         }
-        async Task Pessoa(string texto) {
+        async Task Pessoa(string texto,string destino=null) {
             if(pessoaCaminho==null || !File.Exists(pessoaCaminho)) throw new InvalidOperationException("Escolha antes a foto da pessoa.");
             string caminho=pessoaCaminho;
             byte[] bytes=await Task.Run(()=>File.ReadAllBytes(caminho));
             Dictionary<string,object> r;
-            using(var c=Novo()) r=await c.Enviar("/api/bella/estudio/pessoa",bytes,Midias.MimeDoArquivo(caminho),
+            using(var c=Novo()) r=await c.Enviar("/api/bella/estudio/pessoa"+Consulta(destino,null),bytes,Midias.MimeDoArquivo(caminho),
                 new Dictionary<string,string> { {"X-Bella-Texto",(texto ?? "").Trim()} },170);
             Responder("pessoa",r);
             if(Em(r,"ok") is bool && (bool)Em(r,"ok")) { pessoaCaminho=null; tela.Postar(new {tipo="estudio_pessoa_foto",nome=(string)null,previa=(string)null}); }
@@ -724,7 +798,7 @@ namespace Bella {
             for(int i=itens.Count-1;i>=0;i--) Guardar(itens[i],true);      // o que está aberto na tela baixa primeiro
             tela.Postar(new {tipo="criar_fio",id=id,itens=Em(r,"itens"),arquivos=Urls(r)});
         }
-        async Task CriarGerar(string texto,int origem,bool animar,int? duracao,bool reenviar) {
+        async Task CriarGerar(string texto,int origem,bool animar,int? duracao,bool reenviar,string destino=null) {
             texto=(texto ?? "").Trim();
             if(texto.Length==0) throw new InvalidOperationException(animar ? "Escreva o que acontece no vídeo." : "Escreva o prompt.");
             if(texto.Length>8000) throw new InvalidOperationException("O prompt passa de 8000 caracteres.");
@@ -739,6 +813,7 @@ namespace Bella {
             var corpo=new Dictionary<string,object> { {"texto",texto}, {"animar",animar} };
             if(origem>0) corpo["origem_id"]=origem;
             if(animar && duracao.HasValue) corpo["duracao"]=duracao.Value;
+            if(destino!=null) corpo["destino"]=destino;
             Dictionary<string,object> r;
             using(var c=Novo()) r=await c.Mandar("/api/bella/criar/gerar",corpo,170);      // a IA de texto prepara a instrução antes de entrar na fila
             var pedido=Obj(Em(r,"pedido"));

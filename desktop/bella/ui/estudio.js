@@ -18,10 +18,33 @@
     removeroupa: "Edição", addperson: "Pessoa na foto", entrada: "Pessoa no vídeo", modelo: "Modelo nova", roupa: "Roupa",
     cosplay: "Cosplay", realismo: "Cena", criativo: "Cena criativa", base: "Foto enviada", video_base: "Vídeo enviado",
     quadro_pessoa: "Preparando a pessoa", quadro_corte: "Preparando a câmera", quadro: "Quadro",
-    imagem: "Imagem criada", imagem_edit: "Imagem modificada", imagem_anima: "Imagem animada", imagem_foto: "Foto enviada", projeto: "Projeto finalizado"
+    imagem: "Imagem criada", imagem_edit: "Imagem modificada", imagem_anima: "Imagem animada", imagem_foto: "Foto enviada", projeto: "Projeto finalizado",
+    danca: "Dancinha", trecho: "Trecho do editor", workflow: "Workflow"
   };
   const EXIGE_TEXTO = { animafoto: true, estender: true, fotoedit: true };      // Continuar e Corte aceitam vazio
+  const SEM_DURACAO = { fotoedit: true };
   let estado = null, arquivos = {}, bloqueado = false, esperando = null, catalogo = [], temPessoa = false;
+  let acoes = null, formAcao = null, refNome = null;      // as ações que o servidor leu dos manifestos; a que está com o formulário aberto
+
+  // ── Onde gerar: o PC ou a nuvem. Um valor só para o Estúdio, o Criar e o editor; começa no padrão da conta. ──
+  const onde = (() => {
+    let escolhido = null, padrao = "local";
+    const todos = () => document.querySelectorAll(".seg.onde");
+    const valor = () => escolhido || padrao;
+    const pintar = () => {
+      todos().forEach(seg => seg.querySelectorAll("button").forEach(b => b.setAttribute("aria-checked", String(b.dataset.destino === valor()))));
+      document.querySelectorAll("#est-destino button").forEach(b => b.setAttribute("aria-checked", String(b.dataset.destino === padrao)));
+      const dica = $("est-onde-dica"); if (dica) dica.textContent = valor() === "nuvem" ? "GPU da nuvem: mais rápida, gasta crédito da Modal." : "O ComfyUI deste PC.";
+      ouvintes.forEach(f => f(valor()));
+    };
+    const ouvintes = [];
+    todos().forEach(seg => seg.querySelectorAll("button").forEach(b => b.onclick = () => { escolhido = b.dataset.destino; pintar(); }));
+    return { valor: valor, padrao: () => padrao, aoMudar: f => ouvintes.push(f),
+             doServidor: novo => { if (novo !== "local" && novo !== "nuvem") return; if (novo !== padrao) escolhido = null; padrao = novo; pintar(); } };
+  })();
+  C.onde = onde;
+  const nuvem = item => item && item.destino === "nuvem";
+  const marca = item => nuvem(item) ? " · ☁ nuvem" : "";
   const desenhado = {};          // o que já está na tela, para não redesenhar (nem reiniciar o vídeo) a cada consulta
 
   const rotulo = c => ROTULOS[c] || c || "Resultado";
@@ -78,7 +101,7 @@
     const corpo = el("div");
     const info = el("figcaption", "midia-info");
     info.appendChild(el("b", null, item.titulo || rotulo(item.comando)));
-    info.appendChild(el("small", null, "#" + item.id + " · " + rotulo(item.comando) + (item.concluido_em ? " · " + quando(item.concluido_em) : "")));
+    info.appendChild(el("small", null, "#" + item.id + " · " + rotulo(item.comando) + (item.concluido_em ? " · " + quando(item.concluido_em) : "") + marca(item)));
     const acoes = el("div", "midia-acoes");
     if (url) {
       acoes.appendChild(botao("Baixar", () => C.enviar("midia_salvar", { id: item.id }), "ic-baixar", "Baixar: salvar uma cópia em outro lugar"));
@@ -134,7 +157,8 @@
     const resta = fila.reduce((s, p) => s + (p.restante_s || 0), 0), semPrevisao = fila.some(p => p.restante_s == null);
     chip.classList.toggle("ativa", !!fila.length);
     if (!fila.length) chip.textContent = "Fila vazia";
-    else chip.textContent = (rodando ? "Gerando" + (rodando.progresso ? " " + rodando.progresso + "%" : "") : "Aguardando o PC") + " · " + fila.length + " na fila" + (resta && !semPrevisao ? " · " + tempo(resta) : "");
+    else chip.textContent = (rodando ? "Gerando" + (nuvem(rodando) ? " na nuvem" : "") + (rodando.progresso ? " " + rodando.progresso + "%" : "") : fila.every(nuvem) ? "Aguardando a nuvem" : "Aguardando o PC") + " · " + fila.length + " na fila" + (resta && !semPrevisao ? " · " + tempo(resta) : "");
+    onde.doServidor(estado.destino);
     if (m.erro) avisar(m.erro, true);
     else if (!estado.servidor_pronto) avisar("O servidor está sem RENDER_TOKEN: os pedidos ficam na fila até ele existir.", true);
     else if (!estado.autorender) avisar("O autorender está desligado: ligue a chave ao lado para as ações entrarem na fila.", true);
@@ -166,15 +190,27 @@
     }
   }
   function desenharFila() {
-    const fila = estado.fila || [];
+    const fila = estado.fila || [], erros = estado.erros || [];
     $("est-fila-conta").textContent = fila.length ? "(" + fila.length + ")" : "";
-    if (!mudou("fila", fila)) return;
+    if (!mudou("fila", [fila, erros])) return;
     const lista = $("est-fila"); lista.replaceChildren();
-    if (!fila.length) { lista.appendChild(el("p", "est-nada", "Nada na fila.")); return; }
+    if (!fila.length && !erros.length) { lista.appendChild(el("p", "est-nada", "Nada na fila.")); return; }
+    // o que deu erro há pouco: a mensagem do servidor e, nos da nuvem, o caminho de volta para o PC (o /render local N)
+    erros.forEach(p => {
+      const item = el("div", "fila-item erro"), topo = el("div", "fila-topo");
+      topo.appendChild(el("b", null, "#" + p.id + " · " + rotulo(p.comando) + (p.duracao ? " · " + p.duracao + " s" : "") + marca(p)));
+      topo.appendChild(el("span", null, "erro"));
+      const pe = el("div", "fila-pe");
+      pe.appendChild(el("span", null, p.titulo || ""));
+      pe.appendChild(botao(nuvem(p) ? "Refazer no PC" : "Tentar de novo", () => C.enviar("estudio_refazer", { id: p.id, destino: "local" }), "pri",
+        nuvem(p) ? "O pedido volta para a fila do ComfyUI deste PC, com tudo o que ele tinha" : "O pedido volta para a fila"));
+      item.append(topo, el("div", "fila-titulo", (nuvem(p) ? "A nuvem não conseguiu: " : "Não deu certo: ") + (p.erro || "erro desconhecido")), pe);
+      lista.appendChild(item);
+    });
     fila.forEach((p, i) => {
       const item = el("div", "fila-item " + p.status);
       const topo = el("div", "fila-topo");
-      topo.appendChild(el("b", null, "#" + p.id + " · " + rotulo(p.comando) + (p.duracao ? " · " + p.duracao + " s" : "")));
+      topo.appendChild(el("b", null, "#" + p.id + " · " + rotulo(p.comando) + (p.duracao ? " · " + p.duracao + " s" : "") + marca(p)));
       topo.appendChild(el("span", null, p.status === "rodando" ? (p.progresso || 0) + "%" : i === 0 ? "próximo" : (i + 1) + "º"));
       const barra = el("div", "fila-barra"); const nivel = el("i"); nivel.style.width = (p.status === "rodando" ? p.progresso || 0 : 0) + "%"; barra.appendChild(nivel);
       const pe = el("div", "fila-pe");
@@ -204,7 +240,7 @@
       const b = el("button", "trecho" + (t.base ? " base" : "") + (t.status !== "pronto" ? " aberto" : "")); b.type = "button";
       const topo = el("div", "trecho-topo");
       topo.appendChild(el("b", null, "#" + t.id)); topo.appendChild(el("span", null, (t.duracao ? "+" + t.duracao + " s" : "") + (t.video_total && t.status === "pronto" ? " → " + t.video_total + " s" : "")));
-      b.append(topo, el("span", "trecho-nome", rotulo(t.comando) + (t.base ? " · base" : t.status !== "pronto" ? " · na fila" : "")), el("span", "trecho-titulo", t.titulo || ""));
+      b.append(topo, el("span", "trecho-nome", rotulo(t.comando) + (t.base ? " · base" : t.status !== "pronto" ? " · na fila" : "") + (nuvem(t) ? " · ☁" : "")), el("span", "trecho-titulo", t.titulo || ""));
       b.title = t.base ? "Este é o vídeo base: as próximas ações continuam dele" : t.status !== "pronto" ? "Ainda na fila" : "Continuar a partir deste trecho (vira o vídeo base)";
       b.disabled = t.base || t.status !== "pronto";
       b.onclick = () => C.enviar("estudio_video_base", { id: t.id });
@@ -219,6 +255,77 @@
       b.classList.toggle("esperando", esperando === b.dataset.comando);
     });
     $("est-pessoa-enviar").disabled = bloqueado || !!esperando || !temPessoa;
+    atualizarForm();
+  }
+  // ── As ações vêm do servidor (lidas dos manifestos dos workflows): cada uma vira um botão; as que pedem um arquivo
+  //    (o vídeo de referência do Dançar, ou o que um workflow novo pedir) abrem um formulário. ──
+  const TRACOS = {
+    animar: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9.5v5l4.5-2.5z"/>', estender: '<path d="M4 12h12M12 6l6 6-6 6M20 5v14"/>',
+    continuar: '<path d="M12 3l1.8 4.6L18 9.4l-4.2 1.8L12 16l-1.8-4.8L6 9.4l4.2-1.8zM18.5 15.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/>',
+    camera: '<path d="M4 8h3l1.5-2h7L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.2"/>', editar: '<path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/>',
+    danca: '<circle cx="12" cy="4.5" r="2"/><path d="M12 7v6M7 9l5 1.5L17 8M12 13l-4 7M12 13l4 3.5-1 4"/>', acao: '<path d="M13 3L5 13h6l-1 8 8-10h-6z"/>'
+  };
+  function desenharAcoes() {
+    if (!acoes) return;                              // servidor antigo: ficam os botões fixos da página
+    const caixa = $("est-botoes"); caixa.replaceChildren();
+    acoes.filter(a => a.como !== "pessoa").forEach((a, i) => {
+      const b = el("button", "btn est-acao" + (i === 0 ? " pri" : "")); b.type = "button"; b.dataset.comando = a.id; b.title = a.descricao || a.nome;
+      b.innerHTML = '<svg viewBox="0 0 24 24">' + (TRACOS[a.icone] || TRACOS.acao) + "</svg>"; b.appendChild(document.createTextNode(a.nome));
+      caixa.appendChild(b);
+      const direta = a.como === "acao";
+      EXIGE_TEXTO[a.id] = direta && a.pede.texto === "obrigatorio"; SEM_DURACAO[a.id] = !a.pede.duracao;
+      if (direta) ROTULOS[a.comando] = ROTULOS[a.comando] || a.nome;
+    });
+    const precisam = acoes.filter(a => a.como === "acao" && a.pede.texto === "obrigatorio").map(a => a.nome);
+    const aceitam = acoes.filter(a => a.como === "acao" && a.pede.texto === "opcional").map(a => a.nome);
+    $("est-dica").textContent = (precisam.length ? precisam.join(", ") + " precisam do texto. " : "") + (aceitam.length ? aceitam.join(" e ") + " aceitam o campo vazio: a IA decide." : "");
+    if (formAcao) { formAcao = acoes.find(a => a.id === formAcao.id) || null; if (!formAcao) $("est-form").hidden = true; }
+    atualizarBotoes();
+  }
+  function origens() {
+    const video = !formAcao || formAcao.pede.video || !formAcao.pede.foto, lista = [];
+    if (refNome) lista.push(["arquivo", "Do PC: " + refNome]);
+    (C.importados || []).filter(i => (i.tipo === "video") === video && (!video || i.serve_de_base)).slice(0, 30).forEach(i => lista.push(["importado:" + i.nome, "Importado: " + i.nome]));
+    ((estado && estado.resultados) || []).filter(r => (r.tipo === "video") === video && arquivos[r.id]).forEach(r => lista.push(["render:" + r.id, "#" + r.id + " · " + (r.titulo || rotulo(r.comando)).slice(0, 50)]));
+    return lista;
+  }
+  function atualizarForm() {
+    const a = formAcao, caixa = $("est-form"); if (!a || caixa.hidden) return;
+    const precisaArquivo = !!(a.pede.video || a.pede.foto), sel = $("est-form-origem"), antes = sel.value, lista = origens();
+    const chave = JSON.stringify(lista);
+    if (sel.dataset.chave !== chave) {
+      const tinha = new Set([...sel.options].map(o => o.value)); sel.dataset.chave = chave; sel.replaceChildren();
+      const vazio = el("option", null, lista.length ? "Escolha da Galeria ou dos importados…" : "Nada na Galeria ainda: use “Do PC…” ou um link"); vazio.value = ""; sel.appendChild(vazio);
+      lista.forEach(par => { const o = el("option", null, par[1]); o.value = par[0]; sel.appendChild(o); });
+      const novo = lista.map(par => par[0]).find(v => v.indexOf("importado:") === 0 && tinha.size > 1 && !tinha.has(v));      // acabou de chegar pelo link
+      sel.value = novo || (lista.some(par => par[0] === antes) ? antes : (refNome ? "arquivo" : ""));
+    }
+    $("est-form-ref").hidden = !precisaArquivo;
+    $("est-form-ref-rotulo").textContent = a.pede.video ? "Vídeo de referência (.mp4)" : "Foto";
+    const b = estado && estado.base, urlB = b && arquivos[b.id], img = $("est-form-foto");
+    img.hidden = !urlB; if (urlB) img.src = urlB; else img.removeAttribute("src");
+    $("est-form-modelo").textContent = "Modelo: " + ((estado && estado.modelo && estado.modelo.nome) || "Bella (Legado)");
+    $("est-form-base").textContent = a.pede.base === "foto" ? (b ? "foto base #" + b.id : "sem foto base: o servidor usa a foto da modelo, se houver") : "";
+    $("est-form-modelo").parentNode.parentNode.hidden = a.pede.base !== "foto";
+    const d = a.duracao, r = $("est-form-dur");
+    $("est-form-dur-caixa").hidden = !d;
+    if (d && r.dataset.de !== a.id) { r.dataset.de = a.id; r.min = d.min; r.max = d.max; r.value = Math.min(d.max, Math.max(d.min, d.padrao)); }
+    const s = Number(r.value); $("est-form-dur-valor").textContent = s + " s";
+    r.style.setProperty("--p", ((s - r.min) / Math.max(1, r.max - r.min) * 100) + "%");
+    const previsto = destino => { const p = a.por_segundo && a.por_segundo[destino]; return p ? p.fixo + p.cada * s : (a.estimado_s || {})[destino]; };
+    const aqui = onde.valor(), la = aqui === "nuvem" ? "local" : "nuvem", nome = { local: "No PC", nuvem: "Na nuvem" };
+    const frase = x => previsto(x) != null ? nome[x] + ", cerca de " + tempo(previsto(x)).replace("~", "") : "";
+    $("est-form-tempo").textContent = [frase(aqui), frase(la) && frase(la).replace(/^N/, "n") ].filter(Boolean).join("; ") + (frase(aqui) ? "." : "")
+      + (a.pede.video && d ? " Um vídeo de referência mais curto que a duração manda." : "");
+    const texto = $("est-texto").value.trim(), falta = precisaArquivo && !sel.value ? "Escolha o arquivo" : a.pede.texto === "obrigatorio" && !texto ? "Escreva o que deve acontecer no campo acima" : "";
+    const enviar = $("est-form-enviar"); enviar.textContent = a.nome + (aqui === "nuvem" ? " na nuvem" : " no PC");
+    enviar.disabled = bloqueado || !!esperando || !!falta; enviar.title = falta || a.descricao || a.nome;
+  }
+  function abrirForm(a) {
+    formAcao = a; $("est-form").hidden = false;
+    $("est-form-nome").textContent = a.nome; $("est-form-descricao").textContent = a.descricao || "";
+    $("est-form-origem").dataset.chave = ""; atualizarForm();
+    $("est-form").scrollIntoView({ block: "nearest", behavior: "smooth" });
   }
   function desenhar() {
     if (!estado) return;
@@ -242,6 +349,8 @@
     desenhar();
     if (C.aoEstado) C.aoEstado(estado);          // a Galeria aproveita a mesma consulta
   };
+  C.receptores.estudio_acoes = m => { acoes = Array.isArray(m.acoes) && m.acoes.length ? m.acoes : null; if (m.destino) onde.doServidor(m.destino); desenharAcoes(); };
+  C.receptores.estudio_ref = m => { refNome = m.nome || null; $("est-form-origem").dataset.chave = ""; atualizarForm(); $("est-form-origem").value = "arquivo"; atualizarForm(); };
   C.receptores.estudio_midia = m => {
     arquivos[m.id] = m.url; desenhar();
     if (C.aoChegarMidia) C.aoChegarMidia(m.id, m.url);
@@ -262,10 +371,13 @@
     $("est-pessoa-tirar").hidden = !temPessoa; atualizarBotoes();
   };
   C.receptores.estudio_resposta = m => {
-    const daqui = ["acao", "pessoa", "base", "arquivo", "estudio_acao", "estudio_pessoa", "estudio_soltar", "estudio_escolher"].includes(m.pedido);
-    if (m.pedido === "acao" || m.pedido === "estudio_acao" || m.pedido === "pessoa" || m.pedido === "estudio_pessoa") {
+    const daqui = ["acao", "pessoa", "base", "arquivo", "danca", "workflow", "destino", "refazer", "estudio_acao", "estudio_pessoa", "estudio_soltar", "estudio_escolher",
+      "estudio_danca", "estudio_workflow", "estudio_ref_escolher", "estudio_destino", "estudio_refazer"].includes(m.pedido);
+    if (["acao", "estudio_acao", "pessoa", "estudio_pessoa", "danca", "estudio_danca", "workflow", "estudio_workflow"].includes(m.pedido)) {
       const era = esperando; esperando = null;
-      if (m.ok && era && era !== "pessoa") $("est-texto").value = "";
+      const doForm = m.pedido.indexOf("danca") >= 0 || m.pedido.indexOf("workflow") >= 0;
+      if (m.ok && doForm) { $("est-form").hidden = true; formAcao = null; }
+      if (m.ok && era && era !== "pessoa" && !doForm) $("est-texto").value = "";
       if (m.ok && era === "pessoa") $("est-pessoa-texto").value = "";
       atualizarBotoes();
     }
@@ -302,17 +414,31 @@
     $("est-pessoa-enviar").onclick = () => {
       if (!temPessoa || esperando) return;
       esperando = "pessoa"; atualizarBotoes(); resposta("Preparando a pessoa… a IA descreve a foto antes de entrar na fila.", "espera");
-      C.enviar("estudio_pessoa", { texto: $("est-pessoa-texto").value.trim() });
+      C.enviar("estudio_pessoa", { texto: $("est-pessoa-texto").value.trim(), destino: onde.valor() });
     };
     $("est-texto").addEventListener("input", atualizarBotoes);
     $("est-dur").addEventListener("input", duracao);
-    document.querySelectorAll(".est-acao").forEach(b => b.onclick = () => {
+    document.querySelectorAll("#est-destino button").forEach(b => b.onclick = () => { if (b.dataset.destino !== onde.padrao()) C.enviar("estudio_destino", { destino: b.dataset.destino }); });
+    onde.aoMudar(() => atualizarForm());
+    $("est-form-fechar").onclick = () => { $("est-form").hidden = true; formAcao = null; };
+    $("est-form-pc").onclick = () => C.enviar("estudio_ref_escolher", { tipo: formAcao && formAcao.pede.foto && !formAcao.pede.video ? "foto" : "video" });
+    $("est-form-origem").onchange = atualizarForm; $("est-form-dur").addEventListener("input", atualizarForm);
+    $("est-form-enviar").onclick = () => {
+      const a = formAcao; if (!a || esperando || bloqueado) return;
+      const msg = { origem: $("est-form-origem").value, texto: a.pede.texto === "nao" ? "" : $("est-texto").value.trim(), duracao: a.duracao ? Number($("est-form-dur").value) : null, destino: onde.valor() };
+      esperando = a.id; atualizarBotoes(); resposta("Enviando o arquivo… pode levar um minuto.", "espera");
+      if (a.como === "danca") C.enviar("estudio_danca", msg); else C.enviar("estudio_workflow", Object.assign(msg, { workflow: a.workflow }));
+    };
+    $("est-botoes").addEventListener("click", e => {
+      const b = e.target.closest(".est-acao"); if (!b || b.disabled) return;
       const comando = b.dataset.comando, texto = $("est-texto").value.trim();
       if (esperando || bloqueado) return;
+      const acao = acoes && acoes.find(a => a.id === comando);
+      if (acao && acao.como !== "acao") return abrirForm(acao);
       if (EXIGE_TEXTO[comando] && !texto) { $("est-texto").focus(); return resposta("Escreva o que deve acontecer. Ex.: " + (comando === "fotoedit" ? "sentada no balcão da cozinha" : "ela vira de costas, a câmera não se move"), "erro"); }
       esperando = comando; atualizarBotoes();
       resposta(comando === "continuar" || comando === "corte" ? "A IA está escrevendo o próximo trecho… pode levar até um minuto." : "Enviando para a fila…", "espera");
-      C.enviar("estudio_acao", { comando: comando, texto: texto, duracao: comando === "fotoedit" ? null : Number($("est-dur").value) });
+      C.enviar("estudio_acao", { comando: comando, texto: texto, duracao: SEM_DURACAO[comando] ? null : Number($("est-dur").value), destino: onde.valor() });
     });
     $("est-pasta").onclick = () => C.enviar("midia_pasta", {});
     document.querySelectorAll("[data-est-aba]").forEach(b => b.onclick = () => {
@@ -339,13 +465,21 @@
     const urls = {}; [[41, "#5b4636", "#c98a60", "vídeo 18 s"], [40, "#4a3b33", "#b97b6a", "vídeo 12 s"], [39, "#3d342c", "#a8795a", "vídeo 6 s"], [38, "#6b4a3a", "#e8c27a", "foto"], [36, "#3f4a3a", "#9bb07a", "cosplay"], [35, "#7a4b4f", "#e58fa5", "modelo"]].forEach(x => urls[x[0]] = cor(x[1], x[2], x[3]));
     window.camarim.demoEstudio = { resultados: resultados, urls: urls };
     C.receptores.estudio_estado({ dados: {
-      base: resultados[3], video_base: null, autorender: true, servidor_pronto: true,
+      base: resultados[3], video_base: null, autorender: true, servidor_pronto: true, destino: "local",
+      erros: new URLSearchParams(location.search).get("erro") ? [Object.assign(item(45, "continuar", "video", "continuação automática", { duracao: 6, destino: "nuvem" }), { status: "erro", erro: "a Modal recusou o pedido: o crédito deste mês acabou" })] : [],
       modelo: { id: "m1", nome: "Bella", erro: null, catalogo: [{ id: "m1", nome: "Bella" }, { id: "m2", nome: "Kellen Iara" }, { id: "m3", nome: "Luna" }] },
-      fila: [Object.assign(item(43, "corte", "video", "corte: close no rosto dela", { duracao: 8 }), { status: "rodando", progresso: 62, estimado_s: 240, restante_s: 91 }),
+      fila: [Object.assign(item(43, "corte", "video", "corte: close no rosto dela", { duracao: 8, destino: "nuvem" }), { status: "rodando", progresso: 62, estimado_s: 240, restante_s: 91 }),
         Object.assign(item(44, "fotoedit", "imagem", "de vestido vermelho na varanda"), { status: "pendente", progresso: 0, estimado_s: 150, restante_s: 150 })],
       linha_do_tempo: [Object.assign({ base: false }, resultados[2]), Object.assign({ base: false }, resultados[1]), Object.assign({ base: true }, resultados[0]),
         Object.assign(item(43, "corte", "video", "corte: close no rosto dela", { duracao: 8 }), { status: "rodando", base: false })],
       resultados: resultados, duracao: { min: 3, max: 15, padrao: 6 } }, arquivos: urls });
+    const pede = (base, texto, extra) => Object.assign({ base: base, video: false, foto: false, texto: texto, duracao: true }, extra || {});
+    const acao = (id, nome, icone, p, extra) => Object.assign({ id: id, comando: id, workflow: "video_ref_latente", como: "acao", nome: nome, descricao: "", icone: icone, tipo: "video", pede: p, duracao: { min: 3, max: 15, padrao: 6 }, estimado_s: { local: 160, nuvem: 45 }, por_segundo: null }, extra || {});
+    C.receptores.estudio_acoes({ destino: "local", acoes: [acao("animafoto", "Animar", "animar", pede("foto", "obrigatorio")), acao("estender", "Estender", "estender", pede("video", "obrigatorio")),
+      acao("continuar", "Continuar", "continuar", pede("video", "opcional")), acao("corte", "Corte de câmera", "camera", pede("video", "opcional")),
+      acao("fotoedit", "Editar foto", "editar", pede("foto", "obrigatorio", { duracao: false }), { duracao: null, tipo: "imagem" }),
+      acao("danca", "Dançar", "danca", pede("foto", "nao", { video: true }), { como: "danca", workflow: "danca", descricao: "A modelo da foto base repete o movimento do vídeo de referência.", duracao: { min: 1, max: 30, padrao: 15 }, estimado_s: { local: 1200, nuvem: 150 }, por_segundo: { local: { fixo: 0, cada: 222 }, nuvem: { fixo: 60, cada: 25 } } })] });
+    if (new URLSearchParams(location.search).get("form") === "danca") { onde.doServidor("nuvem"); abrirForm(acoes.find(a => a.id === "danca")); }
   }
 
   // ── Story: só a tela. O /Story ainda não existe no servidor, então nada daqui é enviado. ──
