@@ -32,7 +32,7 @@
   function sincronizar(forcar) {
     const v = video(), alvo = clipeDaImagem(Math.min(t, Math.max(0, durImagem - 0.02)));
     if (alvo) {
-      if (v.dataset.arquivo !== alvo.c.arquivo) { v.dataset.arquivo = alvo.c.arquivo; v.src = urls[alvo.c.arquivo]; forcar = true; }
+      if (v.dataset.arquivo !== urls[alvo.c.arquivo]) { v.dataset.arquivo = urls[alvo.c.arquivo]; v.src = urls[alvo.c.arquivo]; forcar = true; }
       if (forcar || Math.abs(v.currentTime - alvo.dentro) > (tocando ? 0.3 : 0.04)) { try { v.currentTime = alvo.dentro; } catch (e) { } }
       if (tocando && t < durImagem) { if (v.paused) v.play().catch(() => { }); } else if (!v.paused) v.pause();
     }
@@ -137,7 +137,8 @@
     while (sons.length > p.som.length) { const a = sons.pop(); a.pause(); a.removeAttribute("src"); }
     p.som.forEach((c, i) => {
       if (!sons[i]) { sons[i] = new Audio(); sons[i].preload = "auto"; }
-      if (sons[i].dataset.arquivo !== c.arquivo) { sons[i].dataset.arquivo = c.arquivo; if (urls[c.arquivo]) sons[i].src = urls[c.arquivo]; }
+      // a chave é o endereço inteiro (com o projeto): todo projeto tem um "fonte1.mp4", e o som de um não pode ficar no outro
+      if (sons[i].dataset.arquivo !== urls[c.arquivo]) { sons[i].pause(); sons[i].dataset.arquivo = urls[c.arquivo] || ""; if (urls[c.arquivo]) sons[i].src = urls[c.arquivo]; else sons[i].removeAttribute("src"); }
       som.appendChild(bloco("som", c, i, c.pos));
     });
     if (!p.som.length) som.appendChild(el("span", "ed-sem-som", "sem som"));
@@ -164,7 +165,7 @@
     p._desfazer = !!m.pode_desfazer; p._ffmpeg = !!m.ffmpeg; p.na_base = !!m.na_base;
     p._durSom = p.som.reduce((x, c) => Math.max(x, c.pos + c.fim - c.ini), 0);
     if (somEscolhido >= p.som.length) somEscolhido = -1;
-    if (novo) { t = 0; somEscolhido = -1; imagemEscolhida = -1; video().removeAttribute("data-arquivo"); resposta(p._ffmpeg ? "" : "Falta o FFmpeg na pasta do Camarim: dá para cortar e ouvir a prévia, mas não para mandar para a base nem exportar.", p._ffmpeg ? "" : "erro"); }
+    if (novo) { t = 0; somEscolhido = -1; imagemEscolhida = -1; video().removeAttribute("data-arquivo"); sons.forEach(a => { a.pause(); a.removeAttribute("src"); a.removeAttribute("data-arquivo"); }); resposta(p._ffmpeg ? "" : "Falta o FFmpeg na pasta do Camarim: dá para cortar e ouvir a prévia, mas não para mandar para a base nem exportar.", p._ffmpeg ? "" : "erro"); }
     marcaA = marcaB = null;
     if (t > dur) t = dur;
     $("ed-progresso").hidden = true;
