@@ -1,0 +1,61 @@
+{
+  "id": "corte_quadro",
+  "nome": "Câmera nova do /corte (Qwen-Image 2.1 + QMA Camera Angles)",
+  "tipo": "imagem",
+  "comando": "/corte",
+  "origem": "edicao + qwen21_multicamera",
+  "tempo_estimado_s": 180,
+  "limite_s": 900,
+  "campos": [
+    {
+      "id": "imagem",
+      "rotulo": "Último quadro do vídeo",
+      "tipo": "imagem",
+      "no": "7",
+      "entrada": "image",
+      "obrigatorio": true
+    },
+    {
+      "id": "ref1",
+      "rotulo": "Foto base da modelo (rosto, image 2)",
+      "tipo": "imagem",
+      "no": "17",
+      "entrada": "image",
+      "obrigatorio": false,
+      "papel": "rosto da modelo"
+    },
+    {
+      "id": "positivo",
+      "rotulo": "Câmera (<qma> azimute elevação distância)",
+      "tipo": "texto",
+      "no": "16",
+      "entrada": "string_a",
+      "obrigatorio": true
+    },
+    {
+      "id": "negativo",
+      "rotulo": "Negativo",
+      "tipo": "texto",
+      "no": "8",
+      "entrada": "negative_prompt",
+      "padrao": "lowres, blurry, deformed, extra limbs, extra people, duplicate person, different face, text, watermark"
+    },
+    {
+      "id": "seed",
+      "rotulo": "Seed",
+      "tipo": "seed",
+      "no": "9",
+      "entrada": "seed",
+      "padrao": "aleatoria"
+    }
+  ],
+  "saida": {
+    "no": "11",
+    "tipo": "imagem"
+  },
+  "envio": {
+    "formato": "image/jpeg",
+    "qualidade": 95,
+    "lado_maior": 1344
+  }
+}
