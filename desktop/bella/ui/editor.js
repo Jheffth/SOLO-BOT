@@ -227,6 +227,8 @@
   trilhas.addEventListener("pointerup", () => { buscando = false; });
   document.addEventListener("keydown", e => {
     if ($("editor").hidden || !p || /INPUT|TEXTAREA|SELECT/.test((e.target.tagName || ""))) return;
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z") { e.preventDefault(); if (!$("ed-desfazer").disabled) $("ed-desfazer").click(); return; }      // Ctrl + Z desfaz
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === " ") { e.preventDefault(); $("ed-tocar").click(); }
     else if (e.key === "ArrowLeft") { e.preventDefault(); irPara(t - (e.shiftKey ? 1 : 1 / (p.fps || 24))); botoes(); }
     else if (e.key === "ArrowRight") { e.preventDefault(); irPara(t + (e.shiftKey ? 1 : 1 / (p.fps || 24))); botoes(); }
