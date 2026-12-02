@@ -1714,24 +1714,47 @@ def _voz_existente(nome: str):
     return next((v for v in voicestudio.listar_vozes(forcar=True) if _chave_nome(v["nome"]) == alvo), None)
 
 
-def _criar_voz(canal: str, origem: str, nome: str, conteudo: bytes, mime: str) -> Resposta:
-    """Cria a voz clonada. Não duplica nome; se falhar, guarda a amostra para `/clonarvoz repetir`."""
+def criar_voz_clonada(chave: tuple, nome: str, conteudo: bytes, mime: str, avisar=None) -> dict:
+    """Cria a voz clonada sem depender do canal (o chat e o Solo Camarim usam esta). Não duplica nome; se falhar,
+    guarda a amostra 30 min em `chave` para repetir. {"estado": "existe" | "criada" | "falhou", "nome", "erro"}."""
     import time
     from nucleo import voicestudio
     existe = _voz_existente(nome)
     if existe:
-        return Resposta().diz(f"🎙️ Já existe uma voz chamada *{existe['nome']}*. Para usá-la: `/usarvoz {existe['nome']}`. "
-                              "Para criar outra, escolha outro nome em `/clonarvoz`.")
-    try:        # a criação leva de segundos a minutos (o VoiceStudio transcreve a amostra): avisa que chegou
-        entrega_aviso(canal, origem, f"🎙️ Recebi a amostra. Criando a voz *{nome}*… pode levar 1 ou 2 minutos.")
-    except Exception:  # noqa: BLE001
-        pass
+        return {"estado": "existe", "nome": existe["nome"], "erro": None}
+    if avisar:  # a criação leva de segundos a minutos (o VoiceStudio transcreve a amostra): avisa que chegou
+        try:
+            avisar()
+        except Exception:  # noqa: BLE001
+            pass
     r = voicestudio.criar_perfil(nome, conteudo, mime)
     if not r["ok"]:
-        _AMOSTRAS[(canal, str(origem))] = (time.monotonic() + AMOSTRA_GUARDADA, nome, conteudo, mime)
+        _AMOSTRAS[chave] = (time.monotonic() + AMOSTRA_GUARDADA, nome, conteudo, mime)
+        return {"estado": "falhou", "nome": nome, "erro": r["erro"]}
+    _AMOSTRAS.pop(chave, None)
+    return {"estado": "criada", "nome": r["nome"], "erro": None}
+
+
+def amostra_guardada(chave: tuple):
+    """(nome, bytes, mime) da amostra que sobrou de uma criação que falhou, ou None (vencida some)."""
+    import time
+    guardada = _AMOSTRAS.get(chave)
+    if not guardada or guardada[0] < time.monotonic():
+        _AMOSTRAS.pop(chave, None)
+        return None
+    return guardada[1:]
+
+
+def _criar_voz(canal: str, origem: str, nome: str, conteudo: bytes, mime: str) -> Resposta:
+    """Cria a voz clonada. Não duplica nome; se falhar, guarda a amostra para `/clonarvoz repetir`."""
+    r = criar_voz_clonada((canal, str(origem)), nome, conteudo, mime, avisar=lambda: entrega_aviso(
+        canal, origem, f"🎙️ Recebi a amostra. Criando a voz *{nome}*… pode levar 1 ou 2 minutos."))
+    if r["estado"] == "existe":
+        return Resposta().diz(f"🎙️ Já existe uma voz chamada *{r['nome']}*. Para usá-la: `/usarvoz {r['nome']}`. "
+                              "Para criar outra, escolha outro nome em `/clonarvoz`.")
+    if r["estado"] == "falhou":
         return Resposta().diz(f"🎙️ Não consegui criar a voz: {r['erro']}. Guardei a amostra por 30 minutos: "
                               "mande `/clonarvoz repetir` para tentar de novo sem reenviar o áudio.")
-    _AMOSTRAS.pop((canal, str(origem)), None)
     return Resposta().diz(f"✅ Voz *{r['nome']}* criada. Para usar: `/usarvoz {r['nome']}` (e `/testarvoz` para ouvir).")
 
 

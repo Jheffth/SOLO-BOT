@@ -1,13 +1,16 @@
 # -*- coding: utf-8 -*-
-"""Solo Camarim (o app de desktop): Estúdio e Galeria do Solo Render.
+"""Solo Camarim (o app de desktop): Estúdio e Galeria do Solo Render, e as vozes do VoiceStudio.
 
-Só traduz a tela para as funções que já existem em nucleo/fila_render.py (as mesmas dos comandos do chat):
+Só traduz a tela para as funções que já existem (nucleo/fila_render.py, nucleo/voicestudio.py e o /clonarvoz
+do roteador, as mesmas dos comandos do chat):
 nenhuma regra nova mora aqui. Todas as rotas pedem a chave do app (X-Bella-Chave) e a conta administradora.
 Uploads chegam em corpo binário (o vídeo pode ter 50 MB; JSON com base64 não cabe no cliente).
 """
+import io
 import logging
 import re
 import time
+import wave
 from typing import Literal, Optional
 from urllib.parse import unquote
 
@@ -38,7 +41,7 @@ def admin_do_app(x_bella_chave: str = Header(""), db: Session = Depends(get_db))
     """A conta dona da chave do app; o Estúdio é só do Arquiteto, como o Solo Render no chat."""
     conta = _autenticar(db, x_bella_chave)
     if not conta.admin:
-        raise HTTPException(403, "O Estúdio é só da conta administradora, por enquanto.")
+        raise HTTPException(403, "Esta área é só da conta administradora, por enquanto.")
     return conta
 
 
@@ -291,3 +294,152 @@ def modelo(p: Modelo, conta: Conta = Depends(admin_do_app), db: Session = Depend
     except models.ErroModels as erro:
         raise HTTPException(503, str(erro)) from None
     return {"ok": True, "modelo": _modelo(conta, False)}
+
+
+# ── Vozes (VoiceStudio) ─────────────────────────────────────────────
+AMOSTRA_MAX = 20 * 1024 * 1024
+FRASE_TESTE = "Oi, aqui é a Bella. Se você está me ouvindo, a minha voz está funcionando."
+
+
+def _chave_voz(conta: Conta) -> tuple:
+    return ("bella", str(conta.id))          # onde a amostra fica guardada 30 min se a criação falhar
+
+
+def _vozes():
+    from nucleo import voicestudio
+    if not voicestudio.disponivel_servidor():
+        raise HTTPException(503, "O VoiceStudio não está configurado no servidor (VOICESTUDIO_URL).")
+    return voicestudio.listar_vozes(forcar=True)
+
+
+def _voz_da_lista(voice_id: str) -> dict:
+    achada = next((v for v in _vozes() if v["voice_id"] == voice_id), None)
+    if not achada:
+        raise HTTPException(404, "Não achei essa voz no VoiceStudio. Atualize a lista.")
+    return achada
+
+
+@router.get("/vozes")
+def vozes(conta: Conta = Depends(admin_do_app)):
+    from nucleo import fala, roteador, voicestudio
+    configurado = voicestudio.disponivel_servidor()
+    itens = voicestudio.listar_vozes(forcar=True) if configurado else []
+    atual = voicestudio.voz_id()
+    guardada = roteador.amostra_guardada(_chave_voz(conta))
+    return {"configurado": configurado, "em_uso": atual or None, "motor": fala.motor_escolhido(),
+            "vozes": [{"voice_id": v["voice_id"], "nome": v["nome"], "em_uso": v["voice_id"] == atual} for v in itens],
+            "amostra_guardada": guardada[0] if guardada else None,
+            "minimo_s": roteador.CLONAR_MIN_SEGUNDOS}
+
+
+class Voz(BaseModel):
+    model_config = {"extra": "forbid"}
+    voice_id: str = Field(min_length=1, max_length=120)
+
+
+@router.post("/vozes/usar")
+def usar_voz(p: Voz, conta: Conta = Depends(admin_do_app), db: Session = Depends(get_db)):
+    """O mesmo que o /usarvoz: esta passa a ser a voz do VoiceStudio."""
+    _limitar(conta)
+    from database import gravar_config
+    from nucleo import voicestudio
+    achada = _voz_da_lista(p.voice_id)
+    gravar_config(db, voicestudio.CHAVE_VOZ, achada["voice_id"])
+    return {"ok": True, "texto": f"Voz {achada['nome']} escolhida.", "em_uso": achada["voice_id"]}
+
+
+class Teste(BaseModel):
+    model_config = {"extra": "forbid"}
+    voice_id: Optional[str] = Field(default=None, min_length=1, max_length=120)   # vazio: a voz em uso
+    frase: str = Field(default="", max_length=200)
+
+
+@router.post("/vozes/testar")
+def testar_voz(p: Teste, conta: Conta = Depends(admin_do_app)):
+    """O mesmo que o /testarvoz, podendo ouvir uma voz da lista sem trocar a que está em uso."""
+    _limitar(conta)
+    from nucleo import voicestudio
+    alvo = _voz_da_lista(p.voice_id) if p.voice_id else None
+    if not voicestudio.disponivel():
+        return {"ok": False, "texto": "Escolha primeiro uma voz do VoiceStudio (botão Usar)."}
+    inicio = time.monotonic()
+    audio = voicestudio.sintetizar(p.frase.strip() or FRASE_TESTE, "whatsapp", id_voz=alvo["voice_id"] if alvo else None)
+    if not audio:
+        return {"ok": False, "texto": "O VoiceStudio não gerou o áudio agora (computador desligado, ocupado ou voz com "
+                                      "problema). Tente de novo em instantes."}
+    return {"ok": True, "texto": f"Gerada em {time.monotonic() - inicio:.1f} s.", "audio_base64": audio["base64"],
+            "mime": audio["mime"]}
+
+
+@router.post("/vozes/apagar")
+def apagar_voz(p: Voz, conta: Conta = Depends(admin_do_app), db: Session = Depends(get_db)):
+    """O mesmo que o /apagarvoz (a confirmação é da tela). Se era a voz em uso, a escolha é limpa."""
+    _limitar(conta)
+    from database import gravar_config
+    from nucleo import voicestudio
+    alvo = _voz_da_lista(p.voice_id)
+    r = voicestudio.apagar_perfil(alvo["voice_id"])
+    if not r["ok"]:
+        return {"ok": False, "texto": f"Não consegui apagar {alvo['nome']}: {r['erro']}."}
+    extra = ""
+    if voicestudio.voz_id() == alvo["voice_id"]:
+        gravar_config(db, voicestudio.CHAVE_VOZ, "")
+        extra = " Era a voz em uso: escolha outra."
+    if r.get("aviso"):
+        extra += f" Atenção: {r['aviso']}."
+    return {"ok": True, "texto": f"Voz {alvo['nome']} apagada do VoiceStudio.{extra}"}
+
+
+def _segundos_wav(conteudo: bytes) -> Optional[float]:
+    try:
+        with wave.open(io.BytesIO(conteudo), "rb") as wav:
+            return wav.getnframes() / wav.getframerate()
+    except (wave.Error, EOFError, ZeroDivisionError):
+        return None
+
+
+def _resultado_da_clonagem(r: dict) -> dict:
+    if r["estado"] == "existe":
+        return {"ok": False, "estado": "existe", "nome": r["nome"], "pode_repetir": False,
+                "texto": f"Já existe uma voz chamada {r['nome']}. Escolha outro nome."}
+    if r["estado"] == "falhou":
+        return {"ok": False, "estado": "falhou", "nome": r["nome"], "pode_repetir": True,
+                "texto": f"Não consegui criar a voz: {r['erro']}. Guardei a amostra por 30 minutos: use Repetir "
+                         "para tentar de novo sem gravar outra vez."}
+    return {"ok": True, "estado": "criada", "nome": r["nome"], "pode_repetir": False, "texto": f"Voz {r['nome']} criada."}
+
+
+@router.post("/vozes/clonar")
+def clonar_voz(request: Request, conteudo: bytes = Depends(_corpo), x_bella_nome: str = Header(""),
+               conta: Conta = Depends(admin_do_app)):
+    """O mesmo que o /clonarvoz: a amostra (gravada no app ou um arquivo de áudio) vira uma voz clonada."""
+    _limitar(conta)
+    from nucleo import roteador, voicestudio
+    if not voicestudio.disponivel_servidor():
+        raise HTTPException(503, "O VoiceStudio não está configurado no servidor (VOICESTUDIO_URL).")
+    nome = _cabecalho(x_bella_nome, 60)
+    if not nome:
+        raise HTTPException(422, "Diga o nome da voz.")
+    tipo = _mime(request)
+    if tipo not in voicestudio._EXTENSOES:
+        raise HTTPException(422, "A amostra precisa ser um áudio (WAV, MP3, OGG, M4A, AAC ou WebM).")
+    if len(conteudo) > AMOSTRA_MAX:
+        raise HTTPException(413, f"A amostra passa de {AMOSTRA_MAX // 1048576} MB.")
+    segundos = _segundos_wav(conteudo) if tipo in ("audio/wav", "audio/x-wav") else None
+    if segundos is not None and segundos < roteador.CLONAR_MIN_SEGUNDOS:
+        raise HTTPException(422, "Esse áudio ficou curto. Grave pelo menos 10 segundos, falando normalmente.")
+    return _resultado_da_clonagem(roteador.criar_voz_clonada(_chave_voz(conta), nome, conteudo, tipo))
+
+
+@router.post("/vozes/repetir")
+def repetir_voz(conta: Conta = Depends(admin_do_app)):
+    """O mesmo que o /clonarvoz repetir: tenta de novo com a amostra guardada (30 min)."""
+    _limitar(conta)
+    from nucleo import roteador, voicestudio
+    if not voicestudio.disponivel_servidor():
+        raise HTTPException(503, "O VoiceStudio não está configurado no servidor (VOICESTUDIO_URL).")
+    guardada = roteador.amostra_guardada(_chave_voz(conta))
+    if not guardada:
+        return {"ok": False, "estado": "sem_amostra", "nome": None, "pode_repetir": False,
+                "texto": "Não há amostra guardada para repetir. Grave ou escolha o áudio de novo."}
+    return _resultado_da_clonagem(roteador.criar_voz_clonada(_chave_voz(conta), *guardada))
