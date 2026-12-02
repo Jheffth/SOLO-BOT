@@ -147,7 +147,8 @@ namespace Bella {
             }
             if(sons.Count>0) {
                 for(int j=0;j<sons.Count;j++) g.Append("[a"+j+"]");
-                g.Append((sons.Count>1 ? "amix=inputs="+sons.Count+":normalize=0:duration=longest," : "anull,")+"apad,atrim=end="+N(total)+"[a];");
+                // o som acompanha a duração da imagem: completa com silêncio até o fim (duração fixa, nunca infinita) e corta o que passar
+                g.Append((sons.Count>1 ? "amix=inputs="+sons.Count+":normalize=0:duration=longest," : "anull,")+"apad=whole_dur="+N(total)+",atrim=end="+N(total)+"[a];");
             }
             string grafo=g.ToString().TrimEnd(';');
             string video=copiaImagem ? "-map 0:v:0 -c:v copy" : "-map \"[v]\" -c:v libopenh264 -b:v "+kbps+"k -maxrate "+(kbps*3/2)+"k -allow_skip_frames 0 -g "+(int)Math.Round(p.fps*2);
@@ -161,6 +162,9 @@ namespace Bella {
         public static string Caminho { get { return Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"ffmpeg","ffmpeg.exe"); } }
         public static bool Disponivel { get { return File.Exists(Caminho); } }
 
+        static readonly List<Process> rodando=new List<Process>();
+        /// <summary>Ao sair do Camarim: nenhum FFmpeg fica rodando sozinho.</summary>
+        public static void Encerrar() { lock(rodando) foreach(var p in rodando) try { if(!p.HasExited) p.Kill(); } catch { } }
         public static async Task<Tuple<int,string>> Rodar(string argumentos,Action<double> segundosProntos=null,int limiteSegundos=1800) {
             if(!Disponivel) throw new InvalidOperationException("Falta o FFmpeg na pasta do Camarim (ffmpeg\\ffmpeg.exe). Extraia o ZIP inteiro.");
             var info=new ProcessStartInfo(Caminho,"-hide_banner -nostdin -y "+argumentos) { UseShellExecute=false, CreateNoWindow=true, RedirectStandardError=true, StandardErrorEncoding=Encoding.UTF8 };
@@ -175,10 +179,13 @@ namespace Bella {
                 };
                 processo.Exited+=(s,e)=>fim.TrySetResult(true);
                 processo.Start(); processo.BeginErrorReadLine();
-                var terminou=await Task.WhenAny(fim.Task,Task.Delay(TimeSpan.FromSeconds(limiteSegundos)));
-                if(terminou!=fim.Task) { try { processo.Kill(); } catch { } throw new InvalidOperationException("O FFmpeg demorou demais e foi interrompido."); }
-                processo.WaitForExit();
-                lock(saida) return Tuple.Create(processo.ExitCode,saida.ToString());
+                lock(rodando) rodando.Add(processo);
+                try {
+                    var terminou=await Task.WhenAny(fim.Task,Task.Delay(TimeSpan.FromSeconds(limiteSegundos)));
+                    if(terminou!=fim.Task) { try { processo.Kill(); } catch { } throw new InvalidOperationException("O FFmpeg demorou demais e foi interrompido."); }
+                    processo.WaitForExit();
+                    lock(saida) return Tuple.Create(processo.ExitCode,saida.ToString());
+                } finally { lock(rodando) rodando.Remove(processo); }
             }
         }
         /// <summary>Duração, taxa, tamanho, quadros por segundo e se tem som (lidos do cabeçalho que o FFmpeg imprime).</summary>
@@ -198,12 +205,14 @@ namespace Bella {
             return f;
         }
         /// <summary>Renderiza o projeto para `saida`. Com `limiteBytes`, a taxa é calculada para caber (o vídeo base tem 50 MB).</summary>
-        public static async Task Renderizar(ProjetoEdicao p,string pasta,string saida,bool comSom,long? limiteBytes,Action<double> andamento) {
+        public static async Task Renderizar(ProjetoEdicao p,string pasta,string saida,bool comSom,long? limiteBytes,Action<double> andamento,int limiteSegundos=0) {
             List<string> arquivos;
             string resto=Edicao.Argumentos(p,comSom,Edicao.Kbps(p,limiteBytes),out arquivos);
             var entradas=String.Join(" ",arquivos.Select(a=>"-i \""+Path.Combine(pasta,a)+"\""));
             double total=Math.Max(0.1,Edicao.DuracaoImagem(p));
-            var r=await Rodar(entradas+" "+resto+" -movflags +faststart \""+saida+"\"",s=> { if(andamento!=null) andamento(Math.Min(1,s/total)); });
+            // o prazo acompanha o tamanho do vídeo: um render que não termina é interrompido, em vez de ficar rodando para sempre
+            if(limiteSegundos<=0) limiteSegundos=(int)Math.Min(3600,120+total*20);
+            var r=await Rodar(entradas+" "+resto+" -movflags +faststart \""+saida+"\"",s=> { if(andamento!=null) andamento(Math.Min(1,s/total)); },limiteSegundos);
             if(r.Item1!=0 || !File.Exists(saida) || new FileInfo(saida).Length<1000) {
                 try { if(File.Exists(saida)) File.Delete(saida); } catch { }
                 string ultimas=String.Join(" ",r.Item2.Split('\n').Select(l=>l.Trim()).Where(l=>l.Length>0).Reverse().Take(2).Reverse());

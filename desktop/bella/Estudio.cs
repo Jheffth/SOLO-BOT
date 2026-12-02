@@ -868,6 +868,7 @@ namespace Bella {
             var antigo=gravador; gravador=null;
             if(antigo!=null) try { antigo.Dispose(); } catch { }
             if(saveclip!=null && !saveclip.IsDisposed) try { saveclip.Close(); } catch { }
+            Ffmpeg.Encerrar();
         }
     }
 }

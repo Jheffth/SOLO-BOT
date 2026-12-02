@@ -69,7 +69,7 @@ namespace Bella {
             Edicao.CortarImagem(p,2,5); Edicao.MoverSom(p,0,1.5);
             args=Edicao.Argumentos(p,true,8000,out arquivos);
             Check(args.Contains("trim=start=0:end=2") && args.Contains("trim=start=5:end=10") && args.Contains("concat=n=2:v=1:a=0[v]") && args.Contains("libopenh264 -b:v 8000k")
-                && args.Contains("adelay=1500:all=1") && args.Contains("atrim=end=7[a]") && args.EndsWith("-t 7"),"imagem cortada e recodificada e o som e posicionado");
+                && args.Contains("adelay=1500:all=1") && args.Contains("apad=whole_dur=7,atrim=end=7[a]") && args.EndsWith("-t 7"),"imagem cortada e recodificada e o som e posicionado");
             Check(Edicao.Argumentos(p,false,8000,out arquivos).Contains(" -an "),"para a base vai so a imagem");
             Edicao.AjustarSom(p,0,null,true,false);
             Check(Edicao.Argumentos(p,true,8000,out arquivos).Contains(" -an "),"som silenciado nao entra na exportacao");
@@ -109,6 +109,11 @@ namespace Bella {
                     Ffmpeg.Renderizar(real,dir,saida,true,null,x=>ultimo=x).GetAwaiter().GetResult();
                     var cortado=Ffmpeg.Ler(saida).GetAwaiter().GetResult();
                     Check(Perto(cortado.duracao,2,0.2) && cortado.som && ultimo>0,"imagem cortada: exporta 2 s com som e andamento");
+                    Edicao.CortarSom(real,0.5,1);                   // dois clipes de som mixados (foi o caso que travou no teste real)
+                    Edicao.MoverSom(real,1,1.2);
+                    Ffmpeg.Renderizar(real,dir,saida,true,null,null,60).GetAwaiter().GetResult();
+                    var mixado=Ffmpeg.Ler(saida).GetAwaiter().GetResult();
+                    Check(Perto(mixado.duracao,2,0.2) && mixado.som && new FileInfo(saida).Length<3L*1024*1024,"dois clipes de som: o render termina no tamanho da imagem");
                     Ffmpeg.Renderizar(real,dir,saida,false,200L*1024,null).GetAwaiter().GetResult();
                     var paraBase=Ffmpeg.Ler(saida).GetAwaiter().GetResult();
                     Check(Perto(paraBase.duracao,2,0.2) && !paraBase.som && new FileInfo(saida).Length<400L*1024,"para a base: so a imagem, dentro do limite");
