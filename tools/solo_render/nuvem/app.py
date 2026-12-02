@@ -177,6 +177,10 @@ class Executor:
     def _rodar(self, workflow_api: dict, entradas: dict, limite_s: int, ao_estado=None) -> dict:
         if self.proc.poll() is not None:       # o ComfyUI caiu no pedido anterior: sobe de novo
             self.subir()
+        try:                                   # modelo enviado com a GPU ainda ligada: sem isto, só apareceria no
+            modelos.reload()                   # próximo arranque (visto em 02/12/2026, no teste do workflow modelo)
+        except Exception:  # noqa: BLE001 — com arquivo aberto o reload é recusado; vale a visão que já existe
+            pass
         frio, self.frio = self.frio, False
         r = self.rodador.rodar(workflow_api, entradas or {}, limite_s, ao_estado)
         r["tempos"] = {"arranque_comfy_s": self.arranque_s if frio else 0, "geracao_s": r.pop("segundos"), "frio": frio}

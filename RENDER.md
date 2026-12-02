@@ -606,6 +606,9 @@ vídeo base em qualidade cheia continua sendo a cópia de quem gerou; o outro ex
   x.safetensors --pasta loras` baixa direto do Hugging Face para o volume (só CPU). Repositório fechado: ponha o
   token no Secret `solo-render-hf` (`HF_TOKEN`).
 - Modelo que o nó carrega sem o nome aparecer no workflow: declare em `modelos_extras.json`.
+- O executor recarrega o volume antes de cada pedido: modelo enviado com a GPU ligada aparece no pedido seguinte.
+- O `constraints.txt` fica sempre em LF (`nuvem/.gitattributes`). Ele entra na imagem por cópia; com CRLF o conteúdo
+  muda e a Modal reconstrói a imagem inteira (8 min) em vez de usar o cache (16 s).
 
 ### Adicionar um workflow novo
 
@@ -646,11 +649,40 @@ perto de 8 h 50 min de GPU. A GPU cobra do instante em que liga até 120 s depoi
 | Diagnóstico completo (ligar a GPU, subir, conferir, desligar) | 49 a 58 s, ~US$ 0,05 |
 | Pedido mínimo pelo endpoint, GPU fria (workflow sem modelo: carrega e salva uma imagem) | 47 s do pedido ao arquivo: 32 s até o ComfyUI estar pronto, 1 s de geração |
 | Custo fixo de um pedido isolado | ~US$ 0,14: os ~30 s do arranque mais os 120 s que a GPU espera antes de desligar |
-| Trecho de `video_ref` (6 s) na nuvem | a medir (teste real 1, depende do envio dos modelos) |
-| Dancinha de 5 s na nuvem | a medir (teste real 2, depende do envio dos modelos) |
+| Envio dos modelos do PC para o volume | 115,65 GB a ~40 a 50 MB/s |
 
-Pedidos em sequência dividem o custo fixo: a GPU só desliga 120 s depois do último. O primeiro pedido depois de um
-envio de modelos ainda soma o tempo de ler os modelos do volume (o PC lê do SSD; a nuvem, da rede).
+Pedidos em sequência dividem o custo fixo: a GPU só desliga 120 s depois do último.
+
+**Testes reais de 02/12/2026** (`nuvem/teste_real.py`: a mesma foto, o mesmo prompt e a mesma seed nos dois lados; os
+vídeos ficaram em `%LOCALAPPDATA%\Solo\Render\testes`). O custo é a conta dos segundos de GPU pelo preço acima; o
+relatório de uso da Modal fecha por hora e confirma o total depois.
+
+| Teste | PC (RTX 5060 Ti 16 GB) | Nuvem, GPU fria | Nuvem, GPU quente |
+|---|---|---|---|
+| `video_ref`, 6 s, seed 3737 — total | 163,6 s | 113,9 s (com 35 s de envio das fotos, que disputava a banda com o upload dos modelos) | — |
+| — arranque (fila + ComfyUI) | 0 | 24,3 s | 0,8 s |
+| — geração | ~163 s | 47,5 s (lê os modelos do volume) | 25,6 s |
+| — custo | energia do PC | ~US$ 0,07 (+ US$ 0,11 se for o único pedido) | ~US$ 0,024 |
+| `danca`, 5 s, seed 42 — total | 1110,5 s | 453,2 s | 387,5 s (com 52 s de envio, idem) |
+| — arranque (fila + ComfyUI) | 0 | 28,5 s | 0,7 s |
+| — geração | ~1110 s | 379,1 s | 322,9 s |
+| — custo | energia do PC | ~US$ 0,38 (+ US$ 0,11 se for o único pedido) | ~US$ 0,30 |
+| `modelo` (foto Qwen), seed 3737 — geração | ~125 s (o estimado do manifesto; não rodei no PC) | 43,1 s | — |
+
+**O resultado bateu?**
+
+- Na nuvem, duas rodadas com a mesma seed saem **idênticas** (diferença 0 nos dois workflows).
+- `video_ref`, PC contra nuvem: mesmo número de quadros (141), 512x896, 24 fps. É o mesmo vídeo com um desvio pequeno
+  que cresce ao longo do trecho: diferença média de 3,1 em 255 pixel a pixel (1,2 no 1º quadro, 6,7 no último) e 1,5
+  em blocos de 16 px, o tamanho do movimento entre dois quadros vizinhos (1,4). Não é igual bit a bit: GPUs diferentes
+  arredondam diferente e o desvio se soma a cada passo.
+- `danca`, PC contra nuvem: mesmo formato (153 quadros, 544x960, 30 fps, com o som), mas bate menos: 7,4 pixel a pixel
+  e 5,7 em blocos de 16 px, mais que o dobro do movimento entre quadros vizinhos (2,5). O sampler `dpm++_sde` e a
+  SageAttention (contas em 8 bits) ampliam a diferença entre GPUs. Vale conferir os dois arquivos a olho antes de
+  usar a nuvem para conteúdo final de dancinha.
+- A dancinha ganha menos com a nuvem (3,4x contra 6,4x do `video_ref`) porque o workflow foi mantido igual ao do PC:
+  troca de 30 blocos com a memória (`blocks_to_swap`), modelo no dispositivo de descarga e limpezas de VRAM, que só
+  fazem sentido em 16 GB. Uma variante para 96 GB deve ser bem mais rápida (ver próximos passos na tarefa 28).
 
 ### Quando o crédito acaba (ou a Modal falha)
 
