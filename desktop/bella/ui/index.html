@@ -314,7 +314,24 @@
     <p id="imagens-status" class="imagens-status" role="status">As últimas seis imagens ficam aqui, fora da conversa.</p>
     <div id="imagens-lista" class="imagens-lista"><p class="ajuda">Sua galeria ainda está vazia.</p></div>
     </div>
-    <div id="galeria-render"></div>
+    <div class="galeria-render" id="galeria-render">
+      <div class="gal-topo">
+        <h3 class="bloco-titulo">Solo Render <small id="gal-conta">fotos e vídeos prontos da sua conta</small></h3>
+        <div class="gal-filtros">
+          <span class="seg" id="gal-tipo" role="radiogroup" aria-label="Tipo de mídia">
+            <button type="button" role="radio" data-tipo="" aria-checked="true">Tudo</button>
+            <button type="button" role="radio" data-tipo="imagem" aria-checked="false">Fotos</button>
+            <button type="button" role="radio" data-tipo="video" aria-checked="false">Vídeos</button>
+          </span>
+          <select id="gal-modelo" aria-label="Filtrar por modelo"><option value="">Todas as modelos</option><option value="-">Sem modelo</option></select>
+          <button class="btn mini" id="gal-atualizar" type="button">Atualizar</button>
+          <button class="btn mini" id="gal-pasta" type="button" title="Abre a pasta Imagens\Solo Camarim">Abrir pasta</button>
+        </div>
+      </div>
+      <p class="est-aviso gal-aviso" id="gal-aviso" role="alert" hidden></p>
+      <div class="gal-grade" id="gal-grade"><p class="est-nada">Carregando…</p></div>
+      <div class="gal-mais"><button class="btn" id="gal-mais" type="button" hidden>Carregar mais</button></div>
+    </div>
     </div>
   </section>
 
@@ -550,5 +567,6 @@
 <script src="ferramentas.js"></script>
 <script src="frames.js"></script>
 <script src="estudio.js"></script>
+<script src="galeria.js"></script>
 </body>
 </html>

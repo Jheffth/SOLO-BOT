@@ -109,3 +109,24 @@
 @media (max-width: 1180px) { .est-grade { grid-template-columns: minmax(200px, 240px) minmax(0, 1fr) minmax(220px, 270px); padding: 12px 16px; gap: 10px; } .est-tempo { padding: 10px 16px 12px; } }
 @media (max-height: 740px) { .est-quadro img, .est-quadro video { max-height: 190px; } #est-texto { min-height: 70px; } }
 @media (prefers-reduced-motion: reduce) { .est-fila-estado.ativa::before { animation: none; } .fila-barra i { transition: none; } }
+
+/* ── Galeria: todos os resultados do Solo Render ── */
+.gal-topo { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-bottom: 12px; }
+.gal-topo .bloco-titulo { margin: 0; }
+.gal-filtros { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.gal-filtros .seg { flex-wrap: nowrap; gap: 0; }
+.gal-aviso { margin: 0 0 12px; }
+.gal-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px; }
+.gal-grade > .est-nada { grid-column: 1 / -1; padding: 40px 10px; }
+.gal-grade .midia-card { transition: border-color .18s, transform .18s; }
+.gal-grade .midia-card:hover { border-color: rgba(232,194,122,.45); transform: translateY(-2px); }
+.gal-mais { display: flex; justify-content: center; padding: 18px 0 4px; }
+@media (prefers-reduced-motion: reduce) { .gal-grade .midia-card { transition: none; } .gal-grade .midia-card:hover { transform: none; } }
+/* o bloco do Grok Imagine em duas colunas, para a grade do Solo Render aparecer logo abaixo */
+.galeria-imagens { display: grid; grid-template-columns: minmax(260px, 400px) minmax(0, 1fr); column-gap: 22px; align-items: start; }
+.galeria-imagens .bloco-titulo { grid-column: 1 / -1; }
+.galeria-imagens .imagens-form { grid-column: 1; grid-row: 2 / span 2; }
+.galeria-imagens .imagens-form textarea { min-height: 62px; }
+.galeria-imagens .imagens-status { grid-column: 2; grid-row: 2; padding-top: 0; }
+.galeria-imagens .imagens-lista { grid-column: 2; grid-row: 3; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+@media (max-width: 900px) { .galeria-imagens { grid-template-columns: minmax(0, 1fr); } .galeria-imagens .imagens-form, .galeria-imagens .imagens-status, .galeria-imagens .imagens-lista { grid-column: 1; grid-row: auto; } }

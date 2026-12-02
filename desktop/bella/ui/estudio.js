@@ -212,6 +212,7 @@
     estado = m.dados || {}; arquivos = Object.assign({}, arquivos, m.arquivos || {});
     if (bloqueado) { bloqueado = false; }
     desenhar();
+    if (C.aoEstado) C.aoEstado(estado);          // a Galeria aproveita a mesma consulta
   };
   C.receptores.estudio_midia = m => {
     arquivos[m.id] = m.url; desenhar();
