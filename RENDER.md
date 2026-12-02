@@ -728,6 +728,15 @@ guardado no Solo Bot. `/danca nuvem 5s` (#313): 136,7 s de geração com a GPU f
 chegaram no WhatsApp com a marca "Feito na nuvem". Gasto da conta até aqui: US$ 2,81 pelo relatório da Modal
 (builds, diagnósticos e todos os testes do dia até as 20h UTC).
 
+**Em produção, pelo Solo Camarim (02/12/2026, seletor "Gerar em: Nuvem" com o padrão da conta em local):**
+Continuar de 3 s (#335, `video_ref_latente`): 31,4 s de fila e arranque, 40,8 s de geração com a GPU fria e 226 s no
+total; o resto foi a emenda no vídeo base de 47 s (720x1280) e o envio de 22 MB, que rodam no agente da VPS e não
+gastam GPU. Dançar de 5 s (#336, trocado sozinho para `danca_nuvem`): 28,5 s de fila e arranque, 104,5 s de geração
+com a GPU fria e 157 s no total. Pelos segundos de GPU: ~US$ 0,07 e ~US$ 0,13, mais ~US$ 0,11 de espera antes de
+desligar em cada um (a GPU desligou entre os dois). Os dois chegaram ao Camarim com a marca ☁ e viraram o vídeo base.
+No #335 o agente avisou no log que o PNG do último quadro (512x896) não bate com o vídeo base enviado (720x1280) e
+seguiu sem ele: o trecho seguinte parte do quadro tirado do .mp4.
+
 **O resultado bateu?**
 
 - Na nuvem, duas rodadas com a mesma seed saem **idênticas** (diferença 0 nos dois workflows).
