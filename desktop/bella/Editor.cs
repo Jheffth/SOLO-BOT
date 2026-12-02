@@ -33,6 +33,7 @@ namespace Bella {
         public Dictionary<string,FonteEdicao> fontes=new Dictionary<string,FonteEdicao>();
         public int base_servidor, ultimo_incorporado;    // o vídeo base que saiu deste projeto e até onde a continuação já foi encaixada
         public double incorporado_s;
+        public List<int> servidor=new List<int>();       // todo vídeo do servidor que é deste projeto: as bases enviadas e as continuações encaixadas
         public string criado, alterado;
     }
 
@@ -144,6 +145,14 @@ namespace Bella {
                 coberto+=Math.Max(0,Math.Min(ate,s.pos+(s.fim-s.ini))-Math.Max(de,s.pos));
             }
             return coberto>=(ate-de)*0.5;
+        }
+        /// <summary>Anota que o vídeo `id` do servidor é deste projeto (a base que ele mandou ou a continuação que ele encaixou).</summary>
+        public static void Ligar(ProjetoEdicao p,int id) {
+            if(p.servidor==null) p.servidor=new List<int>();
+            if(id>0 && !p.servidor.Contains(id)) p.servidor.Add(id);
+        }
+        public static bool Pertence(ProjetoEdicao p,int id) {
+            return id>0 && (p.base_servidor==id || p.ultimo_incorporado==id || (p.servidor!=null && p.servidor.Contains(id)));
         }
         /// <summary>A imagem é um único arquivo inteiro, sem cortes: dá para copiar sem recodificar.</summary>
         public static bool ImagemIntacta(ProjetoEdicao p) {
@@ -318,6 +327,11 @@ namespace Bella {
             return lista;
         }
         public ProjetoEdicao DaOrigem(string origem) { return Todos().Where(p=>p.origem==origem).OrderByDescending(p=>p.alterado).FirstOrDefault(); }
+        /// <summary>O projeto dono do vídeo `id` do servidor: o que o mandou como base ou encaixou como continuação.
+        /// Abrir esse vídeo no editor é abrir o projeto, com o som que ainda sobra e tudo o que já foi editado.</summary>
+        public ProjetoEdicao DoServidor(int id) {
+            return Todos().Where(p=>Edicao.Pertence(p,id) && p.origem!="render:"+id).OrderByDescending(p=>p.alterado).FirstOrDefault();
+        }
         /// <summary>Copia um vídeo para dentro do projeto como a próxima fonte (fonte1.mp4, fonte2.mp4…). Devolve o nome.</summary>
         public string Adicionar(ProjetoEdicao p,string video) {
             string pasta=Pasta(p.id); Directory.CreateDirectory(pasta);
@@ -405,7 +419,11 @@ namespace Bella {
         async Task Abrir(string origem) {
             if(ocupado) throw new InvalidOperationException("Espere a renderização terminar.");
             if(!Regex.IsMatch(origem ?? "",@"^(render:\d{1,9}|importado:[a-z0-9][a-z0-9.-]{0,100})$")) throw new InvalidOperationException("Não sei que vídeo abrir.");
-            var existente=await Task.Run(()=>Projetos.DaOrigem(origem));
+            // um vídeo que saiu de um projeto (a base que ele mandou, a continuação que ele encaixou) abre o projeto
+            int doServidor=origem.StartsWith("render:") ? Int32.Parse(origem.Substring(7)) : 0;
+            var existente=doServidor>0 ? await Task.Run(()=>Projetos.DoServidor(doServidor)) : null;
+            bool peloDono=existente!=null;
+            if(existente==null) existente=await Task.Run(()=>Projetos.DaOrigem(origem));
             if(existente==null) {
                 string video=arquivoDaOrigem(origem);
                 if(video==null || !File.Exists(video)) throw new InvalidOperationException("Esse vídeo ainda não foi baixado para este computador.");
@@ -422,6 +440,11 @@ namespace Bella {
                 existente=p;
             }
             atual=existente; desfazer.Clear(); Postar();
+            if(peloDono) {
+                double sobra=atual.som.Where(s=>!s.gerado && !s.mudo).Select(s=>s.pos+(s.fim-s.ini)).DefaultIfEmpty(0).Max()-Edicao.DuracaoImagem(atual);
+                tela.Postar(new {tipo="editor_resposta",ok=true,texto="O vídeo #"+doServidor+" saiu do projeto “"+atual.nome+"”: abri o projeto, com tudo o que já foi editado"
+                    +(sobra>0.2 ? " e os "+sobra.ToString("0.#")+" s de som que ainda esperam imagem. A próxima continuação entra nesse espaço." : ".")});
+            }
         }
         /// <summary>Renderiza o projeto (a imagem editada com o som do projeto, até onde a imagem vai) e manda como vídeo base.</summary>
         async Task<int> RenderizarEEnviar(ProjetoEdicao p,bool comAndamento) {
@@ -435,6 +458,7 @@ namespace Bella {
                 int id=await enviarBase(saida,p.base_servidor);
                 if(id<=0) throw new InvalidOperationException("O servidor não aceitou o vídeo base.");
                 p.base_servidor=id; p.ultimo_incorporado=id; p.incorporado_s=medida.duracao;
+                Edicao.Ligar(p,id);
                 Projetos.Salvar(p);
                 return id;
             } finally { try { if(File.Exists(saida)) File.Delete(saida); } catch { } }
@@ -476,6 +500,7 @@ namespace Bella {
                 bool musica=Edicao.EncaixarTrecho(alvo,fonte,alvo.incorporado_s,lido.duracao,lido.som);
                 double novo=lido.duracao-alvo.incorporado_s;
                 alvo.incorporado_s=lido.duracao; alvo.ultimo_incorporado=id;
+                Edicao.Ligar(alvo,id);
                 Projetos.Salvar(alvo);
                 string aviso="Editor: o trecho novo ("+novo.ToString("0.#")+" s) da continuação #"+id+" entrou no projeto “"+alvo.nome+"”.";
                 bool erro=false;

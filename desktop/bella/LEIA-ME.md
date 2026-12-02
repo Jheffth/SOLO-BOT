@@ -118,6 +118,9 @@ do Estúdio também tem o seu botão **Editar**, ao lado do título “Vídeo ba
   mantêm **a pessoa do vídeo** mesmo quando ele termina de costas ou com o rosto coberto, e a foto base da modelo
   selecionada não entra nesses trechos. Se o primeiro quadro não mostra o rosto, corte o começo no editor até um
   ponto em que ele apareça.
+- **Um projeto, vários vídeos:** a base que o editor manda e cada continuação que ele encaixa são vídeos do mesmo
+  projeto. Clicar em **Editar** em qualquer um deles (no vídeo base do Estúdio, nos Resultados ou na Galeria) abre o
+  projeto inteiro: a imagem original e a gerada, o som original e o que dele ainda sobra à espera de imagem.
 - **Mandar para a base:** renderiza a imagem editada com o som do projeto, até onde a imagem vai, e envia como vídeo
   base do Estúdio. O som que passa do fim da imagem fica guardado no projeto, intocado. Clipe silenciado não vai.
 - **Continuação:** quando o `/continuar` (ou o `/estender`) ficar pronto, o vídeo que volta é o anterior mais o trecho

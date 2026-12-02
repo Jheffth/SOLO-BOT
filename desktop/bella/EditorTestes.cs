@@ -108,6 +108,14 @@ namespace Bella {
                 Edicao.CortarImagem(p,2,5); projetos.Salvar(p);
                 var lido=projetos.DaOrigem("render:1");
                 Check(lido!=null && lido.id==p.id && lido.imagem.Count==2 && Perto(lido.imagem[1].ini,5) && lido.fontes["fonte1.mp4"].som,"projeto salvo e reaberto com os cortes");
+                // o vídeo que saiu do projeto (base enviada, continuação encaixada) leva de volta ao projeto
+                Check(projetos.DoServidor(7)==null && projetos.DoServidor(0)==null,"video que nao saiu de projeto nenhum nao tem dono");
+                p.base_servidor=7; p.ultimo_incorporado=8; Edicao.Ligar(p,5); Edicao.Ligar(p,5); Edicao.Ligar(p,0); projetos.Salvar(p);
+                Check(p.servidor.Count==1 && new[] { 5,7,8 }.All(n=>{ var d=projetos.DoServidor(n); return d!=null && d.id==p.id; }) && projetos.DoServidor(9)==null,"base enviada, continuacao e bases antigas abrem o projeto dono");
+                Check(projetos.DoServidor(1)==null,"o video de origem do projeto abre pela origem, nao como dono");
+                var solto=Novo(); solto.id=ProjetosEdicao.NovoId(new DateTime(2026,12,2,9,0,0)); solto.origem="render:7"; projetos.Salvar(solto);
+                Check(projetos.DoServidor(7).id==p.id,"projeto solto criado em cima da base enviada nao esconde o projeto dono");
+                Directory.Delete(projetos.Pasta(solto.id),true);
                 Check(projetos.Url(p.id,"fonte1.mp4")=="https://editor.camarim.local/"+p.id+"/fonte1.mp4","fontes pela pasta virtual");
                 Check(Recusa(()=>projetos.Pasta(@"..\..\Windows")) && Recusa(()=>projetos.Pasta(null)),"id de projeto invalido nao vira caminho");
                 p.imagem[0].arquivo=@"..\fora.mp4"; Check(Recusa(()=>projetos.Salvar(p)),"projeto so referencia as proprias fontes");
