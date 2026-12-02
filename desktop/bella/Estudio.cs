@@ -18,7 +18,7 @@ using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
 namespace Bella {
-    // SOLO CAMARIM — Estúdio, Galeria e Vozes.
+    // SOLO CAMARIM — Estúdio, Galeria (com o Criar) e Vozes.
     // A tela não tem a chave: ela pede pela ponte (postMessage) e quem fala com o Solo Bot é este arquivo.
     // Tudo passa pelo Solo Render (fila na VPS + agente no PC); nada aqui conversa com o ComfyUI.
     // A mídia é baixada com a chave no cabeçalho para Imagens\Solo Camarim\AAAA-MM-DD e a tela a exibe por uma
@@ -322,7 +322,8 @@ namespace Bella {
             string acao=Vista.Texto(d,"acao") ?? "";
             if(acao=="pagina") { pagina=Vista.Texto(d,"nome") ?? "conversa"; if(pagina!="vozes") await PararGravacao(true); return true; }
             if(!acao.StartsWith("estudio_",StringComparison.Ordinal) && !acao.StartsWith("galeria_",StringComparison.Ordinal)
-                && !acao.StartsWith("vozes_",StringComparison.Ordinal) && !acao.StartsWith("midia_",StringComparison.Ordinal)) return false;
+                && !acao.StartsWith("vozes_",StringComparison.Ordinal) && !acao.StartsWith("midia_",StringComparison.Ordinal)
+                && !acao.StartsWith("criar_",StringComparison.Ordinal)) return false;
             try {
                 switch(acao) {
                     case "estudio_abrir": await Consultar(true,true); break;
@@ -339,6 +340,12 @@ namespace Bella {
                     case "galeria_base": await UsarComoBase(Vista.Inteiro(d,"id") ?? 0,Vista.Texto(d,"midia")); break;
                     case "midia_pasta": AbrirPasta(Vista.Inteiro(d,"id")); break;
                     case "midia_salvar": Salvar(Vista.Inteiro(d,"id") ?? 0); break;
+                    case "criar_listar": await CriarListar(Vista.Inteiro(d,"antes") ?? 0); break;
+                    case "criar_fio": await CriarFio(Vista.Inteiro(d,"id") ?? 0); break;
+                    case "criar_gerar": await CriarGerar(Vista.Texto(d,"texto"),Vista.Inteiro(d,"origem") ?? 0,Vista.Logico(d,"animar")==true,Vista.Inteiro(d,"duracao"),Vista.Logico(d,"reenviar")==true); break;
+                    case "criar_escolher": CriarEscolher(); break;
+                    case "criar_soltar": await CriarArquivo((Em(d,"_arquivos") as string[] ?? new string[0]).FirstOrDefault()); break;
+                    case "criar_imagem": await CriarColada(Vista.Texto(d,"dataUrl")); break;
                     case "vozes_listar": await Vozes(); break;
                     case "vozes_usar": await Voz("usar","/api/bella/vozes/usar",new {voice_id=Vista.Texto(d,"id")}); break;
                     case "vozes_apagar": await Voz("apagar","/api/bella/vozes/apagar",new {voice_id=Vista.Texto(d,"id")}); break;
@@ -387,7 +394,7 @@ namespace Bella {
         }
         IEnumerable<Dictionary<string,object>> Citados(Dictionary<string,object> estado) {
             foreach(string chave in new[] { "base","video_base" }) { var d=Obj(Em(estado,chave)); if(d!=null) yield return d; }
-            foreach(string chave in new[] { "resultados","linha_do_tempo","fila","itens" }) foreach(var d in Itens(Em(estado,chave))) yield return d;
+            foreach(string chave in new[] { "resultados","linha_do_tempo","fila","itens","abertos" }) foreach(var d in Itens(Em(estado,chave))) yield return d;
         }
         Dictionary<string,string> Urls(Dictionary<string,object> estado) {
             var urls=new Dictionary<string,string>();
@@ -580,6 +587,81 @@ namespace Bella {
                 File.Copy(caminho,dialogo.FileName,true);
                 tela.Postar(new {tipo="toast",texto="Cópia salva.",erro=false});
             }
+        }
+
+        // ── Criar: uma caixa de texto e o ComfyUI. Sem imagem, gera; com imagem, modifica ou anima (não mexe na foto base). ──
+        async Task CriarListar(int antes) {
+            Dictionary<string,object> r;
+            using(var c=Novo()) r=await c.Ler("/api/bella/criar/itens?limite=30"+(antes>0 ? "&antes="+antes : ""));
+            foreach(var item in Itens(Em(r,"itens"))) Guardar(item,false);
+            tela.Postar(new {tipo="criar_itens",itens=Em(r,"itens"),abertos=Em(r,"abertos"),tem_mais=Em(r,"tem_mais") is bool && (bool)Em(r,"tem_mais"),continua=antes>0,arquivos=Urls(r)});
+        }
+        async Task CriarFio(int id) {
+            if(id<=0) return;
+            Dictionary<string,object> r;
+            using(var c=Novo()) r=await c.Ler("/api/bella/criar/fio/"+id);
+            var itens=new List<Dictionary<string,object>>(Itens(Em(r,"itens")));
+            for(int i=itens.Count-1;i>=0;i--) Guardar(itens[i],true);      // o que está aberto na tela baixa primeiro
+            tela.Postar(new {tipo="criar_fio",id=id,itens=Em(r,"itens"),arquivos=Urls(r)});
+        }
+        async Task CriarGerar(string texto,int origem,bool animar,int? duracao,bool reenviar) {
+            texto=(texto ?? "").Trim();
+            if(texto.Length==0) throw new InvalidOperationException(animar ? "Escreva o que acontece no vídeo." : "Escreva o prompt.");
+            if(texto.Length>8000) throw new InvalidOperationException("O prompt passa de 8000 caracteres.");
+            if(animar && origem<=0) throw new InvalidOperationException("Para animar, escolha antes uma imagem.");
+            if(origem>0 && reenviar) {
+                // O servidor já apagou o arquivo desta imagem: a cópia deste computador volta para lá como uma foto nova.
+                string local=Midias.Caminho(origem);
+                if(local==null || Midias.MimeDoArquivo(local)=="video/mp4") throw new InvalidOperationException("Essa imagem não está mais disponível para continuar dela.");
+                origem=await CriarFoto(await Task.Run(()=>File.ReadAllBytes(local)),Midias.MimeDoArquivo(local),false);
+                if(origem<=0) return;
+            }
+            var corpo=new Dictionary<string,object> { {"texto",texto}, {"animar",animar} };
+            if(origem>0) corpo["origem_id"]=origem;
+            if(animar && duracao.HasValue) corpo["duracao"]=duracao.Value;
+            Dictionary<string,object> r;
+            using(var c=Novo()) r=await c.Mandar("/api/bella/criar/gerar",corpo,170);      // a IA de texto prepara a instrução antes de entrar na fila
+            var pedido=Obj(Em(r,"pedido"));
+            tela.Postar(new {tipo="criar_resposta",ok=Em(r,"ok") is bool && (bool)Em(r,"ok"),texto=Texto(Em(r,"texto")),pedido=pedido,origem=origem,foto=false});
+            await Consultar(false,false);
+        }
+        /// <summary>Envia uma foto para a galeria do Criar. Devolve o id dela (0 se o servidor recusou).</summary>
+        async Task<int> CriarFoto(byte[] bytes,string mime,bool avisar) {
+            if(bytes==null || bytes.Length==0) throw new InvalidOperationException("A foto está vazia.");
+            if(bytes.Length>RegrasEstudio.FotoMax) throw new InvalidOperationException("A foto passa de 20 MB.");
+            Dictionary<string,object> r;
+            tela.Postar(new {tipo="criar_enviando",ativo=true});
+            try { using(var c=Novo()) r=await c.Enviar("/api/bella/criar/foto",bytes,mime); }
+            finally { tela.Postar(new {tipo="criar_enviando",ativo=false}); }
+            bool ok=Em(r,"ok") is bool && (bool)Em(r,"ok");
+            var pedido=Obj(Em(r,"pedido"));
+            if(avisar || !ok) tela.Postar(new {tipo="criar_resposta",ok=ok,texto=Texto(Em(r,"texto")),pedido=pedido,origem=0,foto=true});
+            return ok ? Inteiro(Em(pedido,"id")) : 0;
+        }
+        void CriarEscolher() {
+            using(var dialogo=new OpenFileDialog { Title="Escolha a foto para modificar",CheckFileExists=true,Multiselect=false,Filter="Fotos|*.jpg;*.jpeg;*.png;*.webp" }) {
+                if(dialogo.ShowDialog(dono)!=DialogResult.OK) return;
+                var _=CriarArquivoSeguro(dialogo.FileName);
+            }
+        }
+        async Task CriarArquivoSeguro(string caminho) {
+            try { await CriarArquivo(caminho); }
+            catch(EstudioNegado e) { Bloquear(e.Message); }
+            catch(Exception e) { tela.Postar(new {tipo="criar_resposta",ok=false,texto=e.Message,pedido=(object)null,origem=0,foto=true}); }
+        }
+        async Task CriarArquivo(string caminho) {
+            if(String.IsNullOrEmpty(caminho)) throw new InvalidOperationException("Não consegui ler o arquivo solto. Use o botão de anexar.");
+            var info=new FileInfo(caminho);
+            if(!info.Exists) throw new InvalidOperationException("Esse arquivo não está mais disponível.");
+            string erro=RegrasEstudio.ValidarMidia(caminho,info.Length,false);
+            if(erro!=null) throw new InvalidOperationException(erro);
+            await CriarFoto(await Task.Run(()=>File.ReadAllBytes(caminho)),Midias.MimeDoArquivo(caminho),true);
+        }
+        /// <summary>Imagem colada (Ctrl + V) ou recortada da tela: chega como data URL pela ponte.</summary>
+        async Task CriarColada(string dataUrl) {
+            var m=Regex.Match(dataUrl ?? "","^data:(image/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$");
+            if(!m.Success) throw new InvalidOperationException("Use uma imagem JPG, PNG ou WebP.");
+            await CriarFoto(Convert.FromBase64String(m.Groups[2].Value),m.Groups[1].Value,true);
         }
 
         // ── Vozes ──

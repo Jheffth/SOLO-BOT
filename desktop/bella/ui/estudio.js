@@ -17,7 +17,8 @@
     animafoto: "Animar", estender: "Estender", continuar: "Continuar", corte: "Corte de câmera", fotoedit: "Editar foto",
     removeroupa: "Edição", addperson: "Pessoa na foto", entrada: "Pessoa no vídeo", modelo: "Modelo nova", roupa: "Roupa",
     cosplay: "Cosplay", realismo: "Cena", criativo: "Cena criativa", base: "Foto enviada", video_base: "Vídeo enviado",
-    quadro_pessoa: "Preparando a pessoa", quadro_corte: "Preparando a câmera", quadro: "Quadro"
+    quadro_pessoa: "Preparando a pessoa", quadro_corte: "Preparando a câmera", quadro: "Quadro",
+    imagem: "Imagem criada", imagem_edit: "Imagem modificada", imagem_anima: "Imagem animada", imagem_foto: "Foto enviada"
   };
   const EXIGE_TEXTO = { animafoto: true, estender: true, fotoedit: true };      // Continuar e Corte aceitam vazio
   let estado = null, arquivos = {}, bloqueado = false, esperando = null, catalogo = [], temPessoa = false;

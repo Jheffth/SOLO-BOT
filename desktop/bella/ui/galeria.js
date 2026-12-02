@@ -1,5 +1,5 @@
 /* Solo Camarim — Galeria: todos os resultados prontos do Solo Render da conta (não só os do Estúdio), do mais novo
-   para o mais antigo. O painel "Imagens (Grok Imagine)" continua no bella.js; aqui fica o resto.
+   para o mais antigo. É a aba "Todos os resultados"; a aba "Criar" fica no criar.js.
 
    tela → C#  {acao: "galeria_listar" (tipo, modelo, antes) | "galeria_base" (id, midia) | "midia_pasta" | "midia_salvar"}
    C# → tela  {tipo: "galeria_itens"}  (e "estudio_midia" quando um arquivo termina de baixar)

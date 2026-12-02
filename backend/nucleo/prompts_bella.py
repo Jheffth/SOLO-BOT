@@ -1244,7 +1244,7 @@ def _criar_posex(pedido, chave=None, suave=False, espera=None, referencia=None):
             return None
         saida = re.sub(r"^```[a-z]*\s*|\s*```$", "", saida.strip()).strip()
         if saida.upper().startswith("RECUSA"):
-            raise Recusa(saida.split(":", 1)[-1].strip()[:200] or "o Grok recusou o pedido")
+            raise Recusa(saida.split(":", 1)[-1].strip()[:200] or "a IA recusou o pedido")
         baixo = saida.lower()
         motivo = ("curto demais" if len(saida) < 600 else "longo demais" if len(saida) > MAX_PROMPT
                   else "não começa por \"Low-quality phone recording\"" if not baixo.startswith("low-quality phone recording")
@@ -1301,7 +1301,7 @@ def _criar_mystic(pedido, chave=None, suave=False, espera=None, **kwargs):
             return None
         saida = re.sub(r"^```[a-z]*\s*|\s*```$", "", saida.strip()).strip()
         if saida.upper().startswith("RECUSA"):
-            raise Recusa(saida.split(":", 1)[-1].strip()[:200] or "o Grok recusou o pedido")
+            raise Recusa(saida.split(":", 1)[-1].strip()[:200] or "a IA recusou o pedido")
         # Garante o cabeçalho fixo do posehot
         if not saida.lower().startswith("recrie a pessoa da imagem"):
             saida = INICIO_POSE_MYSTIC + "\n\n" + saida

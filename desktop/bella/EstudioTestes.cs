@@ -49,6 +49,7 @@ namespace Bella {
             Check(RegrasEstudio.Validar("fotoedit","x",99)==null && !RegrasEstudio.TemDuracao("fotoedit"),"editar foto ignora duracao");
             Check(RegrasEstudio.Validar("estender",new string('a',1501),6)!=null,"texto limitado");
             Check(RegrasEstudio.DuracaoPadrao==6,"duracao padrao 6 s");
+            Check(RegrasEstudio.ValidarMidia(@"C:\a\foto.webp",1000,false)==null && RegrasEstudio.ValidarMidia(@"C:\a\clipe.mp4",1000,false)!=null,"o Criar recebe foto, nao video");
 
             // ── Arquivos aceitos como base e como pessoa ──
             Check(RegrasEstudio.ValidarMidia(@"C:\a\foto.JPG",1000,true)==null && RegrasEstudio.ValidarMidia(@"C:\a\v.mp4",1000,true)==null,"foto e mp4 servem de base");

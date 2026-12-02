@@ -132,11 +132,12 @@ namespace Bella {
             return Request<AcaoPrograma>(HttpMethod.Post,"/api/bella/programa",body,25);
         }
         public Task<Reply> GerarImagem(string prompt) {
-            return Request<Reply>(HttpMethod.Post,"/api/bella/imagem",new {pedido_id=Guid.NewGuid().ToString(),prompt=prompt},135);
+            // A imagem é gerada pelo ComfyUI do PC (Solo Render): o pedido entra na fila e o resultado aparece na Galeria.
+            return Request<Reply>(HttpMethod.Post,"/api/bella/criar/gerar",new {texto=prompt},135);
         }
         public Task<Reply> Conversar(string text,string imagem=null) {
             var body=new Dictionary<string,object> {{"texto",text},{"modo","safada"},{"voz_separada",true}};
-            int segundos=Regex.IsMatch(text ?? "",@"prompt|character\s*sheet|ficha\s+de\s+personagem|posehot",RegexOptions.IgnoreCase) ? 145 : 25;      // um prompt com o Grok lento pode levar mais de 1 min
+            int segundos=Regex.IsMatch(text ?? "",@"prompt|character\s*sheet|ficha\s+de\s+personagem|posehot",RegexOptions.IgnoreCase) ? 145 : 25;      // um prompt com a IA lenta pode levar mais de 1 min
             // Anexo para identificação de treino ou referência de prompt: "data:image/jpeg;base64,...". O servidor valida tipo e tamanho.
             const string marca=";base64,";
             if(imagem!=null && imagem.StartsWith("data:image/") && imagem.Length<8000000) {
@@ -174,8 +175,8 @@ namespace Bella {
                                 var data=parser.Deserialize<Dictionary<string,object>>(json);
                                 object value; if(data.TryGetValue("detail",out value) && value is string) detail=(string)value;
                             } catch { }
-                            if(path=="/api/bella/imagem" && (response.StatusCode==HttpStatusCode.NotFound || response.StatusCode==HttpStatusCode.MethodNotAllowed))
-                                throw new InvalidOperationException("O Solo Bot no servidor ainda não está atualizado para gerar imagens. Publique o backend de imagens e tente novamente; este pedido não chegou ao Grok.");
+                            if(path=="/api/bella/criar/gerar" && (response.StatusCode==HttpStatusCode.NotFound || response.StatusCode==HttpStatusCode.MethodNotAllowed))
+                                throw new InvalidOperationException("O Solo Bot no servidor ainda não está atualizado para gerar imagens. Publique o backend de imagens e tente novamente; este pedido não entrou na fila.");
                             if(response.StatusCode==HttpStatusCode.Unauthorized) throw new UnauthorizedAccessException(detail);
                             throw new InvalidOperationException(detail);
                         }

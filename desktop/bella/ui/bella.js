@@ -15,7 +15,6 @@
   let estado = { modo: "pausada", escutando: false, ocupada: false, segurando: false, restante: 0 };
   let escolhendoTecla = false;
   let primeiraMensagem = true;
-  let gerandoImagem = false;
   let ultimoOuvido = "", ultimaResposta = "";
   let comandoEmEdicao = null;
   let buscaAtual = null;
@@ -37,8 +36,6 @@
       case "msg": mensagem(m); break;
       case "aviso": aviso(m.texto, m.erro); break;
       case "toast": toast(m.texto, m.erro); break;
-      case "imagens": if (!MINI) renderizarImagens(m); break;
-      case "imagem_estado": if (!MINI) estadoImagem(m); break;
       case "salvo": toast(m.texto || "Salvo."); break;
       case "erro_salvar": erroSalvar(m.texto); break;
       case "comando_caminho": $("comando-caminho").value = m.caminho; break;
@@ -68,7 +65,6 @@
     if (escolhendoTecla && nome !== "config") cancelarEscolhaDeTecla();
     enviar("medidor", { ligado: nome === "config" });          // o medidor do microfone só anda com as Configurações à vista
     enviar("pagina", { nome: nome });                           // o C# consulta o Estúdio mais rápido com a página à vista
-    if (nome === "galeria" && !silencioso) enviar("imagens_abrir");
     if (nome === "conversa") { rolar(); }
     aoTrocarPagina.forEach(f => { try { f(nome, anterior); } catch (e) { } });
   }
@@ -79,35 +75,6 @@
     enviar: (acao, dados) => enviar(acao, dados), toast: (texto, erro) => toast(texto, erro),
     ponteReal: ponteReal, mini: MINI, receptores: {}
   };
-  function abrirImagens(consultar) {
-    irPara("galeria", true);
-    if (consultar) enviar("imagens_abrir");
-  }
-  function estadoImagem(m) {
-    gerandoImagem = !!m.gerando;
-    const status = $("imagens-status");
-    status.classList.toggle("gerando", gerandoImagem);
-    status.classList.toggle("erro", !!m.erro);
-    status.textContent = gerandoImagem ? "Gerando no Grok… pode ir para outra página enquanto aguarda." : m.erro || "Geração encerrada. As imagens recebidas aparecem abaixo.";
-    $("imagem-gerar").disabled = gerandoImagem || !!estado.ocupada;
-    if (gerandoImagem) abrirImagens(false);
-  }
-  function renderizarImagens(m) {
-    const lista = $("imagens-lista"); lista.replaceChildren();
-    const itens = (m.imagens || []).slice(0, 6);
-    if (!itens.length) { const vazio = document.createElement("p"); vazio.className = "ajuda"; vazio.textContent = "Sua galeria ainda está vazia."; lista.appendChild(vazio); }
-    itens.forEach((item, i) => {
-      if (!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(item.Previa || "")) return;
-      const card = document.createElement("figure"); card.className = "imagem-card";
-      const img = document.createElement("img"); img.src = item.Previa; img.alt = "Imagem gerada " + (i + 1); img.loading = "lazy"; img.decoding = "async";
-      const legenda = document.createElement("figcaption");
-      const data = document.createElement("span"); data.textContent = item.Criada;
-      const salvar = document.createElement("button"); salvar.type = "button"; salvar.className = "btn"; salvar.textContent = "Salvar original"; salvar.onclick = () => enviar("imagem_salvar", { id: item.Id });
-      legenda.append(data, salvar); card.append(img, legenda); lista.appendChild(card);
-    });
-    if (m.abrir) { abrirImagens(false); $("imagens-status").textContent = "Imagem pronta. Salve o original para guardar fora da galeria."; }
-  }
-
   // ── Escalas do microfone (energia RMS 50…4000, logarítmica) ──
   const MIN = 50, MAX = 4000, L = Math.log(MAX / MIN);
   const paraPct = e => Math.max(0, Math.min(100, 100 * Math.log(Math.max(e, MIN) / MIN) / L));
@@ -294,7 +261,6 @@
     $("btn-falar").classList.toggle("gravando", modo === "ouvindo");
     $("btn-falar").title = config.apertarParaFalar ? "Segure " + (config.nomeTeclaFalar || "F8") + " por " + (config.esperaFalar || 5) + " s" : "Falar agora (Ctrl + Alt + B)";
     $("btn-enviar").disabled = !!estado.ocupada;
-    $("imagem-gerar").disabled = !!estado.ocupada || gerandoImagem;
     $("cfg-safada").disabled = !!estado.ocupada;
     digitando(modo === "pensando" && !buscaAtual);
   }
@@ -391,7 +357,7 @@
   function ehPrompt(texto) {
     // o servidor marca todo prompt (de qualquer categoria, inclusive as futuras) com [[prompt]] no começo
     if (typeof texto === "string" && texto.trimStart().startsWith(MARCA_PROMPT)) return true;
-    // pelo começo fixo do modelo, ou pelo conteúdo (o Grok às vezes muda a primeira linha)
+    // pelo começo fixo do modelo, ou pelo conteúdo (a IA às vezes muda a primeira linha)
     return typeof texto === "string" && texto.length > 600 &&
       (RE_PROMPT.test(texto) || (/9:16/.test(texto) && /n[ãa]o cruzar as pernas/i.test(texto)));
   }
@@ -410,7 +376,7 @@
     const caixa = document.createElement("textarea"); caixa.className = "prompt-caixa"; caixa.readOnly = true;
     caixa.spellcheck = false; caixa.value = texto.trim(); caixa.setAttribute("aria-label", "Prompt para copiar");
     caixa.onfocus = () => caixa.select();
-    const dica = document.createElement("small"); dica.className = "prompt-dica"; dica.textContent = "Cole no Grok Imagine junto da imagem de referência.";
+    const dica = document.createElement("small"); dica.className = "prompt-dica"; dica.textContent = "Para usar: Galeria → Criar. Abra a imagem (ou anexe a sua foto) e cole o prompt na caixa de texto dela.";
     botao.onclick = () => copiarTexto(caixa, caixa.value).then(ok => {
       botao.textContent = ok ? "Copiado ✓" : "Selecione e use Ctrl+C";
       botao.classList.toggle("ok", !!ok);
@@ -575,7 +541,11 @@
     // Ctrl + V com imagem funciona em qualquer lugar da tela (campo de texto, painel de ferramentas…)
     document.addEventListener("paste", e => {
       const itens = (e.clipboardData && e.clipboardData.items) || [];
-      for (const it of itens) if (it.kind === "file" && /^image\//.test(it.type)) { e.preventDefault(); const f = it.getAsFile(); if (f) anexar(f); return; }
+      for (const it of itens) if (it.kind === "file" && /^image\//.test(it.type)) {
+        e.preventDefault(); const f = it.getAsFile(); if (!f) return;
+        if (paginaAtual === "galeria" && window.camarim.aoColar) window.camarim.aoColar(f); else anexar(f);      // na Galeria, a imagem colada vai para o Criar
+        return;
+      }
     });
     // painel de ferramentas: anexar, colar, tirar e soltar a imagem
     $("ref-anexar").onclick = () => $("ref-arquivo").click();
@@ -598,12 +568,6 @@
     // Configurações
     const abrir = (nome = "geral") => irPara(nome === "comandos" ? "comandos" : "config");
     const fechar = () => irPara("conversa");
-    $("imagens-form").onsubmit = e => {
-      e.preventDefault();
-      const prompt = $("imagem-prompt").value.trim();
-      if (!prompt || estado.ocupada || gerandoImagem) return;
-      if (ponteReal) enviar("imagem_gerar", { prompt }); else toast("A geração de imagens funciona no aplicativo conectado ao Solo Bot.");
-    };
     $("btn-trocar-foto").onclick = () => { abrir(); if (!config.fotoModels) setTimeout(() => $("arquivo").click(), 320); };
     document.addEventListener("keydown", e => {
       if (e.key !== "Escape") return;
@@ -854,7 +818,6 @@
         receber({ tipo: "msg", de: "bella", texto: "⚔️ Rotinas\nLeitura concluída. +40 XP · 🔥 12 dias" });
         if (modo === "pensando") receber({ tipo: "estado", modo: "pensando" });
       }
-      if (cena === "imagens") abrirImagens(false);
       if (PAGINAS.includes(cena)) irPara(cena);
       if (cena === "config") { irPara("config"); let k = 0; setInterval(() => receber({ tipo: "nivel", v: 180 + 900 * Math.abs(Math.sin(k++ / 4)) }), 80); }
       if (cena === "ouvindo") { receber({ tipo: "msg", de: "bella", texto: "Oi, Jefferson. Pode falar." }); let k = 0; setInterval(() => receber({ tipo: "nivel", v: 300 + 1600 * Math.abs(Math.sin(k++ / 3)) }), 80); }

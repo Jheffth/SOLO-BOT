@@ -57,6 +57,10 @@ PRECISA_BASE = set(EDICOES) | set(VESTIR) | {"entrada", "corte"}               #
 NO_SOLO_PROMPTS = ("modelo",) + VESTIR                  # o resultado vira a foto do prompt no Solo Prompts
 SEPARADOR_NEGATIVO = "\n\nNegative prompt: "
 ESTADOS_ABERTOS = ("pendente", "rodando")
+# "Criar" do Solo Camarim (como uma galeria de geração livre): imagem pelo prompt, edição de uma imagem pelo prompt,
+# animação de uma imagem e foto enviada. Ficam fora da sessão de edição: nunca viram foto base nem vídeo base.
+LIVRES = ("imagem", "imagem_edit", "imagem_anima", "imagem_foto")
+_FORA_DO_LIVRE = or_(RenderPedido.comando.is_(None), RenderPedido.comando.notin_(LIVRES))
 
 
 class ErroRender(Exception):
@@ -307,11 +311,11 @@ def concluir(db: Session, pedido_id: int, b64: str, mime: str, seed=None, segund
     _guardar(p, base64.b64decode(midia["base64"]), midia["mime"])
     if esperado == "video" and quadro_final and p.arquivo:     # o último quadro, para a IA do /continuar ver
         _guardar_quadro(p, quadro_final)
-    if esperado == "imagem" and p.arquivo and p.comando not in INTERNOS:   # a foto pronta vira a base da edição
+    if esperado == "imagem" and p.arquivo and p.comando not in INTERNOS + LIVRES:   # a foto pronta vira a base da edição
         conta = db.get(Conta, p.conta_id)
         if conta:
             conta.render_base_id = p.id
-    elif esperado == "video" and p.arquivo:     # o vídeo pronto vira o vídeo base
+    elif esperado == "video" and p.arquivo and p.comando not in LIVRES:     # o vídeo pronto vira o vídeo base
         conta = db.get(Conta, p.conta_id)
         if conta:
             conta.render_video_id = p.id
@@ -376,6 +380,8 @@ def _entregar(db: Session, p: RenderPedido, texto: str, midia=None) -> bool:
 
 
 def _avisar_pronto(db: Session, p: RenderPedido, midia: dict) -> bool:
+    if p.comando in LIVRES:           # criado na Galeria do Camarim: o resultado aparece lá, sem mensagem no chat
+        return False
     titulo = p.titulo or "seu prompt"
     if p.comando in ("fotoedit", "removeroupa", "addperson"):
         texto = f"📸 Edição pronta: *{titulo}*. Ela é a nova foto base (`/base voltar` desfaz)."
@@ -405,6 +411,8 @@ def _avisar_pronto(db: Session, p: RenderPedido, midia: dict) -> bool:
 
 
 def _avisar_erro(db: Session, p: RenderPedido) -> bool:
+    if p.comando in LIVRES:           # o erro aparece no próprio Camarim
+        return False
     titulo = p.titulo or "seu prompt"
     if p.comando in EDICOES:
         oque = {"fotoedit": "a edição", "removeroupa": "a edição", "addperson": "a pessoa nova",
@@ -567,7 +575,7 @@ def _selecionado(conta: Optional[Conta]) -> Optional[str]:
 def _foto_valida(p: Optional[RenderPedido], conta_id: int, modelo=None) -> bool:
     """Foto pronta da conta, com arquivo, e sem o rosto de OUTRA modelo (vazio serve para qualquer uma)."""
     return bool(p and p.conta_id == conta_id and p.status == "pronto" and (p.tipo or "imagem") == "imagem"
-                and p.comando not in INTERNOS and (not p.modelo_id or p.modelo_id == modelo) and caminho(p))
+                and p.comando not in INTERNOS + LIVRES and (not p.modelo_id or p.modelo_id == modelo) and caminho(p))
 
 
 def base_atual(db: Session, conta: Optional[Conta], modelo=_SELECIONADA) -> Optional[RenderPedido]:
@@ -582,7 +590,7 @@ def base_atual(db: Session, conta: Optional[Conta], modelo=_SELECIONADA) -> Opti
         if _foto_valida(p, conta.id, modelo):
             return p
     for p in (db.query(RenderPedido).filter(RenderPedido.conta_id == conta.id, RenderPedido.status == "pronto",
-                                           RenderPedido.arquivo.isnot(None))
+                                           RenderPedido.arquivo.isnot(None), _FORA_DO_LIVRE)
               .order_by(RenderPedido.id.desc()).limit(20)):
         if _foto_valida(p, conta.id, modelo):
             return p
@@ -650,7 +658,7 @@ def video_base_atual(db: Session, conta: Optional[Conta]) -> Optional[RenderPedi
         if _video_valido(p, conta.id):
             return p
     for p in (db.query(RenderPedido).filter(RenderPedido.conta_id == conta.id, RenderPedido.status == "pronto",
-                                           RenderPedido.tipo == "video", RenderPedido.arquivo.isnot(None))
+                                           RenderPedido.tipo == "video", RenderPedido.arquivo.isnot(None), _FORA_DO_LIVRE)
               .order_by(RenderPedido.id.desc()).limit(10)):
         if caminho(p):
             return p
@@ -1384,7 +1392,7 @@ def _ha_base_ou_foto_a_caminho(db: Session, conta: Conta, modelo=_SELECIONADA) -
     if base_atual(db, conta, modelo):
         return True
     return db.query(RenderPedido).filter(RenderPedido.conta_id == conta.id, RenderPedido.status.in_(ESTADOS_ABERTOS),
-                                         or_(RenderPedido.tipo.is_(None), RenderPedido.tipo != "video")).count() > 0
+                                         or_(RenderPedido.tipo.is_(None), RenderPedido.tipo != "video"), _FORA_DO_LIVRE).count() > 0
 
 
 _TUDO = re.compile(r"^(?:tudo|toda|todas|a roupa toda|toda a roupa|completo|completa)$", re.I)
@@ -1476,7 +1484,7 @@ def pedir(db: Session, conta: Conta, canal: Optional[str], comando: str, texto: 
 
 def _video_a_caminho(db: Session, conta: Conta) -> bool:
     return db.query(RenderPedido).filter(RenderPedido.conta_id == conta.id, RenderPedido.status.in_(ESTADOS_ABERTOS),
-                                         RenderPedido.tipo == "video").count() > 0
+                                         RenderPedido.tipo == "video", _FORA_DO_LIVRE).count() > 0
 
 
 # ── /continuar: a IA escreve a continuação pela história do vídeo ────
@@ -1635,3 +1643,113 @@ def corrente_do_video(db: Session, conta: Optional[Conta]) -> list:
             corrente.append(p)
             ids.add(p.id)
     return corrente
+
+
+# ── Criar (Solo Camarim): geração livre, sem mexer na foto base ─────
+# Sem imagem, o prompt gera uma imagem (workflow "modelo"). Com uma imagem, o prompt a edita (workflow "edicao") ou a
+# anima (o workflow de vídeo). Cada resultado guarda de qual imagem saiu (base_id), o que forma o "fio" da tela.
+_ABERTURAS_LIVRES = (("vista a pessoa", "roupa"), ("recrie a pessoa", "cosplay"), ("use a imagem da nova modelo", "cena"))
+
+
+def _instrucao_livre(texto: str, foto: Optional[bytes], mime: Optional[str]) -> Tuple[str, Optional[str]]:
+    """(instrução em inglês, negativo) para editar uma imagem com um prompt livre. Um prompt dos nossos (/promptroupa,
+    /cosplay, /prompt) é reconhecido pelo começo e convertido como no autorender; o resto vai como um /fotoedit."""
+    inicio = _sem_acento(texto.lstrip().lower())[:60]
+    tipo = next((t for abertura, t in _ABERTURAS_LIVRES if inicio.startswith(abertura)), None)
+    if tipo:
+        instrucao = {"roupa": INSTRUCAO_ROUPA, "cosplay": INSTRUCAO_COSPLAY, "cena": INSTRUCAO_CENA}[tipo]
+        return (traduzir_roupa(_sem_tag_de_video(texto), foto, mime, instrucao=instrucao) or texto), NEGATIVO_ROUPA
+    return (traduzir(texto, "fotoedit") or texto), None
+
+
+def livre_foto(db: Session, conta: Conta, conteudo: bytes, mime: str) -> Tuple[str, Optional[RenderPedido]]:
+    """Foto enviada para o Criar: entra na galeria para ser modificada com prompts. Não vira a foto base."""
+    if not conta.admin:
+        return "🔒 A criação de imagens pelo ComfyUI é só do Arquiteto, por enquanto.", None
+    from canais import midia as _midia
+    foto = _midia.validar({"base64": base64.b64encode(conteudo).decode("ascii"), "mime": mime})
+    if not foto or foto["tipo"] != "imagem":
+        return "🖼️ A foto precisa ser JPG, PNG ou WebP.", None
+    p = RenderPedido(conta_id=conta.id, workflow="upload", comando="imagem_foto", tipo="imagem", prompt_solo_id="",
+                     usuario_solo_id="", titulo="foto enviada", positivo="", status="pronto", progresso=100,
+                     concluido_em=_agora(), canal="bella")
+    db.add(p)
+    db.flush()
+    _guardar(p, conteudo, foto["mime"])
+    if not p.arquivo:
+        db.rollback()
+        return "⚠️ Não consegui guardar a foto no servidor.", None
+    db.commit()
+    limpar_arquivos(db, conta.id)
+    return "🖼️ Foto na galeria. Escreva o que mudar nela.", p
+
+
+def livre_criar(db: Session, conta: Conta, texto: str, origem_id: Optional[int] = None, animar: bool = False,
+                duracao: Optional[int] = None) -> Tuple[str, Optional[RenderPedido]]:
+    """O prompt da caixa de texto do Criar. Sem origem: gera uma imagem. Com origem: edita a imagem (ou a anima)."""
+    if not conta.admin:
+        return "🔒 A criação de imagens pelo ComfyUI é só do Arquiteto, por enquanto.", None
+    texto = (texto or "").strip()
+    cru = texto.startswith("!")
+    original = texto[1:].strip() if cru else texto
+    if not original:
+        return ("Escreva o que acontece no vídeo." if animar else "Escreva o prompt."), None
+    if _tem_termo_de_menor(original):
+        return "🚫 Não faço isso: o pedido tem termos que sugerem menor de idade.", None
+    origem = None
+    if origem_id:
+        origem = db.get(RenderPedido, origem_id)
+        if not (origem and origem.conta_id == conta.id and origem.status == "pronto" and (origem.tipo or "imagem") == "imagem"
+                and origem.comando not in INTERNOS):
+            return "🖼️ Não achei essa imagem na sua galeria.", None
+        if not caminho(origem):
+            return "🖼️ O arquivo dessa imagem já saiu do servidor. Envie a foto de novo para continuar dela.", None
+    elif animar:
+        return "🎬 Para animar, escolha antes uma imagem.", None
+    comum = dict(conta_id=conta.id, prompt_solo_id="", usuario_solo_id="", titulo=original[:120], canal="bella")
+    if not origem:                                   # prompt de geração de imagem
+        positivo, negativo = separar(original)
+        if negativo is None and not cru:
+            convertido = _versao_comfy(original)
+            if convertido:
+                positivo, negativo = separar(convertido)
+        p = RenderPedido(workflow=WORKFLOWS["modelo"], comando="imagem", tipo="imagem", positivo=positivo, negativo=negativo, **comum)
+    elif animar:
+        segundos = max(config.RENDER_VIDEO_MIN_S, min(config.RENDER_VIDEO_MAX_S, int(duracao or config.RENDER_VIDEO_PADRAO_S)))
+        positivo = original if cru else (traduzir(original, "animafoto") or original)
+        p = RenderPedido(workflow=EDICOES["animafoto"][0], comando="imagem_anima", tipo="video", positivo=positivo,
+                         duracao=segundos, video_total=segundos, base_id=origem.id, modelo_id=origem.modelo_id, **comum)
+    else:
+        alvo = caminho(origem)
+        positivo, negativo = (original, None) if cru else _instrucao_livre(
+            original, alvo.read_bytes(), _MIME_EXT.get(alvo.suffix.lower(), "image/jpeg"))
+        p = RenderPedido(workflow=EDICOES["fotoedit"][0], comando="imagem_edit", tipo="imagem", positivo=positivo,
+                         negativo=negativo, base_id=origem.id, modelo_id=origem.modelo_id, **comum)
+    if _tem_termo_de_menor(p.positivo):
+        return "🚫 Não faço isso: o pedido tem termos que sugerem menor de idade.", None
+    db.add(p)
+    db.commit()
+    na_frente = db.query(RenderPedido).filter(RenderPedido.status.in_(ESTADOS_ABERTOS), RenderPedido.id < p.id).count()
+    fila = f" ({na_frente} na frente)" if na_frente else ""
+    oque = f"Vídeo `#{p.id}` de {p.duracao} s" if animar else f"Imagem `#{p.id}`"
+    return f"{'🎬' if animar else '🎨'} {oque} na fila{fila}.", p
+
+
+def livre_fio(db: Session, conta: Conta, pedido_id: int) -> list:
+    """O fio de uma imagem do Criar: sobe até a primeira imagem e desce por tudo o que saiu dela, em ordem."""
+    p = db.get(RenderPedido, pedido_id)
+    if not p or p.conta_id != conta.id or p.comando in INTERNOS:
+        return []
+    raiz, passos = p, 0
+    while raiz.comando in LIVRES and raiz.base_id and passos < 200:
+        pai = db.get(RenderPedido, raiz.base_id)
+        if not pai or pai.conta_id != conta.id:
+            break
+        raiz, passos = pai, passos + 1
+    fio, fronteira = {raiz.id: raiz}, [raiz.id]
+    while fronteira and len(fio) < 300:
+        filhos = (db.query(RenderPedido).filter(RenderPedido.conta_id == conta.id, RenderPedido.comando.in_(LIVRES),
+                                               RenderPedido.base_id.in_(fronteira), RenderPedido.status != "cancelado").all())
+        fronteira = [f.id for f in filhos if f.id not in fio]
+        fio.update({f.id: f for f in filhos})
+    return [fio[i] for i in sorted(fio)]

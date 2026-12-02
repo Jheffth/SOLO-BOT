@@ -242,6 +242,7 @@ FALAS_ARQUIVOS = {
     "busca": "Encontrei estes resultados. Para abrir um deles, diga o número.",
     "escolha": "Qual destas opções você quer? Diga o número.",
     "imagem_pronta": "A imagem está pronta no painel de imagens.",
+    "imagem_fila": "Pedido de imagem na fila. Ela aparece na Galeria quando ficar pronta.",
     "captura": "Pode recortar. Arraste na tela o que você quer.",
     "site_aberto": "Abri o site no seu navegador padrão.",
     "pesquisa_aberta": "Abri os resultados da pesquisa no seu navegador padrão.",
@@ -431,7 +432,7 @@ def conversa(p: PedidoConversa, x_bella_chave: str = Header(""), db: Session = D
     if not texto:
         from nucleo import grok
         motivo = grok.motivo()
-        raise HTTPException(503, "O Grok não respondeu" + (f": {motivo}." if motivo else ". Confira a chave e o modelo de texto no servidor."))
+        raise HTTPException(503, "A IA não respondeu" + (f": {motivo}." if motivo else ". Confira a chave e o modelo de texto no servidor."))
     modo = "normal"
     if pedido is not None and em_comfy:
         convertido = comfy.versao(texto, categoria, espera=35)

@@ -494,7 +494,7 @@ body.lateral-aberta .lateral-aba { opacity: 0; pointer-events: none; }
 .lateral-rodape .montar-acoes .btn { flex: 0 0 auto; }
 .fr-galeria { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
 
-/* Galeria: as imagens do Grok como bloco da página */
+/* Galeria: bloco de imagens da versão anterior (sem uso desde o Criar) */
 .galeria-imagens { position: static; inset: auto; width: auto; display: block; background: var(--sup); border: 1px solid var(--linha); border-radius: 16px; box-shadow: none; overflow: visible; padding: 16px; z-index: auto; }
 .galeria-imagens .imagens-form { padding: 0 0 6px; max-width: 760px; }
 .galeria-imagens .imagens-status { padding: 8px 0; }

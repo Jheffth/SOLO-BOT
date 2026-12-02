@@ -30,7 +30,7 @@ removê-lo e só apaga com o **Sim**. Não há atualização automática: a troc
 | **Conversa** | O palco, a conversa e o compositor de sempre. |
 | **Estúdio** | Fotos e vídeos pelo Solo Render (abaixo). |
 | **Prompts** | O antigo painel “Ferramentas”: referência, frames de vídeo, criativo, atalhos e montar pedido. |
-| **Galeria** | As imagens do Grok Imagine e todos os resultados do Solo Render da conta. |
+| **Galeria** | **Criar** (gerar e modificar imagens com prompts) e todos os resultados do Solo Render da conta. |
 | **Vozes** | As vozes do VoiceStudio: usar, testar, apagar e clonar. |
 | **Comandos** | As automações (a antiga aba Comandos da gaveta). |
 | **Configurações** | Aparência, conversa, escuta, conexão e arquivos (a antiga gaveta). |
@@ -59,7 +59,24 @@ Por enquanto é só para a conta administradora, como o Solo Render no chat.
 
 ### Galeria
 
-Além das imagens do Grok, mostra **todos** os resultados prontos do Solo Render da conta (prompts com o autorender,
+**Aba Criar** — uma caixa de texto e o ComfyUI do seu PC (pelo Solo Render); não há API de imagem de terceiros.
+
+- **Sem imagem**, o prompt é de geração: escreva (ou cole) o prompt, clique em **Criar imagem** e a imagem aparece na
+  galeria quando o PC terminar.
+- **Com uma foto sua:** **Anexar foto** (ou arraste, ou cole com Ctrl + V). A foto entra na galeria e abre com a
+  caixa de texto dela: escreva o que mudar, ou cole um prompt de roupa, de cosplay ou de cena.
+- **Clicar numa imagem** abre o fio dela: a imagem com a caixa de texto ao lado; o resultado aparece logo abaixo,
+  com a própria caixa, e assim por diante. Dá para voltar a qualquer imagem do fio e seguir por outro caminho.
+- **Animar:** na seleção ao lado da caixa, troque **Modificar** por **Animar**, escolha a duração (3 a 15 s) e
+  descreva o movimento. Entram os workflows de vídeo.
+- Nada do Criar mexe na **foto base** nem no **vídeo base** do Estúdio, e os resultados não são enviados ao chat.
+- O `/imagem <descrição>` da Conversa (ou “Bella, gere uma imagem de…”) entra na mesma fila.
+- Um prompt nosso é reconhecido pelo começo (“Vista a pessoa…”, “Recrie a pessoa…”, “Use a imagem da nova
+  modelo…”) e convertido como no autorender; qualquer outro texto vai como uma edição simples. Começar com `!`
+  manda o texto exatamente como está.
+- No servidor: `backend/routers/bella_criar.py` e, no `fila_render.py`, `livre_criar`, `livre_foto` e `livre_fio`.
+
+A aba **Todos os resultados** mostra **todos** os resultados prontos do Solo Render da conta (prompts com o autorender,
 edições, cosplay, pessoa adicionada e vídeos), do mais novo para o mais antigo, com filtro de foto/vídeo e de modelo.
 Em cada um: ver, Baixar, Abrir pasta, **Usar como base** (foto) ou **Continuar este vídeo** (vídeo).
 
@@ -388,15 +405,15 @@ a voz do Windows; sem áudio, a resposta e o aviso permanecem na tela.
 
 ## Conversa pessoal opcional
 
-Em Configurações → Conversa, o Modo Safada ativa o Grok para mensagens livres e
-criação no Word, com flerte, sensualidade e duplo sentido. Por padrão o Grok evita descrições
+Em Configurações → Conversa, o Modo Safada ativa a IA de texto para mensagens livres e
+criação no Word, com flerte, sensualidade e duplo sentido. Por padrão a IA evita descrições
 sexuais explícitas. Com `BELLA_CONTEUDO_ADULTO=1` no servidor, o modo passa a permitir conversa
 sensual e explícita entre adultos que consentem, como fantasia. Os limites nunca mudam: nada com
 menores de 18 anos, sem consentimento, com pessoas reais identificáveis ou que incentive violência
 ou crime, e a Bella não pressiona nem alega exclusividade. O modo começa desligado e fica salvo
 nas preferências cifradas do Camarim.
 A voz continua na ElevenLabs; não há reserva de voz Windows nem troca de provedor
-quando o Grok falha. Ditado literal e aberturas diretas continuam locais.
+quando a IA falha. Ditado literal e aberturas diretas continuam locais.
 Com o modo ativo, use /fin e /rot para os sistemas ou desligue o modo para usar suas
 frases livres. Pastas e comandos locais mantêm prioridade. A conversa tem memória curta: o servidor guarda as últimas trocas (padrão 6, por 30 minutos) só na RAM, por conta, e apaga ao reiniciar; `DELETE /api/bella/conversa` esquece na hora. A resposta vai até 900 caracteres (`BELLA_CONVERSA_MAX_CHARS`); `BELLA_MEMORIA_TURNOS=0` desliga a memória. Sem ferramentas e sem acesso a documentos ou sistemas.
 A chave GROK_API_KEY fica no servidor. Para ver o saldo pré-pago do Grok em Administração → Saldo do Grok, defina XAI_MANAGEMENT_KEY (chave de gerenciamento, criada em console.x.ai → Settings → Management Keys; não é a chave normal) e XAI_TEAM_ID. GROK_TEXT_MODEL configura o modelo de texto
@@ -404,24 +421,11 @@ A chave GROK_API_KEY fica no servidor. Para ver o saldo pré-pago do Grok em Adm
 A rota autenticada /api/bella/conversa separa a geração da síntese existente por voz_id.
 O backend atualizado precisa estar publicado antes de usar esse modo no Camarim.
 
-## Imagens pelo Grok
+## Imagens
 
-O botão Imagens abre um painel recolhível, separado do chat. Gere pela descrição
-nesse painel, por /imagem <descrição> ou por “Bella, gere uma imagem de…”. A geração
-funciona independentemente do modo de conversa. A imagem não é anexada ao chat;
-ali aparece somente uma confirmação. O painel mostra geração em andamento e erros,
-pode ser recolhido sem descartar resultados e oferece Salvar original pelo diálogo
-nativo do Windows. A confirmação falada usa ElevenLabs.
-São guardados no computador os seis últimos originais (até 8 MB cada), em
-%LocalAppData%/Solo/Bella/imagens. Apenas prévias JPEG de até 900 pixels entram
-na interface, e a leitura/geração dessas prévias ocorre fora da thread da janela.
-Ao entrar a sétima, o original mais antigo da galeria é removido; cópias exportadas
-pelo usuário permanecem. Não há sincronização de imagens ou URLs remotas no WebView.
-O servidor usa GROK_API_KEY e GROK_IMAGE_MODEL (padrão grok-imagine-image-2.0).
-A rota autenticada POST /api/bella/imagem gera uma imagem por pedido, limita
-concorrência, bloqueia IDs repetidos e não tenta novamente após falha ou timeout.
-Cada geração utiliza o saldo da conta xAI. Não há geração automática ao abrir a aba.
-O backend precisa ser atualizado antes de usar a função no aplicativo.
+As imagens são geradas e modificadas na **Galeria → Criar**, pelo ComfyUI do PC (ver a seção Solo Camarim, no
+começo). O painel antigo de imagens e a geração por API de terceiros saíram do aplicativo. As imagens que ele tinha
+guardado continuam em `%LocalAppData%/Solo/Bella/imagens`.
 
 ## Voz ElevenLabs e VoiceStudio
 

@@ -20,14 +20,14 @@ namespace Bella {
                 var corpo=await r.Content.ReadAsStringAsync(); string rota=r.RequestUri.AbsolutePath; Rotas.Add(rota);
                 object saida;
                 if(rota.EndsWith("/transcrever")) saida=new {ouvido="Bella, gere uma imagem de uma cidade"};
-                else if(rota.EndsWith("/imagem")) {
+                else if(rota.EndsWith("/criar/gerar")) {
                     var d=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(corpo);
-                    Guid id; Check(Guid.TryParse((string)d["pedido_id"],out id) && (string)d["prompt"]=="uma cidade","pedido contém ID e descrição");
+                    Check((string)d["texto"]=="uma cidade" && d.Count==1,"o pedido leva só a descrição: quem gera é o ComfyUI, pela fila");
                     if(Ausente) return new HttpResponseMessage(HttpStatusCode.NotFound) {Content=new StringContent("{\"detail\":\"Not Found\"}")};
-                    if(Falhar) return new HttpResponseMessage(HttpStatusCode.BadGateway) {Content=new StringContent("{\"detail\":\"Grok indisponível\"}")};
-                    saida=new {texto="Imagem pronta. Veja no painel Imagens.",imagem_base64=Imagem,imagem_mime="image/png"};
+                    if(Falhar) return new HttpResponseMessage(HttpStatusCode.BadGateway) {Content=new StringContent("{\"detail\":\"Fila indisponível\"}")};
+                    saida=new {ok=true,texto="Imagem #7 na fila."};
                 } else {
-                    Check(rota.EndsWith("/voz-local") && corpo.Contains("imagem_pronta"),"imagem não cai em Word ou sistemas");
+                    Check(rota.EndsWith("/voz-local") && corpo.Contains("imagem_fila"),"imagem não cai em Word ou sistemas");
                     saida=new {falar="A imagem está no painel.",audio_base64="SUQz",mime="audio/mpeg"};
                 }
                 return new HttpResponseMessage(HttpStatusCode.OK) {Content=new StringContent(new JavaScriptSerializer {MaxJsonLength=16*1024*1024}.Serialize(saida),Encoding.UTF8,"application/json")};
@@ -45,14 +45,14 @@ namespace Bella {
                 fila.GerandoImagem+=(ativa,erro)=>estados.Add(ativa);
                 var r=fila.Enviar(audio ? null : "/imagem uma cidade",audio ? new byte[] {1} : null,new Arquivos(()=>new string[0]),
                     ()=>new Client("https://test.invalid","bella_"+new string('x',43),rede),null,null,x=>finais++).GetAwaiter().GetResult();
-                Check(finais==1 && r.imagem_base64==codigo && r.audio_base64=="SUQz" && estados.SequenceEqual(new[] {true,false}),"um resultado e progresso concluído com voz configurada");
-                Check(rede.Rotas.Count==(audio ? 3 : 2) && rede.Rotas.Count(x=>x.EndsWith("/imagem"))==1,"sem geração duplicada por texto ou voz");
+                Check(finais==1 && r.imagem_base64==null && r.texto.StartsWith("Imagem #7 na fila.") && r.texto.Contains("Galeria") && r.audio_base64=="SUQz" && estados.SequenceEqual(new[] {true,false}),"o pedido entra na fila e a resposta aponta para a Galeria");
+                Check(rede.Rotas.Count==(audio ? 3 : 2) && rede.Rotas.Count(x=>x.EndsWith("/criar/gerar"))==1,"sem geração duplicada por texto ou voz");
             }
             var falha=new Rede {Falhar=true}; var envio=new PedidosWindows(); string erroFinal=null;
             envio.GerandoImagem+=(ativa,erro)=> {if(!ativa) erroFinal=erro;};
             bool falhou=false;
             try {envio.Enviar("/imagem uma cidade",null,new Arquivos(()=>new string[0]),()=>new Client("https://test.invalid","bella_"+new string('x',43),falha),null).GetAwaiter().GetResult();} catch(InvalidOperationException) {falhou=true;}
-            Check(falhou && erroFinal=="Grok indisponível" && falha.Rotas.Count==1,"erro vai ao painel sem reenviar ou cair em outro provedor");
+            Check(falhou && erroFinal=="Fila indisponível" && falha.Rotas.Count==1,"erro vai ao painel sem reenviar ou cair em outro provedor");
             var antigo=new Rede {Ausente=true};
             string aviso=null;
             try {new PedidosWindows().Enviar("/imagem uma cidade",null,new Arquivos(()=>new string[0]),()=>new Client("https://test.invalid","bella_"+new string('x',43),antigo),null).GetAwaiter().GetResult();}

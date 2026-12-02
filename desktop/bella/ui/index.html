@@ -39,7 +39,7 @@
       <i></i><span id="chip-texto">Escuta pausada</span>
     </button>
     <div class="topo-acoes">
-      <span class="modo-conversa" id="modo-conversa" hidden>Safada · Grok</span>
+      <span class="modo-conversa" id="modo-conversa" hidden>Safada</span>
       <button class="icobtn" id="btn-parar" type="button" title="Interromper voz" hidden>
         <svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2.5"/></svg>
       </button>
@@ -321,19 +321,35 @@
   </section>
 
   <section class="pagina pg-galeria" id="pg-galeria" data-pagina="galeria" aria-label="Galeria" hidden>
-    <header class="pagina-topo"><div><h2>Galeria</h2><p>Tudo que foi criado: as imagens do Grok Imagine e os resultados do Solo Render.</p></div></header>
-    <div class="pagina-corpo">
-    <div class="galeria-imagens" id="galeria-imagens" aria-labelledby="imagens-titulo">
-    <h3 class="bloco-titulo" id="imagens-titulo">Imagens <small>Grok Imagine</small></h3>
-    <form id="imagens-form" class="imagens-form">
-      <label for="imagem-prompt">O que vamos criar?</label>
-      <textarea id="imagem-prompt" maxlength="1800" rows="3" placeholder="Uma cidade futurista ao pôr do sol…" required></textarea>
-      <button class="btn pri" id="imagem-gerar" type="submit">Gerar imagem</button>
-      <p class="ajuda">Uma imagem por pedido. A geração utiliza o saldo da sua conta xAI.</p>
-    </form>
-    <p id="imagens-status" class="imagens-status" role="status">As últimas seis imagens ficam aqui, fora da conversa.</p>
-    <div id="imagens-lista" class="imagens-lista"><p class="ajuda">Sua galeria ainda está vazia.</p></div>
+    <header class="pagina-topo">
+      <div><h2>Galeria</h2><p>Crie e modifique imagens com prompts, e veja tudo o que o Solo Render já fez.</p></div>
+      <span class="seg gal-abas" id="gal-abas" role="radiogroup" aria-label="O que mostrar">
+        <button type="button" role="radio" data-gal-aba="criar" aria-checked="true">Criar</button>
+        <button type="button" role="radio" data-gal-aba="todos" aria-checked="false">Todos os resultados</button>
+      </span>
+    </header>
+    <div class="pagina-corpo" id="gal-aba-criar">
+      <p class="est-aviso gal-aviso" id="criar-aviso" role="alert" hidden></p>
+      <p class="est-resposta criar-resposta" id="criar-resposta" role="status" hidden></p>
+      <div id="criar-inicio">
+        <form class="criar-caixa" id="criar-novo" autocomplete="off">
+          <textarea id="criar-texto" rows="3" maxlength="8000" aria-label="Prompt da imagem" placeholder="Descreva a imagem que quer criar. Para modificar uma foto sua, anexe a foto e escreva o prompt na caixa dela."></textarea>
+          <div class="criar-barra">
+            <button class="btn" id="criar-anexar" type="button">Anexar foto</button>
+            <small>Ou arraste a foto para cá, ou cole com Ctrl + V. Clique numa imagem da galeria para modificar ou animar.</small>
+            <button class="btn pri" id="criar-enviar" type="submit" disabled>Criar imagem</button>
+          </div>
+        </form>
+        <div class="criar-abertos" id="criar-abertos"></div>
+        <div class="gal-grade" id="criar-grade"><p class="est-nada">Carregando…</p></div>
+        <div class="gal-mais"><button class="btn" id="criar-mais" type="button" hidden>Carregar mais</button></div>
+      </div>
+      <div id="criar-fio" hidden>
+        <div class="criar-fio-topo"><button class="btn" id="criar-voltar" type="button">← Voltar à galeria</button><small id="criar-fio-conta"></small></div>
+        <div class="criar-fio-lista" id="criar-fio-lista"></div>
+      </div>
     </div>
+    <div class="pagina-corpo" id="gal-aba-todos" hidden>
     <div class="galeria-render" id="galeria-render">
       <div class="gal-topo">
         <h3 class="bloco-titulo">Solo Render <small id="gal-conta">fotos e vídeos prontos da sua conta</small></h3>
@@ -487,7 +503,7 @@
 
       <section class="grupo">
         <h3>Conversa</h3>
-        <label class="linha"><span>Modo Safada — Grok<small>Flerte, sensualidade e duplo sentido, sem descrições sexuais explícitas. A voz continua sendo ElevenLabs.</small></span><input type="checkbox" class="sw" id="cfg-safada"></label>
+        <label class="linha"><span>Modo Safada<small>Flerte, sensualidade e duplo sentido, sem descrições sexuais explícitas. A voz continua sendo ElevenLabs.</small></span><input type="checkbox" class="sw" id="cfg-safada"></label>
         <p class="ajuda">Neste modo, mensagens livres vão para a conversa pessoal. Para os sistemas, use /fin, /rot ou desligue o modo. Pedidos de abrir pastas e usar o Word continuam disponíveis. Cada pedido é independente, sem histórico de conversa.</p>
       </section>
       <section class="grupo">
@@ -632,6 +648,7 @@
 <script src="frames.js"></script>
 <script src="estudio.js"></script>
 <script src="galeria.js"></script>
+<script src="criar.js"></script>
 <script src="vozes.js"></script>
 </body>
 </html>

@@ -51,9 +51,10 @@ namespace Bella {
                     Reply imagem;
                     using(var c=cliente()) imagem=await c.GerarImagem(promptImagem);
                     if(continuar!=null && !continuar()) throw new OperationCanceledException();
-                    imagem.CodigoVoz="imagem_pronta";
+                    imagem.CodigoVoz="imagem_fila";
+                    imagem.texto=(imagem.texto ?? "Pedido de imagem enviado.")+" Ela aparece na Galeria quando ficar pronta.";
                     if(resultado!=null) resultado(imagem);
-                    Tempos["Imagem Grok"]=relogio.ElapsedMilliseconds;
+                    Tempos["Imagem"]=relogio.ElapsedMilliseconds;
                     imagemTerminou=true;
                     if(GerandoImagem!=null) GerandoImagem(false,null);
                     return await VozLocal(imagem,cliente);
