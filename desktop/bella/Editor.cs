@@ -91,6 +91,39 @@ namespace Bella {
             if(volume.HasValue) p.som[indice].volume=Math.Max(0,Math.Min(2,volume.Value));
             if(mudo.HasValue) p.som[indice].mudo=mudo.Value;
         }
+        static double DuracaoDaFonte(ProjetoEdicao p,string arquivo) {
+            FonteEdicao f; return p.fontes.TryGetValue(arquivo,out f) ? f.duracao : Double.MaxValue;
+        }
+        /// <summary>Puxar a borda de um trecho da imagem: encurta ou estica (até onde o vídeo original vai). O resto encosta.</summary>
+        public static void ApararImagem(ProjetoEdicao p,int indice,double ini,double fim) {
+            if(indice<0 || indice>=p.imagem.Count) throw new InvalidOperationException("Esse trecho da imagem não existe mais.");
+            if(Double.IsNaN(ini) || Double.IsNaN(fim)) throw new InvalidOperationException("Ajuste inválido.");
+            var c=p.imagem[indice];
+            ini=Math.Max(0,ini); fim=Math.Min(DuracaoDaFonte(p,c.arquivo),fim);
+            if(fim-ini<0.1) throw new InvalidOperationException("O trecho ficaria curto demais.");
+            c.ini=ini; c.fim=fim;
+        }
+        /// <summary>Puxar a borda de um clipe de som: encurta ou estica; `pos` é onde ele começa na linha do tempo.</summary>
+        public static void ApararSom(ProjetoEdicao p,int indice,double ini,double fim,double pos) {
+            if(indice<0 || indice>=p.som.Count) throw new InvalidOperationException("Esse clipe de som não existe mais.");
+            if(Double.IsNaN(ini) || Double.IsNaN(fim) || Double.IsNaN(pos)) throw new InvalidOperationException("Ajuste inválido.");
+            var c=p.som[indice];
+            ini=Math.Max(0,ini); fim=Math.Min(DuracaoDaFonte(p,c.arquivo),fim);
+            if(fim-ini<0.1) throw new InvalidOperationException("O clipe ficaria curto demais.");
+            c.ini=ini; c.fim=fim; c.pos=Math.Max(0,pos);
+        }
+        /// <summary>Arrastar um trecho da imagem para outro lugar da fila (a imagem não tem buracos: os trechos trocam de ordem).</summary>
+        public static void MoverImagem(ProjetoEdicao p,int de,int para) {
+            if(de<0 || de>=p.imagem.Count) throw new InvalidOperationException("Esse trecho da imagem não existe mais.");
+            para=Math.Max(0,Math.Min(p.imagem.Count-1,para));
+            if(de==para) return;
+            var c=p.imagem[de]; p.imagem.RemoveAt(de); p.imagem.Insert(para,c);
+        }
+        public static void ApagarImagem(ProjetoEdicao p,int indice) {
+            if(indice<0 || indice>=p.imagem.Count) throw new InvalidOperationException("Esse trecho da imagem não existe mais.");
+            if(p.imagem.Count==1) throw new InvalidOperationException("A imagem precisa de pelo menos um trecho.");
+            p.imagem.RemoveAt(indice);
+        }
         /// <summary>Encaixa no fim das trilhas o trecho novo [de,ate] de um vídeo que voltou do servidor (anterior + novo).</summary>
         public static void EncaixarTrecho(ProjetoEdicao p,string arquivo,double de,double ate,bool temSom) {
             if(ate-de<Minimo) return;
@@ -321,6 +354,12 @@ namespace Bella {
                         if(!imagem && !som) throw new InvalidOperationException("Escolha cortar a imagem, o som ou os dois.");
                         Mudar(p=> { if(som) Edicao.CortarSom(p,a,b); if(imagem) Edicao.CortarImagem(p,a,b); });
                         break; }
+                    case "editor_aparar": {
+                        int i=Vista.Inteiro(d,"i") ?? -1; double ini=Numero(d,"ini"), fim=Numero(d,"fim"), pos=Numero(d,"pos");
+                        if(Vista.Texto(d,"trilha")=="imagem") Mudar(p=>Edicao.ApararImagem(p,i,ini,fim)); else Mudar(p=>Edicao.ApararSom(p,i,ini,fim,pos));
+                        break; }
+                    case "editor_mover_imagem": Mudar(p=>Edicao.MoverImagem(p,Vista.Inteiro(d,"de") ?? -1,Vista.Inteiro(d,"para") ?? 0)); break;
+                    case "editor_apagar_imagem": Mudar(p=>Edicao.ApagarImagem(p,Vista.Inteiro(d,"i") ?? -1)); break;
                     case "editor_mover_som": Mudar(p=>Edicao.MoverSom(p,Vista.Inteiro(d,"i") ?? -1,Numero(d,"pos"))); break;
                     case "editor_som": Mudar(p=>Edicao.AjustarSom(p,Vista.Inteiro(d,"i") ?? -1,d.ContainsKey("volume") ? (double?)Numero(d,"volume") : null,Vista.Logico(d,"mudo"),Vista.Logico(d,"apagar")==true)); break;
                     case "editor_desfazer":

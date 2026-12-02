@@ -249,3 +249,13 @@
 .ed-acoes { align-items: center; }
 .ed-acoes small { flex: 1; min-width: 0; text-align: center; }
 .ed-acoes .btn.pri { flex: 0 0 auto; min-width: 130px; }
+/* trechos que se pegam com a mão: alças nas bordas (encurtar e esticar) e o meio para mover */
+.ed-clipe { display: flex; align-items: center; padding: 0; cursor: grab; touch-action: none; }
+.ed-clipe.arrastando { cursor: grabbing; opacity: .8; z-index: 2; }
+.ed-rotulo { flex: 1; min-width: 0; padding: 0 4px; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+.ed-alca { flex: 0 0 9px; align-self: stretch; cursor: ew-resize; background: rgba(28,21,12,.28); position: relative; }
+.ed-alca::after { content: ""; position: absolute; top: 30%; bottom: 30%; left: 3px; width: 3px; border-left: 1px solid rgba(28,21,12,.7); border-right: 1px solid rgba(28,21,12,.7); }
+.ed-alca:hover { background: rgba(28,21,12,.5); }
+.ed-alca.esq { border-radius: 6px 0 0 6px; } .ed-alca.dir { border-radius: 0 6px 6px 0; }
+.ed-clipe.imagem.escolhido { box-shadow: 0 0 0 2px var(--tinta); }
+.ed-som-painel span { color: var(--suave); font-size: 12px; flex: 1; min-width: 0; }

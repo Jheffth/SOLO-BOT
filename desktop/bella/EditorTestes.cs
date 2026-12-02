@@ -43,6 +43,23 @@ namespace Bella {
             Edicao.AjustarSom(p,1,null,null,true); Check(p.som.Count==1,"apagar um clipe de som");
             Check(Recusa(()=>Edicao.MoverSom(p,5,1)) && Recusa(()=>Edicao.AjustarSom(p,-1,1,null,false)),"clipe inexistente e recusado");
 
+            // ── Puxar as bordas e mover os trechos, como se faz com a mão na trilha ──
+            p=Novo();
+            Edicao.ApararImagem(p,0,0,5);                         // encurta a imagem pela borda direita: a música continua inteira
+            Check(Perto(Edicao.DuracaoImagem(p),5) && p.som.Count==1 && Perto(p.som[0].fim,10) && Perto(Edicao.Duracao(p),10),"imagem encurtada pela borda; o som fica inteiro");
+            Edicao.ApararImagem(p,0,0,8); Check(Perto(p.imagem[0].fim,8),"a borda estica de volta o que foi tirado");
+            Edicao.ApararImagem(p,0,-3,99); Check(Perto(p.imagem[0].ini,0) && Perto(p.imagem[0].fim,10),"a borda nao passa do video original");
+            Check(Recusa(()=>Edicao.ApararImagem(p,0,4,4.05)) && Recusa(()=>Edicao.ApararImagem(p,3,0,1)) && Recusa(()=>Edicao.ApararImagem(p,0,Double.NaN,1)),"ajuste invalido da imagem e recusado");
+            Edicao.ApararSom(p,0,2,9,2); Check(Perto(p.som[0].ini,2) && Perto(p.som[0].fim,9) && Perto(p.som[0].pos,2),"clipe de som encurtado pelas bordas");
+            Edicao.ApararSom(p,0,-1,50,-4); Check(Perto(p.som[0].ini,0) && Perto(p.som[0].fim,10) && Perto(p.som[0].pos,0),"som nao passa do original nem do zero");
+            Check(Recusa(()=>Edicao.ApararSom(p,0,1,1.01,0)) && Recusa(()=>Edicao.ApararSom(p,9,0,1,0)),"ajuste invalido do som e recusado");
+            Edicao.CortarImagem(p,3,4);                           // dois trechos: [0,3] e [4,10]
+            Edicao.MoverImagem(p,1,0);
+            Check(Perto(p.imagem[0].ini,4) && Perto(p.imagem[1].fim,3) && Perto(Edicao.DuracaoImagem(p),9),"trecho da imagem arrastado para antes do outro");
+            Edicao.MoverImagem(p,0,99); Check(Perto(p.imagem[1].ini,4),"mover alem do fim vai para o fim");
+            Edicao.ApagarImagem(p,0); Check(p.imagem.Count==1 && Perto(p.imagem[0].ini,4),"apagar um trecho da imagem");
+            Check(Recusa(()=>Edicao.ApagarImagem(p,0)) && Recusa(()=>Edicao.MoverImagem(p,5,0)),"a imagem nao fica vazia");
+
             // ── Limites ──
             p=Novo();
             Check(Recusa(()=>Edicao.CortarImagem(p,3,3.01)) && Recusa(()=>Edicao.CortarImagem(p,Double.NaN,2)),"corte sem tamanho e recusado");
