@@ -374,7 +374,13 @@
   const trilhas = $("ed-trilhas");
   const buscar = e => { const faixa = $("ed-imagem").getBoundingClientRect(); irPara((e.clientX - faixa.left) / faixa.width * escala); botoes(); };
   let buscando = false;
-  trilhas.addEventListener("pointerdown", e => { if (!p || e.target.closest(".ed-clipe") || e.target.closest(".ed-flutua")) return; buscando = true; trilhas.setPointerCapture(e.pointerId); buscar(e); });
+  trilhas.addEventListener("pointerdown", e => {
+    if (!p || e.target.closest(".ed-clipe") || e.target.closest(".ed-flutua")) return;
+    // num espaço vazio a agulha vai até o ponto, mas o ponteiro não é capturado: com a captura, o clique iria para a
+    // área das linhas e o espaço nunca seria escolhido
+    if (e.target.closest(".ed-espaco")) return buscar(e);
+    buscando = true; trilhas.setPointerCapture(e.pointerId); buscar(e);
+  });
   trilhas.addEventListener("pointermove", e => { if (buscando) buscar(e); });
   trilhas.addEventListener("pointerup", () => { buscando = false; });
   document.addEventListener("keydown", e => {
