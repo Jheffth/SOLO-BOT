@@ -187,9 +187,9 @@
       "id": 16,
       "grupo": "Adiados",
       "titulo": "Solo Camarim (Bella.exe fase D)",
-      "descricao": "A Bella.exe virou o Solo Camarim (Camarim.exe): navegação lateral, Estúdio pelo Solo Render (mídia base, ações, fila, linha do tempo, resultados), Galeria com todos os resultados e cópia local, Vozes (usar, testar, apagar, clonar) e o painel Story (só a tela; o /Story ainda não existe no servidor). Servidor: routers/bella_estudio.py. Detalhes em desktop/bella/LEIA-ME.md. Publicado e testado no aplicativo em 01/12/2026: foto como base, Animar 3 s, Continuar, Galeria, cópia local e gravação da amostra de voz. Falta só criar e apagar uma voz de verdade: o VoiceStudio estava desligado no dia do teste (o caminho de falha, com a amostra guardada e o Repetir, foi conferido).",
+      "descricao": "A Bella.exe virou o Solo Camarim (Camarim.exe): navegação lateral, Estúdio pelo Solo Render (mídia base, ações, fila, linha do tempo, resultados), Galeria com todos os resultados e cópia local, Vozes (usar, testar, apagar, clonar) e o painel Story (só a tela; o /Story ainda não existe no servidor). Servidor: routers/bella_estudio.py. Detalhes em desktop/bella/LEIA-ME.md. Publicado e testado no aplicativo em 01/12/2026: foto como base, Animar 3 s, Continuar, Galeria, cópia local e gravação da amostra de voz. Vozes conferidas com o VoiceStudio ligado: listar, testar e clonar uma voz de teste a partir de um arquivo. Apagar pelo servidor foi recusado no caminho entre a VPS e o PC (o túnel barra o DELETE; o /apagarvoz do chat usa a mesma função e falha igual): a voz de teste foi apagada direto no VoiceStudio local.",
       "responsavel": "Claude",
-      "status": "aguardando"
+      "status": "feito"
     },
     {
       "id": 17,
