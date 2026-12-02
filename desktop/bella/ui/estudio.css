@@ -296,3 +296,6 @@
 .ed-confirma span { flex: 1 1 320px; min-width: 0; }
 .ed-acoes .btn.pri { flex: 0 0 auto; }
 .midia-selo.rascunho { background: rgba(244,237,228,.92); }
+.ed-rasc-lista::-webkit-scrollbar { width: 8px; }
+.ed-rasc-lista::-webkit-scrollbar-thumb { background: rgba(255,244,230,.12); border-radius: 8px; }
+.ed-rasc-lista::-webkit-scrollbar-track { background: transparent; }
