@@ -58,9 +58,9 @@ pose, outfit, framing or background*.
 
 ## Servidor
 
-Para a foto chegar como image 2, `fila_render._cortar` precisa guardar a foto do rosto como `ref1` da etapa
-`quadro_corte` (a mesma que o `_por_rosto` usa: `rosto_do_video(db, video)`). Enquanto não manda, o agente repete o
-quadro em `ref1` e o resultado é o da coluna "sem foto" com a frase fixa.
+`fila_render._cortar` guarda a foto do rosto como `ref1` da etapa `quadro_corte` (a mesma que o `_por_rosto` usa:
+`rosto_do_video(db, video)`). Sem foto (apagada), o agente repete o quadro em `ref1` e o resultado é o da coluna
+"sem foto" com a frase fixa.
 
 ## Depois de mudar
 
