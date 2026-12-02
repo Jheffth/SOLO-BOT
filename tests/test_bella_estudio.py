@@ -1,0 +1,348 @@
+"""Solo Camarim: Estúdio e Galeria do Solo Render pelo app de desktop (routers/bella_estudio.py)."""
+from datetime import datetime
+from pathlib import Path
+from urllib.parse import quote
+
+import pytest
+
+import config
+from canais import midia
+from database import Conta, RenderPedido, SessionLocal
+from nucleo import fila_render, models
+from routers import bella_estudio
+
+JPEG = b"\xff\xd8\xff" + b"0" * 64
+MP4 = b"\x00\x00\x00\x18ftypmp42" + b"0" * 64
+
+
+@pytest.fixture(autouse=True)
+def _ambiente(monkeypatch, tmp_path):
+    monkeypatch.setattr(config, "RENDER_TOKEN", "tok-render")
+    monkeypatch.setattr(config, "RENDER_DIR", str(tmp_path / "render"))
+    from nucleo import grok
+    monkeypatch.setattr(grok, "gerar", lambda *a, **k: None)
+    bella_estudio._JANELAS.clear()
+
+
+def _conta(cliente, email, usuario):
+    r = cliente.post("/api/auth/cadastro", json={"nome": usuario, "usuario": usuario, "email": email, "senha": "senha-forte-1"})
+    assert r.status_code == 200, r.text
+    chave = cliente.post("/api/conta/bella").json()["chave"]
+    cliente.post("/api/auth/sair")
+    db = SessionLocal()
+    try:
+        return db.query(Conta).filter(Conta.usuario == usuario).one().id, {"X-Bella-Chave": chave}
+    finally:
+        db.close()
+
+
+@pytest.fixture()
+def admin(cliente):
+    cid, h = _conta(cliente, "arquiteto@solo.dev", "arq")
+    db = SessionLocal()
+    db.get(Conta, cid).render_auto = True
+    db.commit()
+    db.close()
+    return cliente, h, cid
+
+
+def _pronto(conta_id, comando="fotoedit", tipo="imagem", conteudo=JPEG, mime="image/jpeg", **campos):
+    """Um resultado pronto, com arquivo, como o agente do PC deixaria."""
+    db = SessionLocal()
+    try:
+        p = RenderPedido(conta_id=conta_id, workflow=campos.pop("workflow", "edicao"), comando=comando, tipo=tipo,
+                         prompt_solo_id="", usuario_solo_id="", titulo=campos.pop("titulo", comando), positivo="x",
+                         status="pronto", progresso=100, concluido_em=datetime.utcnow(), **campos)
+        db.add(p)
+        db.flush()
+        fila_render._guardar(p, conteudo, mime)
+        db.commit()
+        return p.id
+    finally:
+        db.close()
+
+
+ROTAS = [("get", "/api/bella/estudio/estado", None), ("get", "/api/bella/estudio/resultados", None),
+         ("get", "/api/bella/estudio/arquivo/1", None), ("post", "/api/bella/estudio/base", None),
+         ("post", "/api/bella/estudio/acao", {"comando": "fotoedit", "texto": "sentada"}),
+         ("post", "/api/bella/estudio/pessoa", None), ("post", "/api/bella/estudio/video-base", {"id": 1}),
+         ("post", "/api/bella/estudio/cancelar", {"id": 1}), ("post", "/api/bella/estudio/autorender", {}),
+         ("post", "/api/bella/estudio/modelo", {"id": None})]
+
+
+def _chamar(cliente, metodo, rota, corpo, headers):
+    if metodo == "get":
+        return cliente.get(rota, headers=headers)
+    if corpo is None:
+        return cliente.post(rota, content=JPEG, headers={**headers, "Content-Type": "image/jpeg"})
+    return cliente.post(rota, json=corpo, headers=headers)
+
+
+@pytest.mark.parametrize("metodo,rota,corpo", ROTAS)
+def test_toda_rota_exige_chave_valida_e_conta_admin(cliente, metodo, rota, corpo):
+    assert _chamar(cliente, metodo, rota, corpo, {}).status_code == 401
+    assert _chamar(cliente, metodo, rota, corpo, {"X-Bella-Chave": "bella_" + "x" * 43}).status_code == 401
+    _, comum = _conta(cliente, "comum@solo.dev", "comum")
+    r = _chamar(cliente, metodo, rota, corpo, comum)
+    assert r.status_code == 403 and "administradora" in r.json()["detail"]
+    db = SessionLocal()
+    assert db.query(RenderPedido).count() == 0
+    db.close()
+
+
+def test_estado_vazio_e_depois_com_base_fila_e_resultados(admin):
+    c, h, cid = admin
+    e = c.get("/api/bella/estudio/estado", headers=h).json()
+    assert e["base"] is None and e["video_base"] is None and e["fila"] == [] and e["linha_do_tempo"] == []
+    assert e["autorender"] is True and e["servidor_pronto"] is True
+    assert e["modelo"] == {"id": None, "nome": "Bella (Legado)", "erro": None}
+    assert e["duracao"] == {"min": config.RENDER_VIDEO_MIN_S, "max": config.RENDER_VIDEO_MAX_S,
+                            "padrao": config.RENDER_VIDEO_PADRAO_S}
+    foto = _pronto(cid, titulo="sentada no balcão")
+    _pronto(cid, comando="quadro", workflow="quadro")            # interno: nunca aparece
+    r = c.post("/api/bella/estudio/acao", json={"comando": "animafoto", "texto": "!ela sorri", "duracao": 3}, headers=h).json()
+    assert r["ok"] and r["pedido"]["comando"] == "animafoto" and r["pedido"]["duracao"] == 3 and "*" not in r["texto"]
+    e = c.get("/api/bella/estudio/estado", headers=h).json()
+    assert e["base"]["id"] == foto and e["base"]["tem_arquivo"]
+    assert [p["id"] for p in e["fila"]] == [r["pedido"]["id"]] and e["fila"][0]["estimado_s"] is None
+    assert [p["id"] for p in e["resultados"]] == [foto]
+
+
+def test_tempo_estimado_e_a_media_do_mesmo_comando_e_duracao(admin):
+    c, h, cid = admin
+    _pronto(cid)
+    for segundos, duracao in ((100, 6), (200, 6), (900, 10)):
+        _pronto(cid, comando="animafoto", tipo="video", conteudo=MP4, mime="video/mp4", workflow="video_ref",
+                duracao=duracao, video_total=duracao, segundos=segundos)
+    db = SessionLocal()
+    db.get(Conta, cid).render_video_id = None
+    db.commit()
+    db.close()
+    novo = c.post("/api/bella/estudio/acao", json={"comando": "animafoto", "texto": "!ela acena", "duracao": 6}, headers=h).json()
+    assert novo["ok"]
+    db = SessionLocal()
+    p = db.get(RenderPedido, novo["pedido"]["id"])
+    p.status, p.progresso = "rodando", 50
+    db.commit()
+    db.close()
+    item = c.get("/api/bella/estudio/estado", headers=h).json()["fila"][0]
+    assert item["estimado_s"] == 150 and item["restante_s"] == 75
+
+
+@pytest.mark.parametrize("comando", ["animafoto", "estender", "fotoedit"])
+def test_animar_estender_e_editar_exigem_texto(admin, comando):
+    c, h, cid = admin
+    _pronto(cid)
+    r = c.post("/api/bella/estudio/acao", json={"comando": comando, "texto": "  ", "duracao": 6}, headers=h).json()
+    assert r["ok"] is False and r["pedido"] is None and r["texto"].startswith("Diga")
+
+
+def test_acao_monta_a_duracao_como_o_chat_e_recusa_comando_de_fora(admin, monkeypatch):
+    c, h, cid = admin
+    visto = []
+    monkeypatch.setattr(fila_render, "pedir", lambda db, conta, canal, comando, texto: visto.append((canal, comando, texto)) or "ok")
+    c.post("/api/bella/estudio/acao", json={"comando": "continuar", "texto": "", "duracao": 8}, headers=h)
+    c.post("/api/bella/estudio/acao", json={"comando": "corte", "texto": "close no rosto"}, headers=h)
+    c.post("/api/bella/estudio/acao", json={"comando": "fotoedit", "texto": "de vestido", "duracao": 8}, headers=h)
+    assert visto == [("bella", "continuar", "8s"), ("bella", "corte", "close no rosto"), ("bella", "fotoedit", "de vestido")]
+    assert c.post("/api/bella/estudio/acao", json={"comando": "removeroupa", "texto": "tudo"}, headers=h).status_code == 422
+    assert c.post("/api/bella/estudio/acao", json={"comando": "render", "texto": "cancelar 1"}, headers=h).status_code == 422
+
+
+def test_termo_de_menor_e_recusado_pelo_filtro_do_fila_render(admin):
+    c, h, cid = admin
+    _pronto(cid)
+    r = c.post("/api/bella/estudio/acao", json={"comando": "fotoedit", "texto": "uma menina de 12 anos"}, headers=h).json()
+    assert r["ok"] is False and "menor de idade" in r["texto"]
+    r = c.post("/api/bella/estudio/base", content=MP4, headers={**h, "Content-Type": "video/mp4",
+                                                                 "X-Bella-Descricao": quote("uma criança brincando")}).json()
+    assert r["ok"] is False and "menor de idade" in r["texto"]
+    db = SessionLocal()
+    assert db.query(RenderPedido).filter(RenderPedido.status != "pronto").count() == 0
+    assert db.query(RenderPedido).filter(RenderPedido.tipo == "video").count() == 0
+    db.close()
+
+
+def test_foto_e_video_enviados_viram_as_bases(admin):
+    c, h, cid = admin
+    r = c.post("/api/bella/estudio/base", content=JPEG, headers={**h, "Content-Type": "image/jpeg"}).json()
+    assert r["ok"] and r["pedido"]["comando"] == "base"
+    r = c.post("/api/bella/estudio/base", content=MP4, headers={
+        **h, "Content-Type": "video/mp4", "X-Bella-Descricao": quote("ela dança na sala, câmera parada")}).json()
+    assert r["ok"] and r["pedido"]["comando"] == "video_base" and r["pedido"]["titulo"] == "ela dança na sala, câmera parada"
+    e = c.get("/api/bella/estudio/estado", headers=h).json()
+    assert e["base"]["comando"] == "base" and e["video_base"]["id"] == r["pedido"]["id"]
+    assert [(p["id"], p["base"]) for p in e["linha_do_tempo"]] == [(r["pedido"]["id"], True)]
+    assert e["resultados"] == []                                  # o que foi enviado não é resultado
+    ruim = c.post("/api/bella/estudio/base", content=b"MZ" + b"0" * 30, headers={**h, "Content-Type": "image/jpeg"}).json()
+    assert ruim["ok"] is False and "JPG, PNG ou WebP" in ruim["texto"]
+    assert c.post("/api/bella/estudio/base", content=b"", headers={**h, "Content-Type": "image/jpeg"}).status_code == 422
+
+
+def test_video_acima_do_limite_e_recusado_antes_de_guardar(admin, monkeypatch):
+    c, h, cid = admin
+    monkeypatch.setattr(midia, "VIDEO_MAX", 40)
+    r = c.post("/api/bella/estudio/base", content=MP4, headers={**h, "Content-Type": "video/mp4"})
+    assert r.status_code == 413 and "passa de" in r.json()["detail"]
+    db = SessionLocal()
+    assert db.query(RenderPedido).count() == 0
+    db.close()
+    assert not Path(config.RENDER_DIR).exists()
+
+
+def test_pessoa_usa_o_addperson_com_a_foto_e_o_texto(admin, monkeypatch):
+    c, h, cid = admin
+    visto = []
+    monkeypatch.setattr(fila_render, "adicionar_pessoa",
+                        lambda db, conta, canal, conteudo, mime, pedido="": visto.append((canal, conteudo, mime, pedido)) or "👥 na fila")
+    r = c.post("/api/bella/estudio/pessoa", content=JPEG, headers={**h, "Content-Type": "image/jpg",
+                                                                   "X-Bella-Texto": quote("sentado ao lado dela no sofá")})
+    assert r.status_code == 200 and r.json()["texto"] == "👥 na fila"
+    assert visto == [("bella", JPEG, "image/jpeg", "sentado ao lado dela no sofá")]
+
+
+def test_linha_do_tempo_segue_a_corrente_e_clicar_troca_o_video_base(admin):
+    c, h, cid = admin
+    foto = _pronto(cid)
+    video = dict(tipo="video", conteudo=MP4, mime="video/mp4", workflow="video_ref")
+    a = _pronto(cid, comando="animafoto", base_id=foto, duracao=6, video_total=6, **video)
+    b = _pronto(cid, comando="estender", base_id=a, duracao=6, video_total=12, **video)
+    outro = _pronto(cid, comando="animafoto", base_id=foto, duracao=3, video_total=3, **video)
+    db = SessionLocal()
+    db.get(Conta, cid).render_video_id = b
+    db.commit()
+    db.close()
+    linha = c.get("/api/bella/estudio/estado", headers=h).json()["linha_do_tempo"]
+    assert [(p["id"], p["comando"], p["video_total"], p["base"]) for p in linha] == [
+        (a, "animafoto", 6, False), (b, "estender", 12, True)]
+    r = c.post("/api/bella/estudio/video-base", json={"id": a}, headers=h).json()
+    assert r["ok"] and "voltou a ser o vídeo base" in r["texto"]
+    linha = c.get("/api/bella/estudio/estado", headers=h).json()["linha_do_tempo"]
+    assert [(p["id"], p["base"]) for p in linha] == [(a, True)]
+    assert c.post("/api/bella/estudio/video-base", json={"id": foto}, headers=h).json()["ok"] is False
+    assert outro not in [p["id"] for p in linha]
+
+
+def test_cancelar_so_o_proprio_pedido_aberto(admin, cliente):
+    c, h, cid = admin
+    _pronto(cid)
+    pid = c.post("/api/bella/estudio/acao", json={"comando": "fotoedit", "texto": "!de vestido"}, headers=h).json()["pedido"]["id"]
+    db = SessionLocal()
+    outra = Conta(nome="Outra", usuario="outra", senha_hash="x", admin=True)
+    db.add(outra)
+    db.flush()
+    alheio = RenderPedido(conta_id=outra.id, workflow="edicao", comando="fotoedit", prompt_solo_id="", usuario_solo_id="", positivo="x")
+    db.add(alheio)
+    db.commit()
+    alheio_id = alheio.id
+    db.close()
+    assert c.post("/api/bella/estudio/cancelar", json={"id": alheio_id}, headers=h).json()["ok"] is False
+    r = c.post("/api/bella/estudio/cancelar", json={"id": pid}, headers=h).json()
+    assert r["ok"] and "cancelado" in r["texto"]
+    assert c.post("/api/bella/estudio/cancelar", json={"id": pid}, headers=h).json()["ok"] is True   # já estava cancelado
+    db = SessionLocal()
+    assert db.get(RenderPedido, alheio_id).status == "pendente" and db.get(RenderPedido, pid).status == "cancelado"
+    db.close()
+    assert c.get("/api/bella/estudio/estado", headers=h).json()["fila"] == []
+
+
+def test_autorender_alterna_liga_e_desliga(admin):
+    c, h, cid = admin
+    assert c.post("/api/bella/estudio/autorender", json={}, headers=h).json()["ligado"] is False
+    assert c.post("/api/bella/estudio/autorender", json={"ligado": True}, headers=h).json()["ligado"] is True
+    assert c.post("/api/bella/estudio/autorender", json={"ligado": True}, headers=h).json()["ligado"] is True
+    r = c.post("/api/bella/estudio/autorender", json={"ligado": False}, headers=h).json()
+    assert r["ligado"] is False and "desligada" in r["texto"]
+    assert c.get("/api/bella/estudio/estado", headers=h).json()["autorender"] is False
+
+
+def test_modelo_mostra_e_troca_pela_mesma_escolha_do_models(admin, monkeypatch):
+    c, h, cid = admin
+    escolhas = []
+    catalogo = [{"id": "m-1", "nome": "Bella", "classificacao": "adulto"}, {"id": "m-2", "nome": "Luna", "classificacao": "geral"}]
+    monkeypatch.setattr(models, "catalogo", lambda conta: catalogo)
+    monkeypatch.setattr(models, "pacote", lambda conta, ident, fresco=False: {"nome": {"m-1": "Bella", "m-2": "Luna"}[ident]})
+
+    def escolher(db, conta, ident):
+        if ident == "m-9":
+            raise models.ErroModels("Esse modelo ainda não possui uma voz principal ativa.")
+        escolhas.append(ident)
+        from database import gravar_config
+        gravar_config(db, "models_selecao:" + str(conta.id), ident or "")
+    monkeypatch.setattr(models, "escolher", escolher)
+    e = c.get("/api/bella/estudio/estado?modelos=1", headers=h).json()["modelo"]
+    assert e["id"] is None and e["catalogo"] == [{"id": "m-1", "nome": "Bella"}, {"id": "m-2", "nome": "Luna"}]
+    r = c.post("/api/bella/estudio/modelo", json={"id": "m-2"}, headers=h).json()
+    assert r["modelo"] == {"id": "m-2", "nome": "Luna", "erro": None} and escolhas == ["m-2"]
+    assert "catalogo" not in c.get("/api/bella/estudio/estado", headers=h).json()["modelo"]
+    ruim = c.post("/api/bella/estudio/modelo", json={"id": "m-9"}, headers=h)
+    assert ruim.status_code == 503 and "voz principal" in ruim.json()["detail"]
+    assert c.post("/api/bella/estudio/modelo", json={"id": "../x"}, headers=h).status_code == 422
+    assert c.post("/api/bella/estudio/modelo", json={"id": None}, headers=h).json()["modelo"]["id"] is None
+
+
+def test_models_fora_do_ar_nao_derruba_o_estado(admin, monkeypatch):
+    c, h, cid = admin
+
+    def cair(conta_id):
+        raise models.ErroModels("Não consegui conectar ao Models.")
+    monkeypatch.setattr(models, "selecionado", cair)
+    monkeypatch.setattr(fila_render, "_selecionado", lambda conta: None)
+    e = c.get("/api/bella/estudio/estado?modelos=1", headers=h)
+    assert e.status_code == 200 and e.json()["modelo"]["erro"].startswith("Não consegui") and e.json()["modelo"]["catalogo"] == []
+
+
+def test_resultados_paginados_com_filtros_e_sem_os_internos(admin):
+    c, h, cid = admin
+    fotos = [_pronto(cid, comando=cmd, workflow=wf, modelo_id=mod)
+             for cmd, wf, mod in (("modelo", "modelo", None), ("fotoedit", "edicao", "m-1"), ("cosplay", "edicao", "m-2"))]
+    video = _pronto(cid, comando="animafoto", tipo="video", conteudo=MP4, mime="video/mp4", workflow="video_ref", modelo_id="m-1")
+    for interno in fila_render.INTERNOS:
+        _pronto(cid, comando=interno, workflow="quadro")
+    _pronto(cid, comando="base", workflow="upload")
+    _pronto(cid, comando="base", workflow="models")
+    db = SessionLocal()
+    db.add(RenderPedido(conta_id=cid, workflow="edicao", comando="fotoedit", prompt_solo_id="", usuario_solo_id="", positivo="x"))
+    db.commit()
+    db.close()
+
+    def ids(**filtros):
+        return [p["id"] for p in c.get("/api/bella/estudio/resultados", params=filtros, headers=h).json()["itens"]]
+    assert ids() == [video] + fotos[::-1]
+    assert ids(tipo="video") == [video] and ids(tipo="imagem") == fotos[::-1]
+    assert ids(modelo="m-1") == [video, fotos[1]] and ids(modelo="-") == [fotos[0]]
+    pagina = c.get("/api/bella/estudio/resultados", params={"limite": 2}, headers=h).json()
+    assert [p["id"] for p in pagina["itens"]] == [video, fotos[2]] and pagina["tem_mais"] is True
+    resto = c.get("/api/bella/estudio/resultados", params={"limite": 2, "antes": fotos[2]}, headers=h).json()
+    assert [p["id"] for p in resto["itens"]] == [fotos[1], fotos[0]] and resto["tem_mais"] is False
+    assert c.get("/api/bella/estudio/resultados", params={"tipo": "audio"}, headers=h).status_code == 422
+
+
+def test_arquivo_so_da_propria_conta(admin):
+    c, h, cid = admin
+    meu = _pronto(cid)
+    video = _pronto(cid, comando="animafoto", tipo="video", conteudo=MP4, mime="video/mp4", workflow="video_ref")
+    db = SessionLocal()
+    outra = Conta(nome="Outra", usuario="outra", senha_hash="x", admin=True)
+    db.add(outra)
+    db.commit()
+    outra_id = outra.id
+    db.close()
+    alheio = _pronto(outra_id)
+    r = c.get(f"/api/bella/estudio/arquivo/{meu}", headers=h)
+    assert r.status_code == 200 and r.content == JPEG and r.headers["content-type"] == "image/jpeg"
+    assert "no-store" in r.headers["cache-control"]
+    assert c.get(f"/api/bella/estudio/arquivo/{video}", headers=h).headers["content-type"] == "video/mp4"
+    assert c.get(f"/api/bella/estudio/arquivo/{alheio}", headers=h).status_code == 404
+    assert c.get("/api/bella/estudio/arquivo/9999", headers=h).status_code == 404
+    Path(config.RENDER_DIR, str(cid), f"{meu}.jpg").unlink()
+    apagado = c.get(f"/api/bella/estudio/arquivo/{meu}", headers=h)
+    assert apagado.status_code == 404 and "saiu do servidor" in apagado.json()["detail"]
+
+
+def test_limite_de_pedidos_por_minuto(admin):
+    c, h, cid = admin
+    for _ in range(40):
+        assert c.post("/api/bella/estudio/autorender", json={"ligado": True}, headers=h).status_code == 200
+    assert c.post("/api/bella/estudio/autorender", json={"ligado": True}, headers=h).status_code == 429
+    assert c.get("/api/bella/estudio/estado", headers=h).status_code == 200      # a consulta não entra no limite

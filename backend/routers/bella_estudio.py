@@ -1,0 +1,293 @@
+# -*- coding: utf-8 -*-
+"""Solo Camarim (o app de desktop): Estúdio e Galeria do Solo Render.
+
+Só traduz a tela para as funções que já existem em nucleo/fila_render.py (as mesmas dos comandos do chat):
+nenhuma regra nova mora aqui. Todas as rotas pedem a chave do app (X-Bella-Chave) e a conta administradora.
+Uploads chegam em corpo binário (o vídeo pode ter 50 MB; JSON com base64 não cabe no cliente).
+"""
+import logging
+import re
+import time
+from typing import Literal, Optional
+from urllib.parse import unquote
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
+from sqlalchemy import func
+from sqlalchemy.orm import Session
+
+import config
+from canais import midia
+from database import Conta, RenderPedido, get_db
+from nucleo import fila_render
+from routers.atalho import _sem_marcacao
+from routers.bella import _autenticar
+
+router = APIRouter(prefix="/api/bella", tags=["solo camarim"])
+log = logging.getLogger("solobot.camarim")
+
+ACOES = ("animafoto", "estender", "continuar", "corte", "fotoedit")
+COM_DURACAO = ("animafoto", "estender", "continuar", "corte")
+FORA_DA_GALERIA = ("upload", "models")          # fotos e vídeos enviados ou copiados do Solo Models: não são resultados
+_MIMES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".mp4": "video/mp4"}
+_JANELAS = {}
+
+
+def admin_do_app(x_bella_chave: str = Header(""), db: Session = Depends(get_db)) -> Conta:
+    """A conta dona da chave do app; o Estúdio é só do Arquiteto, como o Solo Render no chat."""
+    conta = _autenticar(db, x_bella_chave)
+    if not conta.admin:
+        raise HTTPException(403, "O Estúdio é só da conta administradora, por enquanto.")
+    return conta
+
+
+def _limitar(conta: Conta) -> None:
+    agora = time.monotonic()
+    janela = [t for t in _JANELAS.get(conta.id, []) if agora - t < 60]
+    if len(janela) >= 40:
+        raise HTTPException(429, "Muitos pedidos. Espere um minuto.")
+    _JANELAS[conta.id] = janela + [agora]
+
+
+def _cabecalho(valor: str, limite: int) -> str:
+    """Texto que veio num cabeçalho (codificado com %XX, para não aparecer na URL nem nos registros de acesso)."""
+    try:
+        texto = unquote(valor or "", errors="strict")
+    except UnicodeDecodeError:
+        raise HTTPException(422, "Texto inválido.") from None
+    return re.sub(r"\s+", " ", texto).strip()[:limite]
+
+
+async def _corpo(request: Request, _conta: Conta = Depends(admin_do_app)) -> bytes:
+    """O corpo binário (só depois de conferir a chave), lido até o limite de vídeo do hub."""
+    limite = midia.VIDEO_MAX
+    declarado = request.headers.get("content-length", "")
+    if declarado.isdigit() and int(declarado) > limite:
+        raise HTTPException(413, f"O arquivo passa de {limite // 1048576} MB.")
+    partes, total = [], 0
+    async for parte in request.stream():
+        total += len(parte)
+        if total > limite:
+            raise HTTPException(413, f"O arquivo passa de {limite // 1048576} MB.")
+        partes.append(parte)
+    if not total:
+        raise HTTPException(422, "Faltou o arquivo.")
+    return b"".join(partes)
+
+
+def _mime(request: Request) -> str:
+    return (request.headers.get("content-type") or "").split(";")[0].strip().lower().replace("image/jpg", "image/jpeg")
+
+
+def _data(d) -> Optional[str]:
+    return d.isoformat() + "Z" if d else None
+
+
+def _item(p: Optional[RenderPedido]) -> Optional[dict]:
+    if not p:
+        return None
+    return {"id": p.id, "comando": p.comando or "modelo", "tipo": p.tipo or "imagem", "status": p.status,
+            "progresso": p.progresso or 0, "titulo": p.titulo or "", "duracao": p.duracao,
+            "video_total": fila_render._total(p) or None, "modelo_id": p.modelo_id or None, "erro": p.erro,
+            "seed": p.seed, "segundos": p.segundos, "tem_arquivo": bool(fila_render.caminho(p)),
+            "criado_em": _data(p.criado_em), "concluido_em": _data(p.concluido_em)}
+
+
+def _estimativa(db: Session, conta: Conta, p: RenderPedido) -> Optional[int]:
+    """Segundos previstos: a média dos pedidos prontos do mesmo comando e duração."""
+    filtros = [RenderPedido.conta_id == conta.id, RenderPedido.status == "pronto", RenderPedido.comando == p.comando,
+               RenderPedido.segundos.isnot(None), RenderPedido.segundos > 0]
+    filtros.append(RenderPedido.duracao == p.duracao if p.duracao else RenderPedido.duracao.is_(None))
+    media = db.query(func.avg(RenderPedido.segundos)).filter(*filtros).scalar()
+    return int(round(media)) if media else None
+
+
+def _na_fila(db: Session, conta: Conta, p: RenderPedido) -> dict:
+    item = _item(p)
+    total = _estimativa(db, conta, p)
+    item["estimado_s"] = total
+    item["restante_s"] = (None if total is None else
+                          max(1, round(total * (100 - (p.progresso or 0)) / 100)) if p.status == "rodando" else total)
+    return item
+
+
+def _resultados(db: Session, conta: Conta):
+    return db.query(RenderPedido).filter(RenderPedido.conta_id == conta.id, RenderPedido.status == "pronto",
+                                         RenderPedido.comando.notin_(fila_render.INTERNOS),
+                                         RenderPedido.workflow.notin_(FORA_DA_GALERIA))
+
+
+def _modelo(conta: Conta, com_catalogo: bool) -> dict:
+    """A modelo selecionada no Solo Models (a mesma seleção do /models) e, se pedido, as que dá para escolher."""
+    from nucleo import models
+    saida = {"id": None, "nome": "Bella (Legado)", "erro": None}
+    try:
+        ident = models.selecionado(conta.id)
+        if ident:
+            saida.update(id=ident, nome=(models.pacote(conta, ident).get("nome") or "modelo"))
+        if com_catalogo:
+            saida["catalogo"] = [{"id": m["id"], "nome": m["nome"]} for m in models.catalogo(conta)]
+    except models.ErroModels as erro:
+        saida["erro"] = str(erro)
+        if com_catalogo:
+            saida.setdefault("catalogo", [])
+    return saida
+
+
+def _novo_pedido(db: Session, conta: Conta, depois_de: int) -> Optional[RenderPedido]:
+    return (db.query(RenderPedido).filter(RenderPedido.conta_id == conta.id, RenderPedido.id > depois_de)
+            .order_by(RenderPedido.id.desc()).first())
+
+
+def _ultimo_id(db: Session, conta: Conta) -> int:
+    return db.query(func.max(RenderPedido.id)).filter(RenderPedido.conta_id == conta.id).scalar() or 0
+
+
+def _resposta(db: Session, conta: Conta, aviso: str, antes: int) -> dict:
+    """O aviso do fila_render (o mesmo texto do chat) e, se entrou algo novo, qual pedido."""
+    novo = _novo_pedido(db, conta, antes)
+    return {"ok": bool(novo), "texto": _sem_marcacao(aviso), "pedido": _item(novo)}
+
+
+# ── Estado e resultados ─────────────────────────────────────────────
+@router.get("/estudio/estado")
+def estado(modelos: bool = Query(default=False), conta: Conta = Depends(admin_do_app), db: Session = Depends(get_db)):
+    abertos = (db.query(RenderPedido).filter(RenderPedido.conta_id == conta.id,
+                                             RenderPedido.status.in_(fila_render.ESTADOS_ABERTOS))
+               .order_by(RenderPedido.criado_em, RenderPedido.id).all())
+    video = fila_render.video_base_atual(db, conta)
+    return {"base": _item(fila_render.base_atual(db, conta)), "video_base": _item(video),
+            "autorender": fila_render.ligado(conta), "servidor_pronto": bool(config.RENDER_TOKEN),
+            "modelo": _modelo(conta, modelos),
+            "fila": [_na_fila(db, conta, p) for p in abertos],
+            "linha_do_tempo": [{**_item(p), "base": bool(video and p.id == video.id)}
+                               for p in fila_render.corrente_do_video(db, conta)],
+            "resultados": [_item(p) for p in _resultados(db, conta).order_by(RenderPedido.id.desc()).limit(12)],
+            "duracao": {"min": config.RENDER_VIDEO_MIN_S, "max": config.RENDER_VIDEO_MAX_S,
+                        "padrao": config.RENDER_VIDEO_PADRAO_S}}
+
+
+@router.get("/estudio/resultados")
+def resultados(tipo: Literal["", "imagem", "video"] = "", modelo: str = Query(default="", max_length=64),
+               antes: int = Query(default=0, ge=0), limite: int = Query(default=30, ge=1, le=100),
+               conta: Conta = Depends(admin_do_app), db: Session = Depends(get_db)):
+    """Todos os resultados prontos da conta, do mais novo para o mais antigo. `antes` = id do último já mostrado.
+    `modelo` filtra por modelo do Solo Models ("-" = fotos de nenhuma modelo)."""
+    q = _resultados(db, conta)
+    if tipo == "video":
+        q = q.filter(RenderPedido.tipo == "video")
+    elif tipo == "imagem":
+        q = q.filter((RenderPedido.tipo.is_(None)) | (RenderPedido.tipo != "video"))
+    if modelo == "-":
+        q = q.filter((RenderPedido.modelo_id.is_(None)) | (RenderPedido.modelo_id == ""))
+    elif modelo:
+        q = q.filter(RenderPedido.modelo_id == modelo)
+    if antes:
+        q = q.filter(RenderPedido.id < antes)
+    itens = q.order_by(RenderPedido.id.desc()).limit(limite + 1).all()
+    return {"itens": [_item(p) for p in itens[:limite]], "tem_mais": len(itens) > limite}
+
+
+@router.get("/estudio/arquivo/{pedido_id}")
+def arquivo(pedido_id: int, conta: Conta = Depends(admin_do_app), db: Session = Depends(get_db)):
+    p = db.get(RenderPedido, pedido_id)
+    if not p or p.conta_id != conta.id:
+        raise HTTPException(404, "Não achei esse resultado.")
+    alvo = fila_render.caminho(p)
+    if not alvo:
+        raise HTTPException(404, "O arquivo já saiu do servidor.")
+    return FileResponse(alvo, media_type=_MIMES.get(alvo.suffix.lower(), "application/octet-stream"),
+                        headers={"Cache-Control": "private, no-store"})
+
+
+# ── Mídia base e ações ──────────────────────────────────────────────
+@router.post("/estudio/base")
+def base(request: Request, conteudo: bytes = Depends(_corpo), x_bella_descricao: str = Header(""),
+         conta: Conta = Depends(admin_do_app), db: Session = Depends(get_db)):
+    """Foto (JPG, PNG, WebP) vira a foto base; .mp4 vira o vídeo base (com a descrição opcional do que acontece nele)."""
+    _limitar(conta)
+    tipo, antes = _mime(request), _ultimo_id(db, conta)
+    if tipo == "video/mp4":
+        aviso = fila_render.video_de_upload(db, conta, conteudo, tipo, _cabecalho(x_bella_descricao, 1500))
+    else:
+        aviso = fila_render.base_de_upload(db, conta, conteudo, tipo)
+    return _resposta(db, conta, aviso, antes)
+
+
+class Acao(BaseModel):
+    model_config = {"extra": "forbid"}
+    comando: Literal["animafoto", "estender", "continuar", "corte", "fotoedit"]
+    texto: str = Field(default="", max_length=1500)
+    duracao: Optional[int] = Field(default=None, ge=1, le=60)
+
+
+@router.post("/estudio/acao")
+def acao(p: Acao, conta: Conta = Depends(admin_do_app), db: Session = Depends(get_db)):
+    """O mesmo que digitar o comando no chat: o texto é montado como o roteador recebe ("8s ela vira de costas")."""
+    _limitar(conta)
+    texto = p.texto.strip()
+    if p.comando in COM_DURACAO and p.duracao:
+        texto = f"{p.duracao}s {texto}".strip()
+    antes = _ultimo_id(db, conta)
+    return _resposta(db, conta, fila_render.pedir(db, conta, "bella", p.comando, texto), antes)
+
+
+@router.post("/estudio/pessoa")
+def pessoa(request: Request, conteudo: bytes = Depends(_corpo), x_bella_texto: str = Header(""),
+           conta: Conta = Depends(admin_do_app), db: Session = Depends(get_db)):
+    """/addperson: a pessoa da foto entra na foto base."""
+    _limitar(conta)
+    antes = _ultimo_id(db, conta)
+    aviso = fila_render.adicionar_pessoa(db, conta, "bella", conteudo, _mime(request), _cabecalho(x_bella_texto, 1500))
+    return _resposta(db, conta, aviso, antes)
+
+
+class Alvo(BaseModel):
+    model_config = {"extra": "forbid"}
+    id: int = Field(ge=1)
+
+
+@router.post("/estudio/video-base")
+def video_base(p: Alvo, conta: Conta = Depends(admin_do_app), db: Session = Depends(get_db)):
+    """/video <n>: este vídeo volta a ser o vídeo base."""
+    _limitar(conta)
+    aviso, _ = fila_render.comando_video(db, conta, str(p.id))
+    return {"ok": conta.render_video_id == p.id, "texto": _sem_marcacao(aviso)}
+
+
+@router.post("/estudio/cancelar")
+def cancelar(p: Alvo, conta: Conta = Depends(admin_do_app), db: Session = Depends(get_db)):
+    _limitar(conta)
+    aviso = fila_render.comando(db, conta, f"cancelar {p.id}")
+    alvo = db.get(RenderPedido, p.id)
+    return {"ok": bool(alvo and alvo.conta_id == conta.id and alvo.status == "cancelado"), "texto": _sem_marcacao(aviso)}
+
+
+class Chave(BaseModel):
+    model_config = {"extra": "forbid"}
+    ligado: Optional[bool] = None            # vazio: alterna
+
+
+@router.post("/estudio/autorender")
+def autorender(p: Chave, conta: Conta = Depends(admin_do_app), db: Session = Depends(get_db)):
+    _limitar(conta)
+    aviso = fila_render.alternar(db, conta, "" if p.ligado is None else "ligar" if p.ligado else "desligar")
+    return {"ok": True, "ligado": fila_render.ligado(conta), "texto": _sem_marcacao(aviso)}
+
+
+class Modelo(BaseModel):
+    model_config = {"extra": "forbid"}
+    id: Optional[str] = Field(default=None, max_length=36, pattern=r"^[A-Za-z0-9-]+$")    # vazio: Bella (Legado)
+
+
+@router.post("/estudio/modelo")
+def modelo(p: Modelo, conta: Conta = Depends(admin_do_app), db: Session = Depends(get_db)):
+    """Troca a modelo selecionada: a mesma escolha do /models (vale para a conversa e para o Solo Render)."""
+    _limitar(conta)
+    from nucleo import models
+    try:
+        models.escolher(db, conta, p.id)
+    except models.ErroModels as erro:
+        raise HTTPException(503, str(erro)) from None
+    return {"ok": True, "modelo": _modelo(conta, False)}

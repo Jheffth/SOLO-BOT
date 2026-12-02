@@ -1606,3 +1606,32 @@ def _continuar(db: Session, conta: Conta, canal: Optional[str], ideia: str, dura
     na_frente = db.query(RenderPedido).filter(RenderPedido.status.in_(ESTADOS_ABERTOS), RenderPedido.id < p.id).count()
     fila = f" ({na_frente} na frente)" if na_frente else ""
     return f"🤖 Continuação `#{p.id}` de +{duracao} s na fila{fila}:\n_{prompt}_"
+
+
+# ── Linha do tempo do Estúdio (Solo Camarim) ────────────────────────
+def corrente_do_video(db: Session, conta: Optional[Conta]) -> list:
+    """Os pedidos da corrente do vídeo base atual, do começo ao fim (com id, para a linha do tempo do Estúdio).
+    Sobe do vídeo base pelo base_id até o /animafoto ou vídeo enviado que a começou; no fim entram os trechos ainda
+    na fila que vão continuar essa corrente. Só leitura: não muda nada."""
+    base = video_base_atual(db, conta)
+    if not base:
+        return []
+    corrente, p, passos = [], base, 0
+    while p and p.conta_id == conta.id and p.comando in INICIOS_DE_VIDEO + CONTINUACOES and passos < 500:
+        corrente.append(p)
+        if p.comando in INICIOS_DE_VIDEO:
+            break
+        p = db.get(RenderPedido, p.base_id) if p.base_id else None
+        passos += 1
+    corrente.reverse()
+    if not corrente:
+        return [base]
+    ids = {c.id for c in corrente}
+    for p in (db.query(RenderPedido).filter(RenderPedido.conta_id == conta.id, RenderPedido.comando.in_(CONTINUACOES),
+                                           RenderPedido.status.in_(ESTADOS_ABERTOS),
+                                           RenderPedido.id > corrente[-1].id)
+              .order_by(RenderPedido.id)):
+        if p.base_id in ids or not p.base_id:
+            corrente.append(p)
+            ids.add(p.id)
+    return corrente
