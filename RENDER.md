@@ -548,6 +548,11 @@ bot / Camarim ──▶ Solo Bot (VPS): RenderPedido.destino = local | nuvem
     (`woct0rdho/SageAttention`, tag `v2.2.0-windows.post6`), para a sm_120. Conferida na GPU: erro médio de 0,0011
     contra o sdpa (no PC, 0,0008). Se um dia não compilar, a imagem sobe mesmo assim e o executor troca
     `attention_mode: sageattn` por `sdpa` (mesmo resultado, mais lento) e avisa no log.
+  - **`onnxruntime-gpu` sozinho.** O `insightface` pede o `onnxruntime` de CPU; no Linux os dois pacotes ficavam
+    instalados, o de CPU por cima, e o `CUDAExecutionProvider` sumia: o YOLO e o ViTPose da dancinha rodavam na CPU
+    (~205 s por pedido). A última camada dos pacotes tira os dois e reinstala só o de GPU, na versão do PC. O
+    `diagnostico` mostra em `onnx` a lista de providers e abre uma sessão de verdade na GPU; se a troca falhar, a
+    imagem sobe assim mesmo com o aviso `ONNX_GPU_FALHOU`.
   - `Executor` (GPU `RTX-PRO-6000`, um pedido por vez, desliga depois de 120 s parado, até 4 h por pedido): sobe o
     ComfyUI com `--cache-none` e chama `rodador.py`, que grava as entradas, envia ao `/prompt`, espera e devolve
     **todas** as saídas (vídeo, imagem, prévias e o latente `.safetensors`).
@@ -663,10 +668,18 @@ relatório de uso da Modal fecha por hora e confirma o total depois.
 | — arranque (fila + ComfyUI) | 0 | 24,3 s | 0,8 s |
 | — geração | ~163 s | 47,5 s (lê os modelos do volume) | 25,6 s |
 | — custo | energia do PC | ~US$ 0,07 (+ US$ 0,11 se for o único pedido) | ~US$ 0,024 |
-| `danca`, 5 s, seed 42 — total | 1110,5 s | 453,2 s | 387,5 s (com 52 s de envio, idem) |
+| `danca`, 5 s, seed 42, **com o ONNX na CPU** (até as 17:09) — total | 1110,5 s | 453,2 s | 387,5 s (com 52 s de envio, idem) |
 | — arranque (fila + ComfyUI) | 0 | 28,5 s | 0,7 s |
 | — geração | ~1110 s | 379,1 s | 322,9 s |
 | — custo | energia do PC | ~US$ 0,38 (+ US$ 0,11 se for o único pedido) | ~US$ 0,30 |
+| `danca`, 5 s, seed 42, **com o ONNX na GPU** — total | 1110,5 s | 206,3 s | 153,6 s |
+| — arranque (fila + ComfyUI) | 0 | 26,2 s | 1,8 s |
+| — geração | ~1110 s | 166,8 s | 125,7 s |
+| — custo | energia do PC | ~US$ 0,18 (+ US$ 0,11 se for o único pedido) | ~US$ 0,12 |
+| `danca_nuvem` (variante para 96 GB), 5 s, seed 42 — total | não roda em 16 GB | 212,8 s | 106,5 s |
+| — arranque (fila + ComfyUI) | — | 33,1 s | 1,8 s |
+| — geração | — | 151,4 s (44 s só no T5, lido do volume) | 86,5 s |
+| — custo | — | ~US$ 0,17 (+ US$ 0,11 se for o único pedido) | ~US$ 0,08 |
 | `modelo` (foto Qwen), seed 3737 — geração | ~125 s (o estimado do manifesto; não rodei no PC) | 43,1 s | — |
 
 **O resultado bateu?**
@@ -679,10 +692,47 @@ relatório de uso da Modal fecha por hora e confirma o total depois.
 - `danca`, PC contra nuvem: mesmo formato (153 quadros, 544x960, 30 fps, com o som), mas bate menos: 7,4 pixel a pixel
   e 5,7 em blocos de 16 px, mais que o dobro do movimento entre quadros vizinhos (2,5). O sampler `dpm++_sde` e a
   SageAttention (contas em 8 bits) ampliam a diferença entre GPUs. Vale conferir os dois arquivos a olho antes de
-  usar a nuvem para conteúdo final de dancinha.
-- A dancinha ganha menos com a nuvem (3,4x contra 6,4x do `video_ref`) porque o workflow foi mantido igual ao do PC:
-  troca de 30 blocos com a memória (`blocks_to_swap`), modelo no dispositivo de descarga e limpezas de VRAM, que só
-  fazem sentido em 16 GB. Uma variante para 96 GB deve ser bem mais rápida (ver próximos passos na tarefa 28).
+  usar a nuvem para conteúdo final de dancinha. Esses números são de quando o ONNX da nuvem rodava na CPU; com ele na
+  GPU, como no PC, a diferença pixel a pixel caiu para 5,6 (4,7 no 1º quadro, 5,9 no último).
+- A dancinha ganhava menos com a nuvem (3,4x contra 6,4x do `video_ref`) e o motivo **não** era a economia de memória
+  do workflow: era a pose em ONNX rodando na CPU. Consertado na imagem, a `danca` passou a 8,8x o PC e a variante
+  `danca_nuvem` a 12,8x (GPU quente). Detalhes abaixo.
+
+**Onde ia o tempo da dancinha na nuvem** (02/12/2026, pelo log do contêiner: `modal app logs solo-render-nuvem
+--timestamps --since ...`; a mesma foto, o mesmo vídeo de 5 s e a seed 42, sempre com a GPU quente).
+
+| Etapa | `danca`, ONNX na CPU (322,9 s) | `danca`, ONNX na GPU (125,7 s) | `danca_nuvem`, ONNX na GPU (86,5 s) |
+|---|---|---|---|
+| Texto (T5), vídeo de entrada, carga do SeC e das sessões ONNX | 11 s | 12 s | 8 s (o SeC nem carrega) |
+| YOLO, a caixa da pessoa em 149 quadros | 39 s | 1 s | 1 s |
+| ViTPose, os pontos do corpo em 149 quadros | 166 s | 2 s | 2 s |
+| SeC, a segmentação da pessoa | 10 s | 10 s | 0 (não roda) |
+| CLIP vision, VAE da foto, LoRAs e modelo na GPU | 5 s | 7 s | 8 s |
+| Amostragem: 2 janelas de 77 quadros, 3 passos cada, com o VAE de cada janela | 88 s (7,6 s por passo) | 89 s (7,7 s por passo) | 67 s (6,7 s por passo) |
+| Juntar e salvar o `.mp4` | 4 s | 4 s | 1 s |
+
+- **O ONNX estava na CPU.** O log avisava a cada pedido: `Specified provider 'CUDAExecutionProvider' is not in
+  available provider names. Available providers: 'AzureExecutionProvider, CPUExecutionProvider'`. Dentro da imagem
+  havia `onnxruntime` 1.32.0 (CPU) e `onnxruntime-gpu` 1.32.0 juntos; o de CPU vinha do `insightface` e ficava por
+  cima. YOLO + ViTPose somavam ~205 s, 63% do pedido. Com só o `onnxruntime-gpu` (ver "Arquitetura"), a sessão abre
+  com `CUDAExecutionProvider` e as duas etapas somam 3 s. Deploy feito em 02/12/2026 às 17:09.
+- **O vídeo da `danca` na nuvem mudou com o conserto.** A pose calculada na GPU difere em casas decimais da calculada
+  na CPU e o sampler amplia: diferença média de 5,7 em 255 entre a `danca` de antes e a de depois, com a mesma seed.
+  Depois do conserto, três rodadas da `danca` e três da variante deram o mesmo arquivo, byte a byte.
+- **Variante `danca_nuvem`** (`tools/solo_render/workflows/danca_nuvem/`, ver o `INFO.md` de lá): a `danca` sem a
+  troca de blocos, sem os `PurgeVRAM`, sem `force_offload`, com o VAE sem cache na CPU. Passos, seed, sampler, LoRAs,
+  resoluções e prompts iguais; o vídeo sai **idêntico** ao da `danca`. Com a GPU quente: 86,5 s e 86,2 s contra
+  125,7 s, **31% mais rápida**. Com a GPU fria a medida é ruidosa: 151,4 s contra 166,8 s (9%, uma rodada de cada),
+  mas carregar o T5 do volume e codificar o texto levou 44 s na rodada da variante e 13 s na da `danca` (só a carga,
+  em três arranques do dia: 3, 7 e 35 s); depois dessa etapa, 97 s contra 147 s. O pico de VRAM na amostragem sobe de
+  11,8 para 26,8 GB, por isso ela só serve para a nuvem. Dos ~39 s ganhos com a GPU quente, 22 s são da amostragem (a
+  troca de blocos custa ~1 s por passo nesta máquina; o resto é o VAE) e ~15 s são do SeC, que deixa de rodar.
+  Antes do conserto do ONNX a mesma variante ganhava só 11,6% (285,5 s contra 322,9 s). **Ainda não está ligada ao
+  `/danca`**: o `INFO.md` dela diz como ligar em `fila_render.py`.
+- **O SeC roda à toa na `danca`.** A máscara dele (nós 373, 390, 366, 367, 369 e 370) só alimentava a prévia de
+  depuração 377, removida na conversão; o `WanVideoAnimateEmbeds` (383) não recebe máscara nem fundo. Ele só executa
+  porque o `PurgeVRAM V2` (366) é nó de saída. São ~15 s com a GPU quente e ~35 s com ela fria, também no PC. O
+  workflow `danca` não foi alterado.
 
 ### Quando o crédito acaba (ou a Modal falha)
 

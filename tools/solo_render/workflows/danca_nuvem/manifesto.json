@@ -1,0 +1,50 @@
+{
+  "id": "danca_nuvem",
+  "nome": "Dancinha para a GPU de 96 GB da nuvem: a danca sem a economia de memória (Wan 2.2 Animate 14B + ViTPose)",
+  "tipo": "video",
+  "comando": "/danca",
+  "origem": "tools/solo_render/workflows/danca: sem troca de blocos, sem limpezas de VRAM e sem force_offload; o resto igual",
+  "tempo_estimado_s": 150,
+  "limite_s": 3600,
+  "acertar_cor": false,
+  "campos": [
+    {
+      "id": "imagem",
+      "rotulo": "Foto da modelo (rosto e mãos bem visíveis)",
+      "tipo": "imagem",
+      "no": "391",
+      "entrada": "image",
+      "obrigatorio": true
+    },
+    {
+      "id": "video_entrada",
+      "rotulo": "Vídeo de referência (o movimento e o som)",
+      "tipo": "video_entrada",
+      "no": "392",
+      "entrada": "video",
+      "obrigatorio": true
+    },
+    {
+      "id": "duracao",
+      "rotulo": "Duração máxima (s); um vídeo de referência mais curto manda",
+      "tipo": "duracao",
+      "no": "341",
+      "entrada": "Number",
+      "padrao": 15,
+      "min": 1,
+      "max": 30
+    },
+    {
+      "id": "seed",
+      "rotulo": "Seed",
+      "tipo": "seed",
+      "no": "335",
+      "entrada": "seed",
+      "padrao": "aleatoria"
+    }
+  ],
+  "saida": {
+    "no": "326",
+    "tipo": "video"
+  }
+}

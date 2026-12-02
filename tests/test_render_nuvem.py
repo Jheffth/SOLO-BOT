@@ -700,6 +700,26 @@ def test_workflow_danca_sem_saidas_de_depuracao_e_com_video_de_entrada():
         wf.montar({"imagem": "solo_render/base_9.png"})
 
 
+def test_workflow_danca_nuvem_e_a_danca_sem_a_economia_de_memoria():
+    """A variante para os 96 GB da nuvem só pode diferir da danca no que poupa memória (RENDER.md, "Nuvem (Modal)")."""
+    pc, nuvem = Workflow(PASTA_WF / "danca"), Workflow(PASTA_WF / "danca_nuvem")
+    assert nuvem.manifesto["campos"] == pc.manifesto["campos"] and nuvem.manifesto["saida"] == pc.manifesto["saida"]
+    assert nuvem.manifesto["acertar_cor"] is False and nuvem.referencias() == ["video_entrada"]
+    fora = set(pc.api) - set(nuvem.api)
+    assert fora == {"350", "387", "338", "339", "352", "353", "366"} and not set(nuvem.api) - set(pc.api)
+    assert {pc.api[n]["class_type"] for n in fora} == {"WanVideoBlockSwap", "WanVideoSetBlockSwap",
+                                                      "LayerUtility: PurgeVRAM", "LayerUtility: PurgeVRAM V2"}
+    mudou = {(n, e): v for n, d in nuvem.api.items() for e, v in d["inputs"].items() if pc.api[n]["inputs"][e] != v}
+    assert mudou == {("335", "model"): ["351", 0], ("367", "mask"): ["390", 0], ("365", "load_device"): "main_device",
+                     ("335", "force_offload"): False, ("320", "force_offload"): False,
+                     ("316", "use_cpu_cache"): False, ("390", "auto_unload_model"): False}
+    for no, dados in nuvem.api.items():                         # nenhuma ligação aponta para um nó que saiu
+        assert set(dados["inputs"]) == set(pc.api[no]["inputs"]) and dados["class_type"] == pc.api[no]["class_type"]
+        assert not [v for v in dados["inputs"].values() if isinstance(v, list) and v and v[0] in fora]
+    pronto, _ = nuvem.montar({"imagem": "a", "video_entrada": "b", "duracao": 5, "seed": "42"})
+    assert (pronto["335"]["inputs"]["seed"], pronto["341"]["inputs"]["Number"]) == (42, 5)
+
+
 class ComfyDanca:
     def __init__(self):
         self.enviados, self.enfileirados = {}, []
