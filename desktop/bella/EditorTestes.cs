@@ -53,12 +53,34 @@ namespace Bella {
             Edicao.ApararSom(p,0,2,9,2); Check(Perto(p.som[0].ini,2) && Perto(p.som[0].fim,9) && Perto(p.som[0].pos,2),"clipe de som encurtado pelas bordas");
             Edicao.ApararSom(p,0,-1,50,-4); Check(Perto(p.som[0].ini,0) && Perto(p.som[0].fim,10) && Perto(p.som[0].pos,0),"som nao passa do original nem do zero");
             Check(Recusa(()=>Edicao.ApararSom(p,0,1,1.01,0)) && Recusa(()=>Edicao.ApararSom(p,9,0,1,0)),"ajuste invalido do som e recusado");
-            Edicao.CortarImagem(p,3,4);                           // dois trechos: [0,3] e [4,10]
-            Edicao.MoverImagem(p,1,0);
-            Check(Perto(p.imagem[0].ini,4) && Perto(p.imagem[1].fim,3) && Perto(Edicao.DuracaoImagem(p),9),"trecho da imagem arrastado para antes do outro");
-            Edicao.MoverImagem(p,0,99); Check(Perto(p.imagem[1].ini,4),"mover alem do fim vai para o fim");
-            Edicao.ApagarImagem(p,0); Check(p.imagem.Count==1 && Perto(p.imagem[0].ini,4),"apagar um trecho da imagem");
-            Check(Recusa(()=>Edicao.ApagarImagem(p,0)) && Recusa(()=>Edicao.MoverImagem(p,5,0)),"a imagem nao fica vazia");
+            Edicao.CortarImagem(p,3,4);                           // dois trechos: [0,3] e [4,10], encostados (0 a 3 e 3 a 9)
+            Check(Perto(p.imagem[1].pos,3) && Edicao.Espacos(p,0).Count==0,"o corte fecha o buraco: o segundo trecho encosta");
+
+            // ── Linha do tempo livre: cada trecho fica onde for solto, e o espaco vazio e de proposito ──
+            Edicao.MoverImagem(p,1,5,0);
+            Check(Perto(p.imagem[1].pos,5) && Perto(Edicao.DuracaoImagem(p),11) && Edicao.Espacos(p,0).Count==1 && Perto(Edicao.Espacos(p,0)[0][0],3) && Perto(Edicao.Espacos(p,0)[0][1],5),"trecho solto mais adiante deixa um espaco vazio de 2 s");
+            Edicao.MoverImagem(p,1,3.2,0,0.3); Check(Perto(p.imagem[1].pos,3),"perto da borda do vizinho, o trecho gruda nela");
+            Edicao.MoverImagem(p,1,1,0); Check(Perto(p.imagem[1].pos,3),"solto em cima de outro na mesma linha, vai para a borda livre mais perto");
+            Edicao.MoverImagem(p,1,1,1); Check(p.imagem.Single(c=>c.trilha==1).ini==4 && Perto(p.imagem.Single(c=>c.trilha==1).pos,1) && Perto(Edicao.DuracaoImagem(p),7),"na linha de cima ele pode ficar sobre o de baixo");
+            Edicao.MoverImagem(p,p.imagem.FindIndex(c=>c.trilha==1),4,0);
+            Check(p.imagem.All(c=>c.trilha==0) && Perto(p.imagem[1].pos,4) && Recusa(()=>Edicao.MoverImagem(p,5,0,0)) && Recusa(()=>Edicao.MoverImagem(p,0,Double.NaN,0)),"de volta para a linha de baixo; trecho inexistente e recusado");
+            Edicao.FecharEspaco(p,0,3.5,true);
+            Check(Perto(p.imagem[1].pos,3) && Perto(p.som[0].pos,0) && Edicao.Espacos(p,0).Count==0 && Recusa(()=>Edicao.FecharEspaco(p,0,3.5,false)),"fechar o espaco vazio faz o resto encostar");
+            Edicao.Fatiar(p,1.5,true,true);
+            Check(p.imagem.Count==3 && Perto(p.imagem[0].fim,1.5) && Perto(p.imagem[1].ini,1.5) && Perto(p.imagem[1].pos,1.5) && Perto(Edicao.DuracaoImagem(p),9)
+                && p.som.Count==2 && Perto(p.som[1].ini,1.5) && Perto(p.som[1].pos,1.5),"fatiar divide imagem e som no ponto, sem tirar nada do lugar");
+            Check(Recusa(()=>Edicao.Fatiar(p,1.5,true,true)) && Recusa(()=>Edicao.Fatiar(p,Double.NaN,true,false)),"fatiar na borda de um trecho nao faz nada e avisa");
+            Edicao.ApararImagem(p,0,0,9,0); Check(Perto(p.imagem[0].fim,1.5),"a borda nao passa por cima do vizinho da mesma linha");
+            Edicao.ApararImagem(p,1,1,3,1); Check(Perto(p.imagem[1].ini,1.5) && Perto(p.imagem[1].pos,1.5),"a borda esquerda tambem para no vizinho");
+            Edicao.ApagarImagem(p,1);
+            Check(p.imagem.Count==2 && Perto(p.imagem[1].pos,3) && Edicao.Espacos(p,0).Count==1 && Perto(Edicao.DuracaoImagem(p),9),"apagar um trecho deixa o lugar dele vazio");
+            Edicao.ApagarImagem(p,0);
+            Check(p.imagem.Count==1 && Edicao.Espacos(p,0).Count==1 && Perto(Edicao.Espacos(p,0)[0][1],3) && Recusa(()=>Edicao.ApagarImagem(p,0)),"espaco vazio antes do primeiro trecho; a imagem nao fica vazia");
+            Edicao.MoverSom(p,0,2,1); Check(p.som[0].trilha==1 && Edicao.LinhaDeSomLivre(p,0,1)==0 && Edicao.LinhaDeSomLivre(p,4,1)==1,"clipe de som muda de linha");
+            var antigo=new ProjetoEdicao { id="p202612020000000001", largura=160, altura=120 };
+            antigo.imagem.Add(new ClipeImagem { arquivo="fonte1.mp4", ini=2, fim=5 }); antigo.imagem.Add(new ClipeImagem { arquivo="fonte1.mp4", ini=7, fim=8 });
+            Edicao.Atualizar(antigo);
+            Check(antigo.versao==2 && Perto(antigo.imagem[0].pos,0) && Perto(antigo.imagem[1].pos,3) && Perto(Edicao.DuracaoImagem(antigo),4),"projeto antigo (fila sem espacos) abre igual na linha do tempo livre");
 
             // ── Limites ──
             p=Novo();
@@ -102,6 +124,13 @@ namespace Bella {
             Check(args.Contains("trim=start=0:end=2") && args.Contains("trim=start=5:end=10") && args.Contains("concat=n=2:v=1:a=0[v]") && args.Contains("libopenh264 -b:v 8000k")
                 && args.Contains("adelay=1500:all=1") && args.Contains("apad=whole_dur=7,atrim=end=7[a]") && args.EndsWith("-t 7"),"imagem cortada e recodificada e o som e posicionado");
             Check(Edicao.Argumentos(p,false,8000,out arquivos).Contains(" -an "),"para a base vai so a imagem");
+            Edicao.MoverImagem(p,1,4,0);                          // [0,2] em 0 e [5,10] em 4: espaco de 2 s no meio
+            args=Edicao.Argumentos(p,false,8000,out arquivos);
+            Check(args.Contains("color=c=black:s=160x120:r=24:d=2,") && args.Contains("concat=n=3:v=1:a=0[v]") && args.EndsWith("-t 9"),"espaco vazio vira preto no video");
+            Edicao.MoverImagem(p,1,0.5,1);
+            args=Edicao.Argumentos(p,false,8000,out arquivos);
+            Check(args.Contains("concat=n=2:v=1:a=0[b0]") && args.Contains("setpts=PTS+0.5/TB[o0]") && args.Contains("[b0][o0]overlay=eof_action=pass:enable='between(t,0.5,5.5)'[v]") && args.EndsWith("-t 5.5"),"a linha de cima cobre a de baixo enquanto dura");
+            Edicao.MoverImagem(p,1,2,0);
             Edicao.AjustarSom(p,0,null,true,false);
             Check(Edicao.Argumentos(p,true,8000,out arquivos).Contains(" -an "),"som silenciado nao entra na exportacao");
             p=Novo();
@@ -160,6 +189,18 @@ namespace Bella {
                     Edicao.EncaixarTrecho(real,"fonte2.mp4",2,medida.duracao,true);
                     Ffmpeg.Renderizar(real,dir,saida,true,null,null).GetAwaiter().GetResult();
                     Check(Perto(Ffmpeg.Ler(saida).GetAwaiter().GetResult().duracao,2+(medida.duracao-2),0.25),"trecho novo encaixado entra na exportacao");
+                    // espaço vazio e linha de cima, com o FFmpeg de verdade
+                    var linhas=new ProjetoEdicao { id=real.id, nome="linhas", origem="render:2", largura=real.largura, altura=real.altura, fps=real.fps, versao=2 };
+                    linhas.fontes["fonte1.mp4"]=medida; linhas.fontes["fonte2.mp4"]=medida;
+                    linhas.imagem.Add(new ClipeImagem { arquivo="fonte1.mp4", ini=0, fim=1, pos=0, trilha=0 });
+                    linhas.imagem.Add(new ClipeImagem { arquivo="fonte1.mp4", ini=2, fim=3, pos=2, trilha=0 });
+                    linhas.som.Add(new ClipeSom { arquivo="fonte1.mp4", ini=0, fim=3, pos=0 });
+                    Ffmpeg.Renderizar(linhas,dir,saida,true,null,null).GetAwaiter().GetResult();
+                    var comEspaco=Ffmpeg.Ler(saida).GetAwaiter().GetResult();
+                    Check(Perto(comEspaco.duracao,3,0.2) && comEspaco.som,"espaco vazio de 1 s no meio: o video sai com 3 s");
+                    linhas.imagem.Add(new ClipeImagem { arquivo="fonte2.mp4", ini=0.5, fim=2, pos=2.5, trilha=1 });
+                    Ffmpeg.Renderizar(linhas,dir,saida,true,null,null).GetAwaiter().GetResult();
+                    Check(Perto(Ffmpeg.Ler(saida).GetAwaiter().GetResult().duracao,4,0.25),"trecho na linha de cima passando do fim da de baixo: o video vai ate o fim dele");
                     var quadro=Ffmpeg.UltimoQuadro(saida).GetAwaiter().GetResult();
                     Check(quadro!=null && quadro.Length>500 && quadro[0]==0xFF && quadro[1]==0xD8,"ultimo quadro do video sai em JPEG");
                     var inicio=Ffmpeg.UltimoQuadro(saida,true).GetAwaiter().GetResult();

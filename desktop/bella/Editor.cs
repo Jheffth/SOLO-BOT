@@ -19,15 +19,21 @@ namespace Bella {
     // Quando a continuação volta do servidor (vídeo anterior + trecho novo), o editor encaixa só o trecho novo.
     // Tudo local, sem GPU e sem servidor (o servidor só recebe a base).
 
-    public sealed class ClipeImagem { public string arquivo; public double ini, fim; }
+    public sealed class ClipeImagem {
+        public string arquivo; public double ini, fim;
+        public double pos;            // onde o trecho começa na linha do tempo (pode haver espaço vazio antes dele)
+        public int trilha;            // 0: a linha de vídeo de baixo; 1: a de cima, que cobre a de baixo enquanto dura
+    }
     public sealed class ClipeSom {
         public string arquivo; public double ini, fim, pos; public double volume=1; public bool mudo;
         public bool gerado;           // som que veio de um trecho gerado pela continuação (dá para apagar, silenciar ou baixar)
+        public int trilha;            // em que linha da trilha de som o clipe aparece (todas tocam juntas)
     }
     public sealed class FonteEdicao { public double duracao; public int kbps; public bool som; }
     public sealed class ProjetoEdicao {
         public string id, nome, origem;                  // origem: "render:123" ou "importado:arquivo.mp4"
         public int largura, altura; public double fps=24;
+        public int versao;                               // 2: cada trecho da imagem tem posição própria (antes era uma fila, sem espaços)
         public List<ClipeImagem> imagem=new List<ClipeImagem>();
         public List<ClipeSom> som=new List<ClipeSom>();
         public Dictionary<string,FonteEdicao> fontes=new Dictionary<string,FonteEdicao>();
@@ -44,7 +50,19 @@ namespace Bella {
         static readonly CultureInfo Inv=CultureInfo.InvariantCulture;
         static string N(double v) { return Math.Round(v,3).ToString("0.###",Inv); }
 
-        public static double DuracaoImagem(ProjetoEdicao p) { return p.imagem.Sum(c=>c.fim-c.ini); }
+        public const int TrilhasImagem=2, TrilhasSom=2;
+        static double Fim(ClipeImagem c) { return c.pos+(c.fim-c.ini); }
+        /// <summary>Projetos antigos guardavam a imagem como uma fila: cada trecho ganha a posição que tinha nela.</summary>
+        public static ProjetoEdicao Atualizar(ProjetoEdicao p) {
+            if(p.versao>=2) return p;
+            double s=0;
+            foreach(var c in p.imagem) { c.pos=s; c.trilha=0; s+=c.fim-c.ini; }
+            p.versao=2;
+            return p;
+        }
+        static void Ordenar(ProjetoEdicao p) { p.imagem=p.imagem.OrderBy(c=>c.pos).ThenBy(c=>c.trilha).ToList(); }
+        /// <summary>Onde a imagem termina (o fim do último trecho, em qualquer linha). É a duração do vídeo que sai.</summary>
+        public static double DuracaoImagem(ProjetoEdicao p) { Atualizar(p); return p.imagem.Count==0 ? 0 : p.imagem.Max(c=>Fim(c)); }
         public static double DuracaoSom(ProjetoEdicao p) { return p.som.Count==0 ? 0 : p.som.Max(c=>c.pos+(c.fim-c.ini)); }
         public static double Duracao(ProjetoEdicao p) { return Math.Max(DuracaoImagem(p),DuracaoSom(p)); }
 
@@ -54,21 +72,67 @@ namespace Bella {
             a=Math.Max(0,a); b=Math.Min(Duracao(p),b);
             if(b-a<Minimo) throw new InvalidOperationException("Marque um trecho maior para cortar.");
         }
-        /// <summary>Remove [a,b] da trilha de imagem e fecha o buraco (o que vinha depois encosta).</summary>
+        /// <summary>Remove [a,b] das linhas de imagem e fecha o buraco (o que vinha depois encosta).</summary>
         public static void CortarImagem(ProjetoEdicao p,double a,double b) {
             Conferir(p,ref a,ref b);
-            var novo=new List<ClipeImagem>(); double s=0;
+            var novo=new List<ClipeImagem>(); double corte=b-a;
             foreach(var c in p.imagem) {
-                double len=c.fim-c.ini, e=s+len;
-                if(e<=a || s>=b) novo.Add(c);
-                else {
-                    if(a-s>=Minimo) novo.Add(new ClipeImagem { arquivo=c.arquivo, ini=c.ini, fim=c.ini+(a-s) });
-                    if(e-b>=Minimo) novo.Add(new ClipeImagem { arquivo=c.arquivo, ini=c.ini+(b-s), fim=c.fim });
-                }
-                s=e;
+                double s=c.pos, e=Fim(c);
+                if(e<=a) { novo.Add(c); continue; }
+                if(s>=b) { c.pos=s-corte; novo.Add(c); continue; }
+                if(a-s>=Minimo) novo.Add(new ClipeImagem { arquivo=c.arquivo, ini=c.ini, fim=c.ini+(a-s), pos=s, trilha=c.trilha });
+                if(e-b>=Minimo) novo.Add(new ClipeImagem { arquivo=c.arquivo, ini=c.ini+(b-s), fim=c.fim, pos=a, trilha=c.trilha });
             }
             if(novo.Count==0) throw new InvalidOperationException("O corte tiraria a imagem inteira.");
-            p.imagem=novo;
+            p.imagem=novo; Ordenar(p);
+        }
+        /// <summary>Fatiar: divide em dois, no ponto `t`, cada trecho que passa por ali. Nada sai do lugar.</summary>
+        public static void Fatiar(ProjetoEdicao p,double t,bool imagem,bool som) {
+            Atualizar(p);
+            if(Double.IsNaN(t)) throw new InvalidOperationException("Leve a agulha até o ponto da fatia.");
+            int feitos=0;
+            if(imagem) {
+                var novo=new List<ClipeImagem>();
+                foreach(var c in p.imagem) {
+                    if(t-c.pos<0.1 || Fim(c)-t<0.1) { novo.Add(c); continue; }
+                    double meio=c.ini+(t-c.pos);
+                    novo.Add(new ClipeImagem { arquivo=c.arquivo, ini=c.ini, fim=meio, pos=c.pos, trilha=c.trilha });
+                    novo.Add(new ClipeImagem { arquivo=c.arquivo, ini=meio, fim=c.fim, pos=t, trilha=c.trilha });
+                    feitos++;
+                }
+                p.imagem=novo; Ordenar(p);
+            }
+            if(som) {
+                var novo=new List<ClipeSom>();
+                foreach(var c in p.som) {
+                    if(t-c.pos<0.1 || c.pos+(c.fim-c.ini)-t<0.1) { novo.Add(c); continue; }
+                    double meio=c.ini+(t-c.pos);
+                    novo.Add(new ClipeSom { arquivo=c.arquivo, ini=c.ini, fim=meio, pos=c.pos, volume=c.volume, mudo=c.mudo, gerado=c.gerado, trilha=c.trilha });
+                    novo.Add(new ClipeSom { arquivo=c.arquivo, ini=meio, fim=c.fim, pos=t, volume=c.volume, mudo=c.mudo, gerado=c.gerado, trilha=c.trilha });
+                    feitos++;
+                }
+                p.som=novo;
+            }
+            if(feitos==0) throw new InvalidOperationException("Não há trecho para fatiar nesse ponto. Leve a agulha para dentro de um trecho.");
+        }
+        /// <summary>Os espaços vazios de uma linha de imagem: antes do primeiro trecho e entre dois trechos. Cada um é [início, fim].</summary>
+        public static List<double[]> Espacos(ProjetoEdicao p,int trilha) {
+            Atualizar(p);
+            var r=new List<double[]>(); double s=0;
+            foreach(var c in p.imagem.Where(o=>o.trilha==trilha).OrderBy(o=>o.pos)) {
+                if(c.pos-s>=Minimo) r.Add(new[] { s,c.pos });
+                s=Math.Max(s,Fim(c));
+            }
+            return r;
+        }
+        /// <summary>Fecha o espaço vazio que está em `t` na linha `trilha`: o que vem depois nela encosta (e, com `som`, o som também).</summary>
+        public static void FecharEspaco(ProjetoEdicao p,int trilha,double t,bool som) {
+            var e=Espacos(p,trilha).FirstOrDefault(x=>t>=x[0]-1e-6 && t<=x[1]+1e-6);
+            if(e==null) throw new InvalidOperationException("Não há espaço vazio nesse ponto.");
+            double tamanho=e[1]-e[0];
+            foreach(var c in p.imagem) if(c.trilha==trilha && c.pos>=e[1]-1e-6) c.pos-=tamanho;
+            if(som) foreach(var s in p.som) if(s.pos>=e[1]-1e-6) s.pos=Math.Max(0,s.pos-tamanho);
+            Ordenar(p);
         }
         /// <summary>Remove [a,b] da trilha de som e fecha o buraco. A trilha de imagem não muda.</summary>
         public static void CortarSom(ProjetoEdicao p,double a,double b) {
@@ -83,9 +147,17 @@ namespace Bella {
             }
             p.som=novo;
         }
-        public static void MoverSom(ProjetoEdicao p,int indice,double pos) {
+        public static void MoverSom(ProjetoEdicao p,int indice,double pos,int trilha=-1) {
             if(indice<0 || indice>=p.som.Count) throw new InvalidOperationException("Esse clipe de som não existe mais.");
+            if(Double.IsNaN(pos)) throw new InvalidOperationException("Ajuste inválido.");
             p.som[indice].pos=Math.Max(0,Math.Min(pos,24*3600));
+            if(trilha>=0) p.som[indice].trilha=Math.Min(TrilhasSom-1,trilha);
+        }
+        /// <summary>A linha de som em que um clipe novo em [pos,pos+len] não fica por cima de outro (só para desenhar: todas tocam).</summary>
+        public static int LinhaDeSomLivre(ProjetoEdicao p,double pos,double len) {
+            for(int k=0;k<TrilhasSom;k++)
+                if(!p.som.Any(s=>s.trilha==k && pos<s.pos+(s.fim-s.ini)-1e-6 && s.pos<pos+len-1e-6)) return k;
+            return TrilhasSom-1;
         }
         public static void AjustarSom(ProjetoEdicao p,int indice,double? volume,bool? mudo,bool apagar) {
             if(indice<0 || indice>=p.som.Count) throw new InvalidOperationException("Esse clipe de som não existe mais.");
@@ -96,14 +168,23 @@ namespace Bella {
         static double DuracaoDaFonte(ProjetoEdicao p,string arquivo) {
             FonteEdicao f; return p.fontes.TryGetValue(arquivo,out f) ? f.duracao : Double.MaxValue;
         }
-        /// <summary>Puxar a borda de um trecho da imagem: encurta ou estica (até onde o vídeo original vai). O resto encosta.</summary>
-        public static void ApararImagem(ProjetoEdicao p,int indice,double ini,double fim) {
+        /// <summary>Puxar a borda de um trecho da imagem: encurta ou estica (até onde o vídeo original vai e até encostar no
+        /// vizinho da mesma linha). `pos` é onde ele começa; sem `pos`, o começo fica onde está.</summary>
+        public static void ApararImagem(ProjetoEdicao p,int indice,double ini,double fim,double pos=Double.NaN) {
+            Atualizar(p);
             if(indice<0 || indice>=p.imagem.Count) throw new InvalidOperationException("Esse trecho da imagem não existe mais.");
             if(Double.IsNaN(ini) || Double.IsNaN(fim)) throw new InvalidOperationException("Ajuste inválido.");
             var c=p.imagem[indice];
             ini=Math.Max(0,ini); fim=Math.Min(DuracaoDaFonte(p,c.arquivo),fim);
+            if(Double.IsNaN(pos)) pos=c.pos;
+            pos=Math.Max(0,pos);
+            var vizinhos=p.imagem.Where(o=>o!=c && o.trilha==c.trilha).ToList();
+            double antes=vizinhos.Where(o=>Fim(o)<=c.pos+1e-6).Select(o=>Fim(o)).DefaultIfEmpty(0).Max();
+            double depois=vizinhos.Where(o=>o.pos>=Fim(c)-1e-6).Select(o=>o.pos).DefaultIfEmpty(Double.MaxValue).Min();
+            if(pos<antes) { ini+=antes-pos; pos=antes; }
+            if(pos+(fim-ini)>depois) fim=ini+(depois-pos);
             if(fim-ini<0.1) throw new InvalidOperationException("O trecho ficaria curto demais.");
-            c.ini=ini; c.fim=fim;
+            c.ini=ini; c.fim=fim; c.pos=pos; Ordenar(p);
         }
         /// <summary>Puxar a borda de um clipe de som: encurta ou estica; `pos` é onde ele começa na linha do tempo.</summary>
         public static void ApararSom(ProjetoEdicao p,int indice,double ini,double fim,double pos) {
@@ -114,14 +195,30 @@ namespace Bella {
             if(fim-ini<0.1) throw new InvalidOperationException("O clipe ficaria curto demais.");
             c.ini=ini; c.fim=fim; c.pos=Math.Max(0,pos);
         }
-        /// <summary>Arrastar um trecho da imagem para outro lugar da fila (a imagem não tem buracos: os trechos trocam de ordem).</summary>
-        public static void MoverImagem(ProjetoEdicao p,int de,int para) {
-            if(de<0 || de>=p.imagem.Count) throw new InvalidOperationException("Esse trecho da imagem não existe mais.");
-            para=Math.Max(0,Math.Min(p.imagem.Count-1,para));
-            if(de==para) return;
-            var c=p.imagem[de]; p.imagem.RemoveAt(de); p.imagem.Insert(para,c);
+        /// <summary>Arrastar um trecho da imagem: ele fica onde for solto, na linha escolhida, e pode deixar espaço vazio.
+        /// Dois trechos não ocupam o mesmo lugar na mesma linha: se cair em cima de outro, vai para a borda livre mais perto.
+        /// `ima` (segundos) é a distância em que o trecho gruda na borda de um vizinho ou no zero.</summary>
+        public static void MoverImagem(ProjetoEdicao p,int indice,double pos,int trilha,double ima=0) {
+            Atualizar(p);
+            if(indice<0 || indice>=p.imagem.Count) throw new InvalidOperationException("Esse trecho da imagem não existe mais.");
+            if(Double.IsNaN(pos)) throw new InvalidOperationException("Ajuste inválido.");
+            var c=p.imagem[indice]; double len=c.fim-c.ini;
+            trilha=Math.Max(0,Math.Min(TrilhasImagem-1,trilha)); pos=Math.Max(0,Math.Min(pos,24*3600));
+            var outros=p.imagem.Where(o=>o!=c && o.trilha==trilha).ToList();
+            Func<double,bool> livre=x=>x>=-1e-9 && !outros.Any(o=>x<Fim(o)-1e-6 && o.pos<x+len-1e-6);
+            var bordas=new List<double> { 0 };
+            foreach(var o in outros) { bordas.Add(Fim(o)); bordas.Add(o.pos-len); }
+            if(Double.IsNaN(ima) || ima<0) ima=0;
+            var perto=bordas.Where(x=>Math.Abs(x-pos)<=ima && livre(x)).OrderBy(x=>Math.Abs(x-pos)).ToList();
+            double destino;
+            if(perto.Count>0) destino=perto[0];
+            else if(livre(pos)) destino=pos;
+            else destino=bordas.Where(livre).OrderBy(x=>Math.Abs(x-pos)).First();      // o fim do último trecho está sempre livre
+            c.pos=Math.Max(0,destino); c.trilha=trilha; Ordenar(p);
         }
+        /// <summary>Apaga um trecho da imagem. O lugar dele fica vazio (para fechar, use FecharEspaco).</summary>
         public static void ApagarImagem(ProjetoEdicao p,int indice) {
+            Atualizar(p);
             if(indice<0 || indice>=p.imagem.Count) throw new InvalidOperationException("Esse trecho da imagem não existe mais.");
             if(p.imagem.Count==1) throw new InvalidOperationException("A imagem precisa de pelo menos um trecho.");
             p.imagem.RemoveAt(indice);
@@ -133,8 +230,8 @@ namespace Bella {
             if(ate-de<Minimo) return false;
             double fimDaImagem=DuracaoImagem(p);
             bool continua=SomDoProjetoCobre(p,fimDaImagem,fimDaImagem+(ate-de));
-            p.imagem.Add(new ClipeImagem { arquivo=arquivo, ini=de, fim=ate });
-            if(temSom) p.som.Add(new ClipeSom { arquivo=arquivo, ini=de, fim=ate, pos=fimDaImagem, gerado=true, mudo=continua });
+            p.imagem.Add(new ClipeImagem { arquivo=arquivo, ini=de, fim=ate, pos=fimDaImagem, trilha=0 });
+            if(temSom) p.som.Add(new ClipeSom { arquivo=arquivo, ini=de, fim=ate, pos=fimDaImagem, gerado=true, mudo=continua, trilha=LinhaDeSomLivre(p,fimDaImagem,ate-de) });
             return continua;
         }
         /// <summary>O som do projeto (clipes que não vieram de continuação, audíveis) toca em pelo menos metade de [de,ate]?</summary>
@@ -166,9 +263,10 @@ namespace Bella {
         }
         /// <summary>A imagem é um único arquivo inteiro, sem cortes: dá para copiar sem recodificar.</summary>
         public static bool ImagemIntacta(ProjetoEdicao p) {
+            Atualizar(p);
             if(p.imagem.Count!=1) return false;
             var c=p.imagem[0]; FonteEdicao f;
-            return p.fontes.TryGetValue(c.arquivo,out f) && c.ini<Minimo && Math.Abs(c.fim-f.duracao)<Minimo*2;
+            return p.fontes.TryGetValue(c.arquivo,out f) && c.trilha==0 && c.pos<Minimo && c.ini<Minimo && Math.Abs(c.fim-f.duracao)<Minimo*2;
         }
         public static bool SomIntacto(ProjetoEdicao p) {
             if(!ImagemIntacta(p) || p.som.Count!=1) return false;
@@ -199,12 +297,29 @@ namespace Bella {
             var g=new StringBuilder(); bool copiaImagem=ImagemIntacta(p);
             if(copiaImagem) indice(p.imagem[0].arquivo);
             else {
-                for(int i=0;i<p.imagem.Count;i++) {
-                    var c=p.imagem[i];
-                    g.Append("["+indice(c.arquivo)+":v:0]trim=start="+N(c.ini)+":end="+N(c.fim)+",setpts=PTS-STARTPTS,scale="+p.largura+":"+p.altura+":flags=lanczos,setsar=1,fps="+N(p.fps)+",format=yuv420p[v"+i+"];");
+                // Todo trecho vai para o tamanho do projeto sem deformar (um vídeo de outra proporção ganha faixas pretas).
+                string medida="scale="+p.largura+":"+p.altura+":force_original_aspect_ratio=decrease:flags=lanczos,pad="+p.largura+":"+p.altura+":-1:-1,setsar=1,fps="+N(p.fps)+",format=yuv420p";
+                // A linha de baixo vira uma fita contínua: os trechos na ordem e, nos espaços vazios, preto.
+                var partes=new List<string>(); double s=0;
+                Action<double> preto=d=> {
+                    g.Append("color=c=black:s="+p.largura+"x"+p.altura+":r="+N(p.fps)+":d="+N(d)+",format=yuv420p,setsar=1[v"+partes.Count+"];");
+                    partes.Add("[v"+partes.Count+"]");
+                };
+                foreach(var c in p.imagem.Where(c=>c.trilha==0).OrderBy(c=>c.pos)) {
+                    if(c.pos-s>=Minimo) preto(c.pos-s);
+                    g.Append("["+indice(c.arquivo)+":v:0]trim=start="+N(c.ini)+":end="+N(c.fim)+",setpts=PTS-STARTPTS,"+medida+"[v"+partes.Count+"];");
+                    partes.Add("[v"+partes.Count+"]");
+                    s=Fim(c);
                 }
-                for(int i=0;i<p.imagem.Count;i++) g.Append("[v"+i+"]");
-                g.Append("concat=n="+p.imagem.Count+":v=1:a=0[v];");
+                if(total-s>=Minimo) preto(total-s);
+                var cima=p.imagem.Where(c=>c.trilha>0).OrderBy(c=>c.pos).ToList();
+                g.Append(String.Join("",partes)+"concat=n="+partes.Count+":v=1:a=0"+(cima.Count>0 ? "[b0]" : "[v]")+";");
+                // A linha de cima cobre a de baixo enquanto cada trecho dela dura.
+                for(int k=0;k<cima.Count;k++) {
+                    var c=cima[k];
+                    g.Append("["+indice(c.arquivo)+":v:0]trim=start="+N(c.ini)+":end="+N(c.fim)+",setpts=PTS-STARTPTS,"+medida+",setpts=PTS+"+N(c.pos)+"/TB[o"+k+"];");
+                    g.Append("[b"+k+"][o"+k+"]overlay=eof_action=pass:enable='between(t,"+N(c.pos)+","+N(Fim(c))+")'"+(k==cima.Count-1 ? "[v]" : "[b"+(k+1)+"]")+";");
+                }
             }
             for(int j=0;j<sons.Count;j++) {
                 var s=sons[j]; int atraso=(int)Math.Round(s.pos*1000);
@@ -324,7 +439,7 @@ namespace Bella {
         public ProjetoEdicao Ler(string id) {
             var p=json.Deserialize<ProjetoEdicao>(File.ReadAllText(Path.Combine(Pasta(id),"projeto.json"),Encoding.UTF8));
             if(p==null || p.id!=id || p.imagem==null || p.som==null || p.fontes==null) throw new InvalidOperationException("Não consegui abrir esse projeto de edição.");
-            return p;
+            return Edicao.Atualizar(p);
         }
         public List<ProjetoEdicao> Todos() {
             var lista=new List<ProjetoEdicao>();
@@ -381,6 +496,7 @@ namespace Bella {
             };
         }
         void Postar() {
+            Edicao.Atualizar(atual);
             var urls=new Dictionary<string,string>();
             foreach(string a in atual.fontes.Keys) urls[a]=Projetos.Url(atual.id,a);
             tela.Postar(new {tipo="editor_projeto",projeto=atual,urls=urls,duracao_imagem=Edicao.DuracaoImagem(atual),duracao=Edicao.Duracao(atual),pode_desfazer=desfazer.Count>0,
@@ -408,11 +524,18 @@ namespace Bella {
                         break; }
                     case "editor_aparar": {
                         int i=Vista.Inteiro(d,"i") ?? -1; double ini=Numero(d,"ini"), fim=Numero(d,"fim"), pos=Numero(d,"pos");
-                        if(Vista.Texto(d,"trilha")=="imagem") Mudar(p=>Edicao.ApararImagem(p,i,ini,fim)); else Mudar(p=>Edicao.ApararSom(p,i,ini,fim,pos));
+                        if(Vista.Texto(d,"trilha")=="imagem") Mudar(p=>Edicao.ApararImagem(p,i,ini,fim,pos)); else Mudar(p=>Edicao.ApararSom(p,i,ini,fim,pos));
                         break; }
-                    case "editor_mover_imagem": Mudar(p=>Edicao.MoverImagem(p,Vista.Inteiro(d,"de") ?? -1,Vista.Inteiro(d,"para") ?? 0)); break;
+                    case "editor_fatiar": {
+                        bool imagem=Vista.Logico(d,"imagem")==true, som=Vista.Logico(d,"som")==true;
+                        if(!imagem && !som) throw new InvalidOperationException("Escolha fatiar a imagem, o som ou os dois.");
+                        Mudar(p=>Edicao.Fatiar(p,Numero(d,"t"),imagem,som));
+                        break; }
+                    case "editor_fechar_espaco": Mudar(p=>Edicao.FecharEspaco(p,Vista.Inteiro(d,"trilha") ?? 0,Numero(d,"t"),Vista.Logico(d,"som")==true)); break;
+                    case "editor_mover_imagem": Mudar(p=>Edicao.MoverImagem(p,Vista.Inteiro(d,"i") ?? -1,Numero(d,"pos"),Vista.Inteiro(d,"trilha") ?? 0,Numero(d,"ima"))); break;
                     case "editor_apagar_imagem": Mudar(p=>Edicao.ApagarImagem(p,Vista.Inteiro(d,"i") ?? -1)); break;
-                    case "editor_mover_som": Mudar(p=>Edicao.MoverSom(p,Vista.Inteiro(d,"i") ?? -1,Numero(d,"pos"))); break;
+                    case "editor_mover_som": Mudar(p=>Edicao.MoverSom(p,Vista.Inteiro(d,"i") ?? -1,Numero(d,"pos"),Vista.Inteiro(d,"trilha") ?? -1)); break;
+                    case "editor_importar": await Importar(); break;
                     case "editor_som": Mudar(p=>Edicao.AjustarSom(p,Vista.Inteiro(d,"i") ?? -1,d.ContainsKey("volume") ? (double?)Numero(d,"volume") : null,Vista.Logico(d,"mudo"),Vista.Logico(d,"apagar")==true)); break;
                     case "editor_desfazer":
                         if(atual==null || desfazer.Count==0 || ocupado) break;
@@ -449,12 +572,12 @@ namespace Bella {
                 if(video==null || !File.Exists(video)) throw new InvalidOperationException("Esse vídeo ainda não foi baixado para este computador.");
                 if(!video.EndsWith(".mp4",StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("Por enquanto o editor abre vídeos .mp4.");
                 tela.Postar(new {tipo="editor_progresso",oque="Abrindo o vídeo no editor…",pct=-1.0});
-                var p=new ProjetoEdicao { id=ProjetosEdicao.NovoId(DateTime.Now), origem=origem, criado=DateTime.Now.ToString("s"),
+                var p=new ProjetoEdicao { id=ProjetosEdicao.NovoId(DateTime.Now), origem=origem, criado=DateTime.Now.ToString("s"), versao=2,
                     nome=Path.GetFileNameWithoutExtension(video) };
                 string fonte=await Task.Run(()=>Projetos.Adicionar(p,video));
                 var lido=await Ffmpeg.Ler(Path.Combine(Projetos.Pasta(p.id),fonte),p);
                 p.fontes[fonte]=lido;
-                p.imagem.Add(new ClipeImagem { arquivo=fonte, ini=0, fim=lido.duracao });
+                p.imagem.Add(new ClipeImagem { arquivo=fonte, ini=0, fim=lido.duracao, pos=0, trilha=0 });
                 if(lido.som) p.som.Add(new ClipeSom { arquivo=fonte, ini=0, fim=lido.duracao, pos=0 });
                 Projetos.Salvar(p);
                 existente=p;
@@ -465,6 +588,38 @@ namespace Bella {
                 tela.Postar(new {tipo="editor_resposta",ok=true,texto="O vídeo #"+doServidor+" saiu do projeto “"+atual.nome+"”: abri o projeto, com tudo o que já foi editado"
                     +(sobra>0.2 ? " e os "+sobra.ToString("0.#")+" s de som que ainda esperam imagem. A próxima continuação entra nesse espaço." : ".")});
             }
+        }
+        /// <summary>Traz outro vídeo do computador para dentro do projeto: ele entra no fim da linha de baixo, com o som dele
+        /// num clipe separado. Dali é só arrastar para onde quiser (inclusive para a linha de cima).</summary>
+        async Task Importar() {
+            if(atual==null) throw new InvalidOperationException("Abra um vídeo no editor antes.");
+            if(ocupado) throw new InvalidOperationException("Espere a renderização terminar.");
+            string escolhido;
+            using(var dialogo=new OpenFileDialog { Title="Trazer um vídeo para este projeto",Filter="Vídeo MP4|*.mp4",CheckFileExists=true,
+                InitialDirectory=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures),"Solo Camarim") }) {
+                if(dialogo.ShowDialog(dono)!=DialogResult.OK) { Postar(); return; }
+                escolhido=dialogo.FileName;
+            }
+            if(new FileInfo(escolhido).Length<12 || !Midias.Confere(escolhido,"mp4")) throw new InvalidOperationException("Esse arquivo não é um vídeo .mp4.");
+            if(atual.fontes.Count>=60) throw new InvalidOperationException("Este projeto já tem vídeos demais.");
+            ocupado=true;
+            try {
+                tela.Postar(new {tipo="editor_progresso",oque="Trazendo o vídeo para o projeto…",pct=-1.0});
+                string antes=json.Serialize(atual);
+                var copia=json.Deserialize<ProjetoEdicao>(antes);
+                string fonte=await Task.Run(()=>Projetos.Adicionar(copia,escolhido));
+                FonteEdicao lido;
+                try { lido=await Ffmpeg.Ler(Path.Combine(Projetos.Pasta(copia.id),fonte)); }
+                catch { try { File.Delete(Path.Combine(Projetos.Pasta(copia.id),fonte)); } catch { } throw; }
+                copia.fontes[fonte]=lido;
+                double pos=Edicao.DuracaoImagem(copia);
+                copia.imagem.Add(new ClipeImagem { arquivo=fonte, ini=0, fim=lido.duracao, pos=pos, trilha=0 });
+                if(lido.som) copia.som.Add(new ClipeSom { arquivo=fonte, ini=0, fim=lido.duracao, pos=pos, trilha=Edicao.LinhaDeSomLivre(copia,pos,lido.duracao) });
+                Projetos.Salvar(copia);
+                desfazer.Add(antes); if(desfazer.Count>40) desfazer.RemoveAt(0);
+                atual=copia; Postar();
+                tela.Postar(new {tipo="editor_resposta",ok=true,texto="O vídeo entrou no fim do projeto ("+lido.duracao.ToString("0.#")+" s"+(lido.som ? ", com o som dele num clipe separado" : ", sem som")+"). Arraste para onde quiser, inclusive para a linha de cima."});
+            } finally { ocupado=false; }
         }
         /// <summary>Renderiza o projeto (a imagem editada com o som do projeto, até onde a imagem vai) e manda como vídeo base.</summary>
         async Task<int> RenderizarEEnviar(ProjetoEdicao p,bool comAndamento) {

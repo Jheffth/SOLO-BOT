@@ -94,25 +94,36 @@ Telegram e no WhatsApp continua igual.
   para a área de transferência; você baixa no site como sempre, e o que chegar de foto ou vídeo entra sozinho na
   Galeria. O Camarim não lê o Instagram: só recebe o arquivo que o site entrega.
 
-### Editor de vídeo (duas trilhas)
+### Editor de vídeo (linha do tempo livre)
 
 Mora **dentro do visualizador**: ao abrir um vídeo (nos Resultados ou na Galeria), o botão **Editar**, ao lado de
 “Continuar este vídeo”, transforma a mesma janela no editor; **Voltar** retorna à visualização. O **vídeo base atual**
 do Estúdio também tem o seu botão **Editar**, ao lado do título “Vídeo base”.
 
 - **Projeto local e reabrível:** abrir um vídeo cria um projeto em `%LOCALAPPDATA%\Solo\Bella\editor`, com uma cópia
-  do vídeo e duas trilhas, **imagem** e **som**. Cortar não altera arquivos: só a lista de trechos do projeto.
+  do vídeo e quatro linhas: **Vídeo 2**, **Vídeo 1**, **Som 1** e **Som 2**. Cortar não altera arquivos: só a lista
+  de trechos do projeto.
+- **Linha do tempo livre:** cada trecho fica onde for solto. Pode haver **espaço vazio** entre dois trechos (no vídeo
+  final, o espaço vazio do Vídeo 1 sai preto), e o **Vídeo 2 cobre o Vídeo 1** enquanto o trecho dele dura. Na mesma
+  linha de vídeo dois trechos não se sobrepõem: solto em cima de outro, o trecho vai para a borda livre mais perto, e
+  perto da borda de um vizinho ele gruda nela. As duas linhas de som tocam juntas.
+- **Fatiar** (tecla S): divide em dois, no ponto atual, os trechos que passam por ali (Imagem, Som ou os dois), sem
+  tirar nada do lugar. Cada pedaço passa a ser movido, aparado ou apagado sozinho.
+- **Espaço vazio:** clicar nele o escolhe; **Fechar espaço** faz o que vem depois naquela linha encostar (com “Som”
+  marcado, o som acompanha). Apagar um trecho (Delete) deixa o lugar dele vazio.
+- **Trazer vídeo:** copia outro .mp4 do computador para dentro do projeto; ele entra no fim do Vídeo 1, com o som
+  dele num clipe separado. Um vídeo de outra proporção ganha faixas pretas, sem deformar.
 - **Cortar:** pare no ponto, **Marcar início** e **Marcar fim** (teclas I e O), escolha Imagem, Som ou os dois e
   **Cortar**. **Aparar início** e **Aparar fim** removem o que vem antes ou depois do ponto atual. **Desfazer** volta.
 - **Com a mão:** cada trecho, da imagem e do som, tem uma alça em cada borda: arrastar encurta ou estica de volta (até
-  onde o vídeo original vai). Arrastar o meio de um trecho da imagem troca a ordem dos trechos; clicar num trecho o
-  escolhe, e ele pode ser apagado. **Ctrl + Z** desfaz.
+  onde o vídeo original vai e até encostar no vizinho). Arrastar o meio muda o trecho de lugar ou de linha; clicar
+  num trecho o escolhe, e ele pode ser apagado. **Ctrl + Z** desfaz.
 - **Exemplo (a música continua):** num vídeo de dança com música, puxe a borda direita da imagem até o ponto do
   corte (o som fica inteiro), use Mandar para a base e peça o Continuar com a cena nova. O vídeo base vai com a música
   até o corte; o trecho novo entra depois do corte e recebe os segundos seguintes da música (um trecho de 6 s ganha os
   próximos 6 s dela), e o vídeo base do Estúdio é trocado sozinho pelo vídeo inteiro com a música.
 - **Som:** arraste um clipe de som para movê-lo na linha do tempo; clique nele para mudar o volume, silenciar ou apagar.
-- **Prévia:** Tocar (Espaço) toca as duas trilhas juntas; as setas andam quadro a quadro (com Shift, 1 s).
+- **Prévia:** Tocar (Espaço) toca todas as linhas juntas; as setas andam quadro a quadro (com Shift, 1 s).
 - **Vídeo enviado como base (pelo Estúdio ou pelo editor):** o Camarim manda junto dois quadros do vídeo. Pelo
   **último**, a continuação descreve a cena de onde o vídeo parou. O **primeiro** é a trava de rosto: os trechos novos
   mantêm **a pessoa do vídeo** mesmo quando ele termina de costas ou com o rosto coberto, e a foto base da modelo

@@ -1,10 +1,13 @@
-/* Solo Camarim — editor de vídeo de duas trilhas (imagem e som), DENTRO do visualizador que já existe.
-   O botão "Editar" de um vídeo transforma a mesma janela no editor: player em cima, as duas trilhas embaixo e os
-   botões Cortar, Mandar para a base e Exportar; "Voltar" retorna ao modo de visualização.
+/* Solo Camarim — editor de vídeo com linha do tempo livre, DENTRO do visualizador que já existe.
+   O botão "Editar" de um vídeo transforma a mesma janela no editor: player em cima, as linhas embaixo (Vídeo 2, que
+   cobre o Vídeo 1, e duas de som) e os botões; "Voltar" retorna ao modo de visualização.
+   Cada trecho fica onde for solto: pode haver espaço vazio entre dois trechos, e outros vídeos entram no projeto.
    Quem guarda o projeto, corta e renderiza é o C# (Editor.cs, com o FFmpeg). Aqui se desenha e se toca a prévia:
-   um <video> mudo segue a trilha de imagem e um <audio> por clipe segue a trilha de som, presos ao mesmo relógio.
+   um <video> mudo por linha de vídeo e um <audio> por clipe de som, presos ao mesmo relógio.
 
-   tela → C#  {acao: "editor_abrir" (origem) | "editor_cortar" (a, b, imagem, som) | "editor_mover_som" (i, pos)
+   tela → C#  {acao: "editor_abrir" (origem) | "editor_cortar" (a, b, imagem, som) | "editor_fatiar" (t, imagem, som)
+                     | "editor_mover_imagem" (i, pos, trilha, ima) | "editor_mover_som" (i, pos, trilha)
+                     | "editor_aparar" (trilha, i, ini, fim, pos) | "editor_fechar_espaco" (trilha, t, som) | "editor_importar"
                      | "editor_som" (i, volume, mudo, apagar) | "editor_desfazer" | "editor_base" | "editor_exportar"}
    C# → tela  {tipo: "editor_projeto" | "editor_progresso" | "editor_resposta"} */
 (function () {
@@ -15,8 +18,12 @@
   const el = (tag, classe, texto) => { const e = document.createElement(tag); if (classe) e.className = classe; if (texto != null) e.textContent = texto; return e; };
 
   let p = null, urls = {}, durImagem = 0, dur = 0;
+  let escala = 1;             // segundos que cabem na largura das linhas: um pouco além do fim, para ter onde soltar um trecho
   let t = 0, tocando = false, relogio = 0, quadro = 0;
   let marcaA = null, marcaB = null, somEscolhido = -1, imagemEscolhida = -1, ocupado = false, arrasto = null;
+  let espaco = null;          // o espaço vazio escolhido: {trilha, a, b}
+  const faixaV = k => $(k ? "ed-imagem-1" : "ed-imagem"), faixaS = k => $(k ? "ed-som-1" : "ed-som");
+  const vid = k => $(k ? "ed-video-1" : "ed-video");
   const sons = [];            // um <audio> por clipe de som
 
   const fmt = s => { s = Math.max(0, s); const m = Math.floor(s / 60); return m + ":" + (s - m * 60).toFixed(1).padStart(4, "0"); };
@@ -24,19 +31,31 @@
   function resposta(texto, classe) { const r = $("ed-resposta"); r.hidden = !texto; r.textContent = texto || ""; r.className = "est-resposta" + (classe ? " " + classe : ""); }
 
   // ── Prévia: o relógio manda; a imagem e os sons correm atrás dele ──
-  function clipeDaImagem(tempo) {
-    let s = 0;
-    for (const c of p.imagem) { const len = c.fim - c.ini; if (tempo < s + len) return { c: c, dentro: c.ini + (tempo - s) }; s += len; }
+  function clipeEm(k, tempo) {
+    for (const c of p.imagem) { if ((c.trilha ? 1 : 0) === k && tempo >= c.pos && tempo < c.pos + (c.fim - c.ini)) return { c: c, dentro: c.ini + (tempo - c.pos) }; }
     return null;
   }
+  // Os espaços vazios de uma linha de vídeo: na de baixo, também o que fica antes do primeiro trecho.
+  function espacos(k) {
+    const r = []; let s = 0, primeiro = true;
+    p.imagem.filter(c => (c.trilha ? 1 : 0) === k).sort((x, y) => x.pos - y.pos).forEach(c => {
+      if (c.pos - s >= 0.04 && !(k && primeiro)) r.push({ trilha: k, a: s, b: c.pos });
+      s = Math.max(s, c.pos + (c.fim - c.ini)); primeiro = false;
+    });
+    return r;
+  }
   function sincronizar(forcar) {
-    const v = video(), alvo = clipeDaImagem(Math.min(t, Math.max(0, durImagem - 0.02)));
-    if (alvo) {
-      if (v.dataset.arquivo !== urls[alvo.c.arquivo]) { v.dataset.arquivo = urls[alvo.c.arquivo]; v.src = urls[alvo.c.arquivo]; forcar = true; }
-      if (forcar || Math.abs(v.currentTime - alvo.dentro) > (tocando ? 0.3 : 0.04)) { try { v.currentTime = alvo.dentro; } catch (e) { } }
-      if (tocando && t < durImagem) { if (v.paused) v.play().catch(() => { }); } else if (!v.paused) v.pause();
+    const tempo = t >= durImagem && t - durImagem < 0.03 ? Math.max(0, durImagem - 0.02) : t;      // no fim exato, o último quadro; depois dele, preto
+    for (let k = 0; k < 2; k++) {
+      const v = vid(k), alvo = clipeEm(k, tempo), url = alvo && urls[alvo.c.arquivo];
+      if (alvo && url) {
+        let pular = forcar;
+        if (v.dataset.arquivo !== url) { v.dataset.arquivo = url; v.src = url; pular = true; }
+        if (pular || Math.abs(v.currentTime - alvo.dentro) > (tocando ? 0.3 : 0.04)) { try { v.currentTime = alvo.dentro; } catch (e) { } }
+        if (tocando && t < durImagem) { if (v.paused) v.play().catch(() => { }); } else if (!v.paused) v.pause();
+      } else if (!v.paused) v.pause();
+      if (k) v.hidden = !alvo; else v.classList.toggle("vazio", !alvo);      // a linha de cima cobre a de baixo; espaço vazio é preto
     }
-    v.classList.toggle("sem-imagem", t >= durImagem);
     p.som.forEach((s, i) => {
       const a = sons[i]; if (!a) return;
       const len = s.fim - s.ini, ativo = tocando && !s.mudo && t >= s.pos && t < s.pos + len;
@@ -59,7 +78,7 @@
   function irPara(tempo) { t = Math.max(0, Math.min(dur, tempo)); if (tocando) relogio = performance.now() - t * 1000; sincronizar(true); agulha(); }
 
   // ── Trilhas ──
-  const pct = s => (dur > 0 ? Math.max(0, Math.min(100, s / dur * 100)) : 0) + "%";
+  const pct = s => (escala > 0 ? Math.max(0, Math.min(100, s / escala * 100)) : 0) + "%";
   function agulha() {
     $("ed-agulha").style.left = pct(t);
     $("ed-tempo").textContent = fmt(t) + " / " + fmt(dur);
@@ -67,16 +86,18 @@
   function marcas() {
     const m = $("ed-marca"), tem = marcaA != null && marcaB != null && Math.abs(marcaB - marcaA) > 0.03;
     const a = tem ? Math.min(marcaA, marcaB) : 0, b = tem ? Math.max(marcaA, marcaB) : 0;
-    m.hidden = !tem; if (tem) { m.style.left = pct(a); m.style.width = (dur > 0 ? (b - a) / dur * 100 : 0) + "%"; }
+    m.hidden = !tem; if (tem) { m.style.left = pct(a); m.style.width = (escala > 0 ? (b - a) / escala * 100 : 0) + "%"; }
     $("ed-marca-a").hidden = marcaA == null; if (marcaA != null) $("ed-marca-a").style.left = pct(marcaA);
     $("ed-marca-b").hidden = marcaB == null; if (marcaB != null) $("ed-marca-b").style.left = pct(marcaB);
-    $("ed-marcas-texto").textContent = marcaA == null && marcaB == null ? "Com a mão: arraste as bordas de um trecho para encurtar ou esticar, e o meio para mudar de lugar. Para tirar um pedaço do meio, pare no ponto, marque o início e o fim e use Cortar."
+    $("ed-marcas-texto").textContent = marcaA == null && marcaB == null ? "Com a mão: arraste as bordas de um trecho para encurtar ou esticar, e o meio para mudar de lugar ou de linha (ele fica onde for solto). Fatiar divide no ponto atual; Cortar tira o que está entre as marcas e encosta o resto."
       : "Início " + (marcaA == null ? "?" : fmt(marcaA)) + " · fim " + (marcaB == null ? "?" : fmt(marcaB)) + (tem ? " · " + (b - a).toFixed(1) + " s serão removidos" : "");
     botoes();
   }
   function botoes() {
     const tem = marcaA != null && marcaB != null && Math.abs(marcaB - marcaA) > 0.03, alvo = $("ed-alvo-imagem").checked || $("ed-alvo-som").checked;
     $("ed-cortar").disabled = ocupado || !tem || !alvo;
+    $("ed-fatiar").disabled = ocupado || !alvo || !p;
+    $("ed-importar").disabled = ocupado || !(p && p._ffmpeg);
     $("ed-aparar-inicio").disabled = ocupado || !alvo || t < 0.05;
     $("ed-aparar-fim").disabled = ocupado || !alvo || t > dur - 0.05;
     $("ed-desfazer").disabled = ocupado || !(p && p._desfazer);
@@ -85,69 +106,86 @@
     $("ed-finalizar").disabled = ocupado || !(p && p._ffmpeg);
     $("ed-rascunhos-abrir").disabled = ocupado;
   }
-  // Um trecho na trilha. Com a mão: as bordas encurtam ou esticam (até onde o vídeo original vai) e o meio muda de lugar.
-  // Na imagem não há buracos: arrastar um trecho troca a ordem. No som, o clipe fica onde for solto.
-  const larg = seg => (dur > 0 ? Math.max(0, seg) / dur * 100 : 0) + "%";
-  function bloco(trilha, c, i, inicio) {
-    const eSom = trilha === "som", len = c.fim - c.ini, faixa = eSom ? $("ed-som") : $("ed-imagem");
+  // Um trecho numa linha. Com a mão: as bordas encurtam ou esticam (até onde o vídeo original vai) e o meio muda de
+  // lugar ou de linha. O trecho fica onde for solto; na mesma linha de vídeo, dois trechos não se sobrepõem.
+  const larg = seg => (escala > 0 ? Math.max(0, seg) / escala * 100 : 0) + "%";
+  function bloco(trilha, c, i) {
+    const eSom = trilha === "som", len = c.fim - c.ini, linha = c.trilha ? 1 : 0, inicio = c.pos;
+    const linhas = eSom ? [faixaS(0), faixaS(1)] : [faixaV(0), faixaV(1)], faixa = linhas[linha];
     const escolhido = eSom ? i === somEscolhido : i === imagemEscolhida;
     const rotulo = eSom ? (c.gerado ? "som gerado · " : "") + len.toFixed(1) + " s" + (c.mudo ? " · mudo" : c.volume !== 1 ? " · " + Math.round(c.volume * 100) + "%" : "") : len.toFixed(1) + " s";
-    const b = el("div", "ed-clipe " + trilha + (eSom ? (c.gerado ? " gerado" : "") + (c.mudo ? " mudo" : "") : (c.arquivo !== p.imagem[0].arquivo ? " novo" : "")) + (escolhido ? " escolhido" : ""));
+    const b = el("div", "ed-clipe " + trilha + (eSom ? (c.gerado ? " gerado" : "") + (c.mudo ? " mudo" : "") : (linha ? " cima" : c.arquivo !== "fonte1.mp4" ? " novo" : "")) + (escolhido ? " escolhido" : ""));
     const texto = el("span", "ed-rotulo", rotulo), esq = el("i", "ed-alca esq"), dir = el("i", "ed-alca dir");
     esq.title = "Arraste para encurtar ou esticar o começo"; dir.title = "Arraste para encurtar ou esticar o fim";
     b.append(esq, texto, dir);
     b.style.left = pct(inicio); b.style.width = larg(len); b.dataset.i = i;
-    b.title = (eSom ? "Som" + (c.gerado ? " gerado pela continuação" : " do projeto") : "Imagem · trecho " + (i + 1)) + " · " + fmt(inicio) + " a " + fmt(inicio + len) + " · arraste as bordas para encurtar, o meio para mover";
+    b.title = (eSom ? "Som" + (c.gerado ? " gerado pela continuação" : " do projeto") : "Vídeo " + (linha + 1)) + " · " + fmt(inicio) + " a " + fmt(inicio + len) + " · arraste as bordas para encurtar, o meio para mover";
     const fonte = (p.fontes && p.fontes[c.arquivo] && p.fontes[c.arquivo].duracao) || c.fim;
+    const soltar = () => linhas.forEach(f => f.classList.remove("alvo"));
     b.addEventListener("pointerdown", e => {
       if (ocupado || !p) return; e.stopPropagation(); e.preventDefault(); e.target.setPointerCapture(e.pointerId); parar();
-      arrasto = { trilha: trilha, i: i, modo: e.target === esq ? "esq" : e.target === dir ? "dir" : "corpo", x: e.clientX, largura: faixa.clientWidth, ini: c.ini, fim: c.fim, pos: inicio, moveu: false };
+      arrasto = { trilha: trilha, i: i, modo: e.target === esq ? "esq" : e.target === dir ? "dir" : "corpo", x: e.clientX, largura: faixa.clientWidth, ini: c.ini, fim: c.fim, pos: inicio, linha: linha, moveu: false };
     });
     b.addEventListener("pointermove", e => {
       const a = arrasto; if (!a || a.i !== i || a.trilha !== trilha) return;
-      const d = (e.clientX - a.x) / a.largura * dur; if (Math.abs(e.clientX - a.x) > 3) a.moveu = true; if (!a.moveu) return;
+      const d = (e.clientX - a.x) / a.largura * escala; if (Math.abs(e.clientX - a.x) > 3) a.moveu = true;
+      if (a.modo === "corpo") {                         // de que linha o ponteiro está em cima
+        linhas.forEach((f, k) => { const r = f.getBoundingClientRect(); if (e.clientY >= r.top - 3 && e.clientY <= r.bottom + 3) a.linha = k; });
+        if (a.linha !== linha) a.moveu = true;
+        linhas.forEach((f, k) => f.classList.toggle("alvo", a.moveu && k === a.linha && k !== linha));
+      }
+      if (!a.moveu) return;
       if (a.modo === "esq") {
         a.novoIni = Math.max(0, Math.min(a.fim - 0.1, a.ini + d)); a.novoPos = Math.max(0, a.pos + (a.novoIni - a.ini));
-        if (eSom) b.style.left = pct(a.novoPos); b.style.width = larg(a.fim - a.novoIni); texto.textContent = (a.fim - a.novoIni).toFixed(1) + " s";
+        b.style.left = pct(a.novoPos); b.style.width = larg(a.fim - a.novoIni); texto.textContent = (a.fim - a.novoIni).toFixed(1) + " s";
       } else if (a.modo === "dir") {
         a.novoFim = Math.max(a.ini + 0.1, Math.min(fonte, a.fim + d)); b.style.width = larg(a.novoFim - a.ini); texto.textContent = (a.novoFim - a.ini).toFixed(1) + " s";
       } else { a.novaPos = Math.max(0, a.pos + d); b.style.left = pct(a.novaPos); b.classList.add("arrastando"); }
     });
     b.addEventListener("pointerup", e => {
-      const a = arrasto; arrasto = null; b.classList.remove("arrastando"); if (!a) return;
+      const a = arrasto; arrasto = null; b.classList.remove("arrastando"); soltar(); if (!a) return;
       if (!a.moveu) {                                  // foi só um clique: escolhe o trecho (e, na imagem, leva a agulha até ali)
         if (a.modo !== "corpo") return;
+        espaco = null;
         if (eSom) { somEscolhido = somEscolhido === i ? -1 : i; imagemEscolhida = -1; }
-        else { imagemEscolhida = imagemEscolhida === i ? -1 : i; somEscolhido = -1; const r = faixa.getBoundingClientRect(); t = Math.max(0, Math.min(dur, (e.clientX - r.left) / r.width * dur)); sincronizar(true); }
+        else { imagemEscolhida = imagemEscolhida === i ? -1 : i; somEscolhido = -1; const r = faixa.getBoundingClientRect(); t = Math.max(0, Math.min(dur, (e.clientX - r.left) / r.width * escala)); sincronizar(true); }
         return desenhar();
       }
       if (a.modo === "corpo") {
-        if (eSom) return C.enviar("editor_mover_som", { i: i, pos: a.novaPos });
-        const centro = a.novaPos + len / 2; let para = 0, ac = 0;        // em que posição da fila o trecho foi solto
-        p.imagem.forEach((o, k) => { if (k === i) return; const l = o.fim - o.ini; if (ac + l / 2 < centro) para++; ac += l; });
-        if (para === i) return desenhar();
-        imagemEscolhida = -1; return C.enviar("editor_mover_imagem", { de: i, para: para });
+        const pos = a.novaPos != null ? a.novaPos : a.pos;
+        imagemEscolhida = -1; somEscolhido = -1; espaco = null;      // a ordem dos trechos pode mudar: a escolha não vale mais
+        if (eSom) return C.enviar("editor_mover_som", { i: i, pos: pos, trilha: a.linha });
+        return C.enviar("editor_mover_imagem", { i: i, pos: pos, trilha: a.linha, ima: 8 / a.largura * escala });
       }
-      C.enviar("editor_aparar", { trilha: trilha, i: i, ini: a.novoIni != null ? a.novoIni : a.ini, fim: a.novoFim != null ? a.novoFim : a.fim, pos: eSom ? (a.novoPos != null ? a.novoPos : a.pos) : 0 });
+      C.enviar("editor_aparar", { trilha: trilha, i: i, ini: a.novoIni != null ? a.novoIni : a.ini, fim: a.novoFim != null ? a.novoFim : a.fim, pos: a.novoPos != null ? a.novoPos : a.pos });
     });
+    b.addEventListener("pointercancel", () => { arrasto = null; soltar(); desenhar(); });
     return b;
   }
   function desenhar() {
-    const imagem = $("ed-imagem"), som = $("ed-som"); imagem.replaceChildren(); som.replaceChildren();
-    let s = 0;
-    p.imagem.forEach((c, i) => { imagem.appendChild(bloco("imagem", c, i, s)); s += c.fim - c.ini; });
+    for (let k = 0; k < 2; k++) { faixaV(k).replaceChildren(); faixaS(k).replaceChildren(); }
+    p.imagem.forEach((c, i) => faixaV(c.trilha ? 1 : 0).appendChild(bloco("imagem", c, i)));
+    for (let k = 0; k < 2; k++) espacos(k).forEach(v => {
+      const e = el("div", "ed-espaco" + (espaco && espaco.trilha === k && Math.abs(espaco.a - v.a) < 0.02 ? " escolhido" : ""), (v.b - v.a).toFixed(1) + " s vazio");
+      e.style.left = pct(v.a); e.style.width = larg(v.b - v.a); e.title = "Espaço vazio · " + fmt(v.a) + " a " + fmt(v.b) + " · clique para escolher";
+      e.onclick = () => { espaco = espaco && espaco.trilha === k && Math.abs(espaco.a - v.a) < 0.02 ? null : v; imagemEscolhida = -1; somEscolhido = -1; desenhar(); };
+      faixaV(k).appendChild(e);
+    });
+    if (espaco && !espacos(espaco.trilha).some(v => Math.abs(v.a - espaco.a) < 0.02 && Math.abs(v.b - espaco.b) < 0.02)) espaco = null;
     while (sons.length > p.som.length) { const a = sons.pop(); a.pause(); a.removeAttribute("src"); }
     p.som.forEach((c, i) => {
       if (!sons[i]) { sons[i] = new Audio(); sons[i].preload = "auto"; }
       // a chave é o endereço inteiro (com o projeto): todo projeto tem um "fonte1.mp4", e o som de um não pode ficar no outro
       if (sons[i].dataset.arquivo !== urls[c.arquivo]) { sons[i].pause(); sons[i].dataset.arquivo = urls[c.arquivo] || ""; if (urls[c.arquivo]) sons[i].src = urls[c.arquivo]; else sons[i].removeAttribute("src"); }
-      som.appendChild(bloco("som", c, i, c.pos));
+      faixaS(c.trilha ? 1 : 0).appendChild(bloco("som", c, i));
     });
-    if (!p.som.length) som.appendChild(el("span", "ed-sem-som", "sem som"));
+    if (!p.som.length) faixaS(0).appendChild(el("span", "ed-sem-som", "sem som"));
     if (imagemEscolhida >= p.imagem.length) imagemEscolhida = -1;
     const trecho = p.imagem[imagemEscolhida];
     $("ed-img-painel").hidden = !trecho;
-    if (trecho) { $("ed-img-nome").textContent = "Trecho " + (imagemEscolhida + 1) + " da imagem · " + (trecho.fim - trecho.ini).toFixed(1) + " s"; $("ed-apagar-img").disabled = p.imagem.length < 2; }
+    if (trecho) { $("ed-img-nome").textContent = "Trecho do Vídeo " + (trecho.trilha ? 2 : 1) + " · " + fmt(trecho.pos) + " a " + fmt(trecho.pos + trecho.fim - trecho.ini) + " · " + (trecho.fim - trecho.ini).toFixed(1) + " s"; $("ed-apagar-img").disabled = p.imagem.length < 2; }
+    $("ed-espaco-painel").hidden = !espaco;
+    if (espaco) $("ed-espaco-nome").textContent = "Espaço vazio no Vídeo " + (espaco.trilha + 1) + " · " + fmt(espaco.a) + " a " + fmt(espaco.b) + " · " + (espaco.b - espaco.a).toFixed(1).replace(".", ",") + " s";
     const painel = $("ed-som-painel"), c = p.som[somEscolhido];
     painel.hidden = !c;
     if (c) {
@@ -155,7 +193,7 @@
       $("ed-volume").value = Math.round(c.volume * 100); $("ed-volume-valor").textContent = Math.round(c.volume * 100) + "%";
       $("ed-mudo").textContent = c.mudo ? "Tirar o silêncio" : "Silenciar";
     }
-    $("ed-resumo").textContent = "Imagem " + fmt(durImagem) + " · som " + fmt(p._durSom) + (p.na_base ? " · já foi para a base" : "") + (p.finalizado ? " · finalizado (#" + p.finalizado + ")" : "") + " · rascunho salvo neste computador";
+    $("ed-resumo").textContent = "Imagem até " + fmt(durImagem) + " · som até " + fmt(p._durSom) + (p.na_base ? " · já foi para a base" : "") + (p.finalizado ? " · finalizado (#" + p.finalizado + ")" : "") + " · rascunho salvo neste computador";
     agulha(); marcas();
   }
 
@@ -163,11 +201,12 @@
   C.receptores.editor_projeto = m => {
     ocupado = false;
     const novo = !p || p.id !== m.projeto.id;
-    p = m.projeto; urls = m.urls || {}; durImagem = m.duracao_imagem || 0; dur = Math.max(m.duracao || 0, 0.1);
+    p = m.projeto; urls = m.urls || {}; durImagem = m.duracao_imagem || 0; dur = Math.max(m.duracao || 0, 0.1); escala = dur * 1.1 + 0.5;
+    p.imagem.forEach(c => { c.pos = c.pos || 0; c.trilha = c.trilha || 0; });
     p._desfazer = !!m.pode_desfazer; p._ffmpeg = !!m.ffmpeg; p.na_base = !!m.na_base;
     p._durSom = p.som.reduce((x, c) => Math.max(x, c.pos + c.fim - c.ini), 0);
     if (somEscolhido >= p.som.length) somEscolhido = -1;
-    if (novo) { t = 0; somEscolhido = -1; imagemEscolhida = -1; video().removeAttribute("data-arquivo"); sons.forEach(a => { a.pause(); a.removeAttribute("src"); a.removeAttribute("data-arquivo"); }); resposta(p._ffmpeg ? "" : "Falta o FFmpeg na pasta do Camarim: dá para cortar e ouvir a prévia, mas não para mandar para a base nem exportar.", p._ffmpeg ? "" : "erro"); }
+    if (novo) { t = 0; somEscolhido = -1; imagemEscolhida = -1; espaco = null; video().removeAttribute("data-arquivo"); vid(1).removeAttribute("data-arquivo"); vid(1).hidden = true; sons.forEach(a => { a.pause(); a.removeAttribute("src"); a.removeAttribute("data-arquivo"); }); resposta(p._ffmpeg ? "" : "Falta o FFmpeg na pasta do Camarim: dá para cortar e ouvir a prévia, mas não para mandar para a base nem exportar.", p._ffmpeg ? "" : "erro"); }
     marcaA = marcaB = null;
     if (t > dur) t = dur;
     $("ed-progresso").hidden = true;
@@ -182,7 +221,8 @@
   C.receptores.editor_resposta = m => {
     ocupado = false; $("ed-progresso").hidden = true;
     if (!p) { mostrar(false); C.toast(m.texto, !m.ok); return; }
-    resposta(m.texto, m.ok ? "" : "erro"); botoes();
+    resposta(m.texto, m.ok ? "" : "erro");
+    if (!m.ok) desenhar(); else botoes();       // o que foi arrastado e recusado volta para o lugar
   };
 
   // ── Da tela ──
@@ -192,7 +232,7 @@
     if (sim) { const v = $("visor-midia").querySelector("video"); if (v) v.pause(); }
   }
   function sair() {
-    parar(); sons.forEach(a => { a.pause(); }); video().pause();
+    parar(); sons.forEach(a => { a.pause(); }); video().pause(); vid(1).pause();
     p = null; listar(false); confirmar(null); mostrar(false);
   }
   // ── Área de rascunhos: os projetos guardados, cada um separado; abre-se qualquer um a qualquer hora ──
@@ -219,7 +259,7 @@
       const apagar = el("button", "btn mini perigo", "Apagar"); apagar.type = "button"; apagar.title = "Apaga o rascunho deste computador. Os vídeos que já foram para o servidor continuam lá.";
       apagar.onclick = () => {
         if (apagar.dataset.certo !== "1") { apagar.dataset.certo = "1"; apagar.textContent = "Apagar mesmo?"; setTimeout(() => { apagar.dataset.certo = ""; apagar.textContent = "Apagar"; }, 4000); return; }
-        if (r.aberto) { parar(); sons.forEach(a => { a.pause(); a.removeAttribute("src"); a.removeAttribute("data-arquivo"); }); const v = video(); v.pause(); v.removeAttribute("src"); v.removeAttribute("data-arquivo"); v.load(); p = null; }
+        if (r.aberto) { parar(); sons.forEach(a => { a.pause(); a.removeAttribute("src"); a.removeAttribute("data-arquivo"); }); [video(), vid(1)].forEach(v => { v.pause(); v.removeAttribute("src"); v.removeAttribute("data-arquivo"); v.load(); }); p = null; }
         lista.replaceChildren(el("p", "est-nada", "Apagando…")); C.enviar("editor_apagar", { id: r.id });
       };
       botoesLinha.append(abrir, apagar); linha.append(texto, botoesLinha); lista.appendChild(linha);
@@ -231,7 +271,8 @@
   };
   C.abrirEditor = origem => {
     p = null; ocupado = false; resposta(""); mostrar(true);
-    $("ed-imagem").replaceChildren(); $("ed-som").replaceChildren(); $("ed-som-painel").hidden = true; $("ed-resumo").textContent = "Abrindo…";
+    for (let k = 0; k < 2; k++) { faixaV(k).replaceChildren(); faixaS(k).replaceChildren(); }
+    $("ed-som-painel").hidden = true; $("ed-img-painel").hidden = true; $("ed-espaco-painel").hidden = true; $("ed-resumo").textContent = "Abrindo…";
     C.enviar("editor_abrir", { origem: origem });
   };
   C.fecharEditor = () => { if (p || !$("editor").hidden) sair(); };
@@ -247,6 +288,9 @@
   $("ed-aparar-inicio").onclick = () => cortar(0, t);
   $("ed-aparar-fim").onclick = () => cortar(t, dur);
   $("ed-desfazer").onclick = () => { if (!ocupado) { parar(); C.enviar("editor_desfazer"); } };
+  $("ed-fatiar").onclick = () => { if (ocupado || !p) return; parar(); resposta(""); C.enviar("editor_fatiar", { t: t, imagem: $("ed-alvo-imagem").checked, som: $("ed-alvo-som").checked }); };
+  $("ed-importar").onclick = () => { if (ocupado || !p) return; parar(); resposta(""); C.enviar("editor_importar"); };
+  $("ed-fechar-espaco").onclick = () => { if (ocupado || !p || !espaco) return; const v = espaco; espaco = null; parar(); C.enviar("editor_fechar_espaco", { trilha: v.trilha, t: (v.a + v.b) / 2, som: $("ed-alvo-som").checked }); };
   $("ed-alvo-imagem").onchange = botoes; $("ed-alvo-som").onchange = botoes;
   $("ed-voltar").onclick = sair;
   $("ed-rascunhos-abrir").onclick = () => { if (!ocupado) pedirRascunhos(); };
@@ -263,7 +307,7 @@
   $("ed-apagar-img").onclick = () => { if (imagemEscolhida >= 0 && !ocupado) { const i = imagemEscolhida; imagemEscolhida = -1; parar(); C.enviar("editor_apagar_imagem", { i: i }); } };
   $("ed-apagar-som").onclick = () => { if (somEscolhido >= 0) { const i = somEscolhido; somEscolhido = -1; C.enviar("editor_som", { i: i, apagar: true }); } };
   const trilhas = $("ed-trilhas");
-  const buscar = e => { const faixa = $("ed-imagem").getBoundingClientRect(); irPara((e.clientX - faixa.left) / faixa.width * dur); botoes(); };
+  const buscar = e => { const faixa = $("ed-imagem").getBoundingClientRect(); irPara((e.clientX - faixa.left) / faixa.width * escala); botoes(); };
   let buscando = false;
   trilhas.addEventListener("pointerdown", e => { if (!p || e.target.closest(".ed-clipe")) return; buscando = true; trilhas.setPointerCapture(e.pointerId); buscar(e); });
   trilhas.addEventListener("pointermove", e => { if (buscando) buscar(e); });
@@ -276,14 +320,16 @@
     else if (e.key === "ArrowLeft") { e.preventDefault(); irPara(t - (e.shiftKey ? 1 : 1 / (p.fps || 24))); botoes(); }
     else if (e.key === "ArrowRight") { e.preventDefault(); irPara(t + (e.shiftKey ? 1 : 1 / (p.fps || 24))); botoes(); }
     else if (e.key.toLowerCase() === "i") { marcaA = t; marcas(); } else if (e.key.toLowerCase() === "o") { marcaB = t; marcas(); }
+    else if (e.key.toLowerCase() === "s") { if (!$("ed-fatiar").disabled) $("ed-fatiar").click(); }
+    else if (e.key === "Delete") { if (imagemEscolhida >= 0 && !$("ed-apagar-img").disabled) $("ed-apagar-img").click(); else if (somEscolhido >= 0) $("ed-apagar-som").click(); }
   });
 
   if (!C.ponteReal && new URLSearchParams(location.search).get("aba") === "editor") setTimeout(() => {      // demonstração
     $("visor").hidden = false; $("visor-titulo").textContent = "ela olha por cima do ombro"; $("visor-detalhe").textContent = "#41 · Estender · 18 s";
-    C.receptores.editor_projeto({ projeto: { id: "p1", nome: "00041-estender", fps: 24, imagem: [{ arquivo: "fonte1.mp4", ini: 0, fim: 7 }, { arquivo: "fonte1.mp4", ini: 9, fim: 18 }, { arquivo: "fonte2.mp4", ini: 16, fim: 22 }],
-      som: [{ arquivo: "fonte1.mp4", ini: 0, fim: 18, pos: 0, volume: 1, mudo: false, gerado: false }, { arquivo: "fonte2.mp4", ini: 16, fim: 22, pos: 16, volume: 0.6, mudo: false, gerado: true }],
-      fontes: { "fonte1.mp4": { duracao: 18 }, "fonte2.mp4": { duracao: 22 } } },
-      urls: {}, duracao_imagem: 22, duracao: 22, pode_desfazer: true, ffmpeg: true, na_base: true });
-    marcaA = 3.2; marcaB = 5.6; t = 9.4; somEscolhido = 1; desenhar();
+    C.receptores.editor_projeto({ projeto: { id: "p1", nome: "00041-estender", fps: 24, imagem: [{ arquivo: "fonte1.mp4", ini: 0, fim: 7, pos: 0, trilha: 0 }, { arquivo: "fonte1.mp4", ini: 9, fim: 16, pos: 10, trilha: 0 }, { arquivo: "fonte2.mp4", ini: 16, fim: 22, pos: 17, trilha: 0 }, { arquivo: "fonte3.mp4", ini: 0, fim: 4, pos: 4.5, trilha: 1 }],
+      som: [{ arquivo: "fonte1.mp4", ini: 0, fim: 18, pos: 0, volume: 1, mudo: false, gerado: false }, { arquivo: "fonte2.mp4", ini: 16, fim: 22, pos: 17, volume: 0.6, mudo: false, gerado: true, trilha: 1 }],
+      fontes: { "fonte1.mp4": { duracao: 18 }, "fonte2.mp4": { duracao: 22 }, "fonte3.mp4": { duracao: 4 } } },
+      urls: {}, duracao_imagem: 23, duracao: 23, pode_desfazer: true, ffmpeg: true, na_base: true });
+    marcaA = 3.2; marcaB = 5.6; t = 12.4; espaco = { trilha: 0, a: 7, b: 10 }; desenhar();
   }, 80);
 })();

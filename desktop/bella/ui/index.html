@@ -615,7 +615,7 @@
           <div class="ed-rasc-topo"><span><b>Rascunhos</b><small>Projetos do editor guardados neste computador. Cada um fica separado: abra qualquer um para continuar.</small></span><button class="btn mini" id="ed-rasc-fechar" type="button">Fechar</button></div>
           <div class="ed-rasc-lista" id="ed-rasc-lista"></div>
         </div>
-        <div class="ed-palco"><video id="ed-video" muted playsinline preload="auto"></video></div>
+        <div class="ed-palco"><video id="ed-video" muted playsinline preload="auto"></video><video id="ed-video-1" class="ed-cima" muted playsinline preload="auto" hidden></video></div>
         <div class="ed-barra">
           <button class="btn" id="ed-tocar" type="button" title="Tocar ou pausar a prévia (Espaço)">▶ Tocar</button>
           <b id="ed-tempo">0:00.0 / 0:00.0</b>
@@ -626,21 +626,30 @@
             <label><input type="checkbox" id="ed-alvo-imagem" checked> Imagem</label>
             <label><input type="checkbox" id="ed-alvo-som" checked> Som</label>
           </span>
-          <button class="btn pri" id="ed-cortar" type="button" disabled title="Remove o trecho marcado das trilhas escolhidas">Cortar</button>
+          <button class="btn mini" id="ed-fatiar" type="button" title="Divide em dois, no ponto atual, os trechos que passam por ali. Nada sai do lugar (S)">Fatiar</button>
+          <button class="btn pri" id="ed-cortar" type="button" disabled title="Remove o trecho marcado das trilhas escolhidas e encosta o que vem depois">Cortar</button>
           <button class="btn mini" id="ed-aparar-inicio" type="button" title="Remove tudo antes do ponto atual">Aparar início</button>
           <button class="btn mini" id="ed-aparar-fim" type="button" title="Remove tudo depois do ponto atual">Aparar fim</button>
           <button class="btn mini" id="ed-desfazer" type="button" disabled title="Desfaz a última mudança (Ctrl + Z)">Desfazer</button>
+          <button class="btn mini" id="ed-importar" type="button" title="Traz outro vídeo do computador para dentro deste projeto">Trazer vídeo</button>
         </div>
         <div class="ed-trilhas" id="ed-trilhas">
-          <div class="ed-trilha"><span>Imagem</span><div class="ed-faixa" id="ed-imagem"></div></div>
-          <div class="ed-trilha"><span>Som</span><div class="ed-faixa" id="ed-som"></div></div>
+          <div class="ed-trilha"><span title="A linha de cima cobre a de baixo enquanto o trecho dela dura">Vídeo 2</span><div class="ed-faixa" id="ed-imagem-1"></div></div>
+          <div class="ed-trilha"><span>Vídeo 1</span><div class="ed-faixa" id="ed-imagem"></div></div>
+          <div class="ed-trilha"><span>Som 1</span><div class="ed-faixa" id="ed-som"></div></div>
+          <div class="ed-trilha"><span title="As duas linhas de som tocam juntas">Som 2</span><div class="ed-faixa" id="ed-som-1"></div></div>
           <div class="ed-regua"><i class="ed-marca" id="ed-marca" hidden></i><i class="ed-ponto a" id="ed-marca-a" hidden></i><i class="ed-ponto b" id="ed-marca-b" hidden></i><i class="ed-agulha" id="ed-agulha"></i></div>
         </div>
         <small class="ed-marcas-texto" id="ed-marcas-texto"></small>
         <div class="ed-som-painel" id="ed-img-painel" hidden>
           <b id="ed-img-nome"></b>
-          <span>Arraste as bordas para encurtar ou esticar; arraste o meio para mudar de lugar.</span>
-          <button class="btn mini perigo" id="ed-apagar-img" type="button">Apagar este trecho</button>
+          <span>Arraste as bordas para encurtar ou esticar; arraste o meio para mudar de lugar ou de linha. Ele fica onde for solto.</span>
+          <button class="btn mini perigo" id="ed-apagar-img" type="button" title="Apaga o trecho e deixa o lugar dele vazio (Delete)">Apagar este trecho</button>
+        </div>
+        <div class="ed-som-painel" id="ed-espaco-painel" hidden>
+          <b id="ed-espaco-nome"></b>
+          <span>No vídeo final, um espaço vazio na linha de baixo sai preto.</span>
+          <button class="btn mini" id="ed-fechar-espaco" type="button" title="O que vem depois nesta linha encosta (com “Som” marcado, o som acompanha)">Fechar espaço</button>
         </div>
         <div class="ed-som-painel" id="ed-som-painel" hidden>
           <b id="ed-som-nome"></b>
