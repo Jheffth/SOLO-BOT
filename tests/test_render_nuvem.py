@@ -746,6 +746,26 @@ def test_workflow_danca_sem_saidas_de_depuracao_e_com_video_de_entrada():
         wf.montar({"imagem": "solo_render/base_9.png"})
 
 
+def test_workflow_danca_nuvem_e_a_danca_sem_a_economia_de_memoria():
+    """A variante para os 96 GB da nuvem só pode diferir da danca no que poupa memória (RENDER.md, "Nuvem (Modal)")."""
+    pc, nuvem = Workflow(PASTA_WF / "danca"), Workflow(PASTA_WF / "danca_nuvem")
+    assert nuvem.manifesto["campos"] == pc.manifesto["campos"] and nuvem.manifesto["saida"] == pc.manifesto["saida"]
+    assert nuvem.manifesto["acertar_cor"] is False and nuvem.referencias() == ["video_entrada"]
+    fora = set(pc.api) - set(nuvem.api)
+    assert fora == {"350", "387", "338", "339", "352", "353", "366"} and not set(nuvem.api) - set(pc.api)
+    assert {pc.api[n]["class_type"] for n in fora} == {"WanVideoBlockSwap", "WanVideoSetBlockSwap",
+                                                      "LayerUtility: PurgeVRAM", "LayerUtility: PurgeVRAM V2"}
+    mudou = {(n, e): v for n, d in nuvem.api.items() for e, v in d["inputs"].items() if pc.api[n]["inputs"][e] != v}
+    assert mudou == {("335", "model"): ["351", 0], ("367", "mask"): ["390", 0], ("365", "load_device"): "main_device",
+                     ("335", "force_offload"): False, ("320", "force_offload"): False,
+                     ("316", "use_cpu_cache"): False, ("390", "auto_unload_model"): False}
+    for no, dados in nuvem.api.items():                         # nenhuma ligação aponta para um nó que saiu
+        assert set(dados["inputs"]) == set(pc.api[no]["inputs"]) and dados["class_type"] == pc.api[no]["class_type"]
+        assert not [v for v in dados["inputs"].values() if isinstance(v, list) and v and v[0] in fora]
+    pronto, _ = nuvem.montar({"imagem": "a", "video_entrada": "b", "duracao": 5, "seed": "42"})
+    assert (pronto["335"]["inputs"]["seed"], pronto["341"]["inputs"]["Number"]) == (42, 5)
+
+
 class ComfyDanca:
     def __init__(self):
         self.enviados, self.enfileirados = {}, []
@@ -802,9 +822,9 @@ def test_comando_danca_no_bot(cliente, banco):
     r = roteador.atender_video(db, "telegram", origem, MP4, "video/mp4", legenda="/danca nuvem 8s").mensagens[0]["texto"]
     p = _ultimo(db)
     assert r.startswith("☁️ 💃 Dancinha") and "GPU da nuvem" in r
-    assert (p.workflow, p.comando, p.tipo, p.destino, p.duracao) == ("danca", "danca", "video", "nuvem", 8)
+    assert (p.workflow, p.comando, p.tipo, p.destino, p.duracao) == ("danca_nuvem", "danca", "video", "nuvem", 8)
     pego = cliente.post("/api/render/proximo", headers=_h(), json={"destino": "nuvem"}).json()
-    assert (pego["id"], pego["workflow"], pego["refs"], pego["base_id"]) == (p.id, "danca", 1, foto.id)
+    assert (pego["id"], pego["workflow"], pego["refs"], pego["base_id"]) == (p.id, "danca_nuvem", 1, foto.id)
     ref = cliente.get(f"/api/render/{p.id}/ref/1", headers=_h())
     assert ref.headers["content-type"] == "video/mp4" and ref.content == MP4            # o vídeo de referência
     assert cliente.get(f"/api/render/{p.id}/base", headers=_h()).content == JPG         # a foto da modelo
@@ -813,7 +833,17 @@ def test_comando_danca_no_bot(cliente, banco):
     db.expire_all()
     assert db.get(Conta, conta.id).render_video_id == p.id                              # vira o vídeo base
     r = roteador.atender_video(db, "telegram", origem, MP4, "video/mp4", legenda="/dança").mensagens[0]["texto"]
-    assert r.startswith("💃 Dancinha") and _ultimo(db).destino == "local"
+    local = _ultimo(db)
+    assert r.startswith("💃 Dancinha") and (local.destino, local.workflow) == ("local", "danca")
+    # a variante dos 96 GB acompanha o destino, na ida e na volta: no PC ela não cabe na memória
+    assert "na GPU da nuvem" in fila_render.mudar_destino(db, conta, "nuvem", str(local.id))
+    db.refresh(local)
+    assert (local.destino, local.workflow) == ("nuvem", "danca_nuvem")
+    assert "no ComfyUI do PC" in fila_render.mudar_destino(db, conta, "local", str(local.id))
+    db.refresh(local)
+    assert (local.destino, local.workflow) == ("local", "danca")
+    assert fila_render.workflow_do_destino("video_ref", "nuvem") == "video_ref"         # os outros não mudam
+    assert set(fila_render.WORKFLOW_NA_NUVEM.values()) <= {p.parent.name for p in PASTA_WF.glob("*/manifesto.json")}
     assert "`/danca`" in roteador.atender_video(db, "telegram", origem, MP4, "video/mp4", legenda="").mensagens[0]["texto"]
 
 

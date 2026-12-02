@@ -1,5 +1,5 @@
 {
-  "gerado_em": "2026-12-02T15:05:14",
+  "gerado_em": "2026-12-02T17:19:48",
   "comfyui": {
     "pasta": "C:\\JEFFERSON\\IA\\ComfyUI",
     "url": "https://github.com/comfyanonymous/ComfyUI.git",
@@ -8,7 +8,7 @@
   },
   "workflows": {
     "adicionar": {
-      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem\\tools\\solo_render\\workflows\\adicionar\\workflow_api.json",
+      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem-onnx\\tools\\solo_render\\workflows\\adicionar\\workflow_api.json",
       "classes": [
         "CLIPLoader",
         "ImageScale",
@@ -33,7 +33,7 @@
       ]
     },
     "cena": {
-      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem\\tools\\solo_render\\workflows\\cena\\workflow_api.json",
+      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem-onnx\\tools\\solo_render\\workflows\\cena\\workflow_api.json",
       "classes": [
         "CLIPLoader",
         "ImageScale",
@@ -57,7 +57,7 @@
       ]
     },
     "corte_quadro": {
-      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem\\tools\\solo_render\\workflows\\corte_quadro\\workflow_api.json",
+      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem-onnx\\tools\\solo_render\\workflows\\corte_quadro\\workflow_api.json",
       "classes": [
         "CLIPLoader",
         "ImageScaleToTotalPixels",
@@ -83,7 +83,7 @@
       ]
     },
     "danca": {
-      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem\\tools\\solo_render\\workflows\\danca\\workflow_api.json",
+      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem-onnx\\tools\\solo_render\\workflows\\danca\\workflow_api.json",
       "classes": [
         "BlockifyMask",
         "CLIPVisionLoader",
@@ -141,8 +141,63 @@
         "vae/wan_2.1_vae.safetensors"
       ]
     },
+    "danca_nuvem": {
+      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem-onnx\\tools\\solo_render\\workflows\\danca_nuvem\\workflow_api.json",
+      "classes": [
+        "BlockifyMask",
+        "CLIPVisionLoader",
+        "CM_IntToFloat",
+        "DrawMaskOnImage",
+        "DrawViTPose",
+        "GetImageSizeAndCount",
+        "GrowMask",
+        "ImageResizeKJv2",
+        "Int",
+        "LayerUtility: ImageScaleByAspectRatio V2",
+        "LoadImage",
+        "OnnxDetectionModelLoader",
+        "PoseAndFaceDetection",
+        "SeCModelLoader",
+        "SeCVideoSegmentation",
+        "SimpleMath+",
+        "VHS_LoadVideo",
+        "VHS_VideoCombine",
+        "WanVideoAnimateEmbeds",
+        "WanVideoClipVisionEncode",
+        "WanVideoDecode",
+        "WanVideoLoraSelectMulti",
+        "WanVideoModelLoader",
+        "WanVideoSampler",
+        "WanVideoSetLoRAs",
+        "WanVideoTextEncodeCached",
+        "WanVideoVAELoader"
+      ],
+      "nos_personalizados": [
+        "ComfyLiterals",
+        "ComfyMath",
+        "ComfyUI-KJNodes",
+        "ComfyUI-VideoHelperSuite",
+        "ComfyUI-WanAnimatePreprocess",
+        "ComfyUI-WanVideoWrapper",
+        "ComfyUI_LayerStyle",
+        "ComfyUI_essentials",
+        "Comfyui-SecNodes"
+      ],
+      "modelos": [
+        "clip_vision/clip_vision_h.safetensors",
+        "detection/vitpose_h_wholebody_data.bin",
+        "detection/vitpose_h_wholebody_model.onnx",
+        "detection/yolov10m.onnx",
+        "diffusion_models/Wan2.2-Animate-14B-Q5_K_M.gguf",
+        "loras/WanAnimate_relight_lora_fp16.safetensors",
+        "loras/lightx2v_I2V_14B_480p_cfg_step_distill_rank64_bf16.safetensors",
+        "sams/SeC-4B-fp16.safetensors",
+        "text_encoders/umt5-xxl-enc-fp8_e4m3fn.safetensors",
+        "vae/wan_2.1_vae.safetensors"
+      ]
+    },
     "edicao": {
-      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem\\tools\\solo_render\\workflows\\edicao\\workflow_api.json",
+      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem-onnx\\tools\\solo_render\\workflows\\edicao\\workflow_api.json",
       "classes": [
         "CLIPLoader",
         "KSampler",
@@ -165,7 +220,7 @@
       ]
     },
     "modelo": {
-      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem\\tools\\solo_render\\workflows\\modelo\\workflow_api.json",
+      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem-onnx\\tools\\solo_render\\workflows\\modelo\\workflow_api.json",
       "classes": [
         "CLIPLoader",
         "EmptyHunyuanImageLatent",
@@ -191,7 +246,7 @@
       ]
     },
     "video_mystic": {
-      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem\\tools\\solo_render\\workflows\\video_mystic\\workflow_api.json",
+      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem-onnx\\tools\\solo_render\\workflows\\video_mystic\\workflow_api.json",
       "classes": [
         "BasicGuider",
         "BasicScheduler",
@@ -223,7 +278,7 @@
       ]
     },
     "video_quadro_final": {
-      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem\\tools\\solo_render\\workflows\\video_quadro_final\\workflow_api.json",
+      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem-onnx\\tools\\solo_render\\workflows\\video_quadro_final\\workflow_api.json",
       "classes": [
         "BasicGuider",
         "BasicScheduler",
@@ -253,7 +308,7 @@
       ]
     },
     "video_ref": {
-      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem\\tools\\solo_render\\workflows\\video_ref\\workflow_api.json",
+      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem-onnx\\tools\\solo_render\\workflows\\video_ref\\workflow_api.json",
       "classes": [
         "BasicGuider",
         "BasicScheduler",
@@ -287,7 +342,7 @@
       ]
     },
     "video_ref_latente": {
-      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem\\tools\\solo_render\\workflows\\video_ref_latente\\workflow_api.json",
+      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem-onnx\\tools\\solo_render\\workflows\\video_ref_latente\\workflow_api.json",
       "classes": [
         "BasicGuider",
         "BasicScheduler",
@@ -332,7 +387,8 @@
       "caminho": "clip_vision/clip_vision_h.safetensors",
       "bytes": 1264219396,
       "usado_por": [
-        "danca"
+        "danca",
+        "danca_nuvem"
       ],
       "origem": "workflow"
     },
@@ -340,7 +396,8 @@
       "caminho": "detection/vitpose_h_wholebody_data.bin",
       "bytes": 2548958740,
       "usado_por": [
-        "danca"
+        "danca",
+        "danca_nuvem"
       ],
       "origem": "extra (OnnxDetectionModelLoader)"
     },
@@ -348,7 +405,8 @@
       "caminho": "detection/vitpose_h_wholebody_model.onnx",
       "bytes": 420252,
       "usado_por": [
-        "danca"
+        "danca",
+        "danca_nuvem"
       ],
       "origem": "workflow"
     },
@@ -356,7 +414,8 @@
       "caminho": "detection/yolov10m.onnx",
       "bytes": 61659339,
       "usado_por": [
-        "danca"
+        "danca",
+        "danca_nuvem"
       ],
       "origem": "workflow"
     },
@@ -394,7 +453,8 @@
       "caminho": "diffusion_models/Wan2.2-Animate-14B-Q5_K_M.gguf",
       "bytes": 13003659072,
       "usado_por": [
-        "danca"
+        "danca",
+        "danca_nuvem"
       ],
       "origem": "workflow"
     },
@@ -402,7 +462,8 @@
       "caminho": "loras/lightx2v_I2V_14B_480p_cfg_step_distill_rank64_bf16.safetensors",
       "bytes": 738005744,
       "usado_por": [
-        "danca"
+        "danca",
+        "danca_nuvem"
       ],
       "origem": "workflow"
     },
@@ -476,7 +537,8 @@
       "caminho": "loras/WanAnimate_relight_lora_fp16.safetensors",
       "bytes": 1436672440,
       "usado_por": [
-        "danca"
+        "danca",
+        "danca_nuvem"
       ],
       "origem": "workflow"
     },
@@ -484,7 +546,8 @@
       "caminho": "sams/SeC-4B-fp16.safetensors",
       "bytes": 7895698676,
       "usado_por": [
-        "danca"
+        "danca",
+        "danca_nuvem"
       ],
       "origem": "workflow"
     },
@@ -515,7 +578,8 @@
       "caminho": "text_encoders/umt5-xxl-enc-fp8_e4m3fn.safetensors",
       "bytes": 6731333792,
       "usado_por": [
-        "danca"
+        "danca",
+        "danca_nuvem"
       ],
       "origem": "workflow"
     },
@@ -565,7 +629,8 @@
       "caminho": "vae/wan_2.1_vae.safetensors",
       "bytes": 253815318,
       "usado_por": [
-        "danca"
+        "danca",
+        "danca_nuvem"
       ],
       "origem": "workflow"
     }
@@ -683,7 +748,8 @@
       "requirements": false,
       "sem_git": false,
       "usado_por": [
-        "danca"
+        "danca",
+        "danca_nuvem"
       ]
     },
     {
@@ -694,7 +760,8 @@
       "requirements": true,
       "sem_git": false,
       "usado_por": [
-        "danca"
+        "danca",
+        "danca_nuvem"
       ]
     },
     {
@@ -752,7 +819,8 @@
       "requirements": true,
       "sem_git": false,
       "usado_por": [
-        "danca"
+        "danca",
+        "danca_nuvem"
       ]
     },
     {
@@ -772,7 +840,8 @@
       "requirements": true,
       "sem_git": false,
       "usado_por": [
-        "danca"
+        "danca",
+        "danca_nuvem"
       ]
     },
     {
@@ -792,7 +861,8 @@
       "requirements": true,
       "sem_git": false,
       "usado_por": [
-        "danca"
+        "danca",
+        "danca_nuvem"
       ]
     },
     {
@@ -803,7 +873,8 @@
       "requirements": true,
       "sem_git": false,
       "usado_por": [
-        "danca"
+        "danca",
+        "danca_nuvem"
       ]
     },
     {
@@ -814,7 +885,8 @@
       "requirements": true,
       "sem_git": false,
       "usado_por": [
-        "danca"
+        "danca",
+        "danca_nuvem"
       ]
     },
     {
@@ -834,7 +906,8 @@
       "requirements": true,
       "sem_git": false,
       "usado_por": [
-        "danca"
+        "danca",
+        "danca_nuvem"
       ]
     },
     {
@@ -854,7 +927,8 @@
       "requirements": true,
       "sem_git": false,
       "usado_por": [
-        "danca"
+        "danca",
+        "danca_nuvem"
       ]
     },
     {
