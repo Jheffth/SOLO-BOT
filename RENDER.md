@@ -682,6 +682,12 @@ relatório de uso da Modal fecha por hora e confirma o total depois.
 | — custo | energia do PC | ~US$ 0,38 (+ US$ 0,11 se for o único pedido) | ~US$ 0,30 |
 | `modelo` (foto Qwen), seed 3737 — geração | ~125 s (o estimado do manifesto; não rodei no PC) | 43,1 s | — |
 
+**Em produção, pelo bot (02/12/2026, agente da VPS → Modal):** `/animafoto nuvem 6s` (#312, `video_ref_latente`): 42,3 s de
+geração, 211 s no total porque a GPU estava ocupada com outro pedido (130 s de fila); o latente de 8,2 MB ficou
+guardado no Solo Bot. `/danca nuvem 5s` (#313): 136,7 s de geração com a GPU fria, 193 s no total. Os dois vídeos
+chegaram no WhatsApp com a marca "Feito na nuvem". Gasto da conta até aqui: US$ 2,81 pelo relatório da Modal
+(builds, diagnósticos e todos os testes do dia até as 20h UTC).
+
 **O resultado bateu?**
 
 - Na nuvem, duas rodadas com a mesma seed saem **idênticas** (diferença 0 nos dois workflows).
