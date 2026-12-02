@@ -587,12 +587,37 @@ bot / Camarim ──▶ Solo Bot (VPS): RenderPedido.destino = local | nuvem
   no PC, a `danca`. O bot troca sozinho, também quando o pedido muda de executor.
 - Um pedido que precisa de base espera enquanto houver pedido mais antigo da mesma conta aberto no **outro** destino,
   para os dois agentes não partirem a corrente em duas. O bot avisa quando isso acontece.
-- **Camarim (seletor "Local / GPU nuvem", a fazer por outra sessão):** o campo é `destino`, com os valores `"local"`
-  ou `"nuvem"`. `fila_render.livre_criar(..., destino=...)` já aceita; as rotas de `/api/bella/criar` e
-  `/api/bella/estudio/*` só precisam repassar o campo do corpo. Para os pedidos que passam por `fila_render.pedir`, o
-  texto pode levar o modificador (`"nuvem ..."`) ou a rota pode envolver a chamada em
-  `with fila_render.usando_destino("nuvem"):`. Sem o campo, vale o padrão da conta. O valor atual da conta sai de
-  `fila_render.destino_da_conta(conta)` e cada `RenderPedido` traz `destino` para a tela mostrar o ícone.
+- **Camarim (seletor "PC / Nuvem", feito em 02/12/2026):** o campo é `destino`, com os valores `"local"` ou `"nuvem"`;
+  sem o campo, vale o padrão da conta.
+  - Aceitam o campo: `POST /api/bella/estudio/acao` e `/estudio/modelo` (no corpo), `/estudio/pessoa`,
+    `/estudio/trecho`, `/estudio/trecho/quadro`, `/estudio/danca` e `/estudio/workflow/{id}` (na consulta,
+    `?destino=nuvem`), `POST /api/bella/criar/gerar` (no corpo) e `/criar/foto` (na consulta). Valor fora dos dois: 422.
+  - `GET /estudio/estado` traz `destino` (o padrão da conta, de `fila_render.destino_da_conta`) e `erros` (os pedidos
+    que deram erro nas últimas 24 h); cada pedido de `/estado`, `/resultados` e do Criar traz `destino`.
+  - `POST /estudio/destino {destino}` muda o padrão da conta (o mesmo que `/destino`).
+    `POST /estudio/refazer {id, destino}` é o `/render local N` (ou `nuvem N`): é o botão "Refazer no PC" que aparece
+    junto do erro da nuvem (crédito acabou, a Modal falhou).
+  - `POST /estudio/danca` (corpo = o vídeo de referência .mp4; `?duracao=` até 30 s; `?destino=`) cria o mesmo pedido
+    do `/danca`, com a troca para `danca_nuvem` na nuvem.
+  - Na tela: o padrão muda no topo do Estúdio; o seletor "Gerar em PC / Nuvem" do Estúdio, do Criar e da caixinha do
+    editor é um valor só, que começa no padrão. A marca ☁ aparece na fila, nos resultados, na cadeia do Criar e nos
+    trechos do editor.
+  - Por dentro: as rotas que passam por `fila_render.pedir`, `adicionar_pessoa` e `dancar` mandam o destino como a 1ª
+    palavra do texto (essas funções abrem o próprio `usando_destino`); as outras envolvem a chamada em
+    `with fila_render.usando_destino(destino):`; o Criar usa `livre_criar(..., destino=...)`.
+- **Ações lidas dos manifestos (02/12/2026):** `GET /api/bella/estudio/acoes` devolve as ações do Estúdio, montadas por
+  `backend/nucleo/acoes_render.py` a partir dos `manifesto.json` (a pasta `tools/solo_render/workflows` vai para dentro
+  da imagem do bot pelo `Dockerfile`; `RENDER_WORKFLOWS_DIR` muda o lugar). Cada ação diz o nome, o ícone, o que pede
+  (`base`: foto ou vídeo base; `video` e `foto`: arquivo enviado; `texto`: obrigatorio, opcional ou nao; `duracao`),
+  os limites da duração e o tempo previsto em cada destino (a média do que a conta já gerou ali; sem histórico, o
+  `tempo_estimado_s` do manifesto). O Camarim monta os botões e o formulário por essa lista.
+  - O bloco opcional `"acoes"` do manifesto dá nome, ícone e o que cada comando pede (o workflow de vídeo serve Animar,
+    Estender, Continuar e Corte). Sem o bloco, a ação sai dos `campos` (`imagem`, `video_entrada`, `texto`, `duracao`):
+    é o caso da `danca`, cujo manifesto não foi tocado.
+  - **Workflow novo sem comando no bot:** basta a pasta com o manifesto. Ele aparece como ação `wf:<id>` e roda por
+    `POST /estudio/workflow/<id>` (`fila_render.pedir_workflow`): a foto base entra pelo campo `imagem`, o arquivo
+    enviado vira a referência 1 e o texto vai para `positivo`. Ficam de fora os que já têm comando, as variantes da
+    nuvem e as etapas internas (`corte_quadro`, `video_quadro_final`).
 
 ### Latente na corrente que mistura PC e nuvem
 

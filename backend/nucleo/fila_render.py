@@ -526,6 +526,9 @@ def _avisar_pronto(db: Session, p: RenderPedido, midia: dict) -> bool:
                  "Ela é a foto base: edite com `/fotoedit` ou anime com `/animafoto`.")
     if p.comando == "danca":
         texto = f"💃 Dancinha pronta: *{titulo}*. Ela é o vídeo base: siga com `/continuar` ou `/estender ...`."
+    if p.comando == WORKFLOW_LIVRE:
+        texto = (f"🎬 Vídeo pronto: *{titulo}*. Ele é o vídeo base." if (p.tipo or "imagem") == "video"
+                 else f"📸 Imagem pronta: *{titulo}*. Ela é a foto base.")
     if _destino(p) == "nuvem":
         texto += " ☁️ _Feito na nuvem._"
     return _entregar(db, p, texto, {**midia, "legenda": titulo[:100]})
@@ -1422,6 +1425,50 @@ def dancar(db: Session, conta: Conta, canal: Optional[str], conteudo: bytes, mim
 
 
 DANCA_MAX_S = 30
+# Um workflow que o Solo Bot ainda não conhece por comando, pedido pelo Solo Camarim a partir do manifesto dele
+# (nucleo/acoes_render.py). A foto base é escolhida na hora do pedido; a referência 1 é o arquivo enviado (foto ou vídeo).
+WORKFLOW_LIVRE = "workflow"
+
+
+def pedir_workflow(db: Session, conta: Conta, canal: Optional[str], workflow: str, tipo: str, texto: str = "",
+                   duracao: Optional[int] = None, ref: Optional[bytes] = None, mime: str = "",
+                   com_base: bool = True, destino: Optional[str] = None) -> str:
+    if not conta.admin:
+        return "🔒 A sessão de edição do ComfyUI é só do Arquiteto, por enquanto."
+    if not re.fullmatch(r"[a-z0-9_]{1,40}", workflow or ""):
+        return "⚠️ Não conheço esse workflow."
+    texto = re.sub(r"\s+", " ", texto or "").strip()
+    if _tem_termo_de_menor(texto):
+        return "🚫 Não faço isso: o pedido tem termos que sugerem menor de idade."
+    base = base_atual(db, conta) if com_base else None
+    if com_base and not base:
+        return "🖼️ Não há foto base. Gere uma foto ou mande uma com a legenda `/base`."
+    anexo = None
+    if ref:
+        from canais import midia as _midia
+        anexo = _midia.validar({"base64": base64.b64encode(ref).decode("ascii"), "mime": (mime or "").split(";")[0].strip()})
+        if not anexo:
+            return "🖼️ O arquivo enviado precisa ser JPG, PNG, WebP ou .mp4."
+    tipo = "video" if tipo == "video" else "imagem"
+    positivo = (traduzir(texto, "animafoto" if tipo == "video" else "fotoedit") or texto) if texto else ""
+    if _tem_termo_de_menor(positivo):
+        return "🚫 Não faço isso: o pedido tem termos que sugerem menor de idade."
+    segundos = max(1, min(60, int(duracao))) if duracao else None
+    with usando_destino(destino):
+        p = RenderPedido(conta_id=conta.id, workflow=workflow, comando=WORKFLOW_LIVRE, tipo=tipo, prompt_solo_id="",
+                         usuario_solo_id="", titulo=(texto or workflow)[:120], positivo=positivo[:_CAMPOS_HISTORIA],
+                         duracao=segundos, video_total=segundos if tipo == "video" else None,
+                         base_id=base.id if base else None, modelo_id=base.modelo_id if base else None,
+                         canal=(canal or None) and canal[:16])
+        db.add(p)
+        db.flush()
+        if anexo and not _guardar_ref(p, 1, base64.b64decode(anexo["base64"]), anexo["mime"]):
+            db.rollback()
+            return "⚠️ Não consegui guardar o arquivo enviado no servidor."
+        db.commit()
+    na_frente = db.query(RenderPedido).filter(RenderPedido.status.in_(ESTADOS_ABERTOS), RenderPedido.id < p.id).count()
+    fila = f" ({na_frente} na frente)" if na_frente else ""
+    return f"🎨 Pedido `#{p.id}` ({workflow}) na fila{fila}."
 
 
 def _dancar(db: Session, conta: Conta, canal: Optional[str], conteudo: bytes, mime: str, texto: str) -> str:

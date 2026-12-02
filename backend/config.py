@@ -121,6 +121,9 @@ RENDER_TOKEN = _env("RENDER_TOKEN")
 RENDER_RESERVA_MINUTOS = _inteiro("RENDER_RESERVA_MINUTOS", 15, 2, 240)   # sem notícia do agente nesse prazo, volta à fila
 RENDER_TENTATIVAS = _inteiro("RENDER_TENTATIVAS", 3, 1, 10)
 RENDER_VALIDADE_DIAS = _inteiro("RENDER_VALIDADE_DIAS", 7, 1, 60)         # pedido mais velho que isso é descartado
+# manifestos dos workflows (o Camarim lê deles as ações que oferece); no contêiner a pasta é copiada pelo Dockerfile
+RENDER_WORKFLOWS_DIR = _env("RENDER_WORKFLOWS_DIR", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                                                 "tools", "solo_render", "workflows"))
 RENDER_DIR = _env("RENDER_DIR", "dados/render")                          # fotos e vídeos prontos (base da sessão de edição)
 RENDER_GUARDAR = _inteiro("RENDER_GUARDAR", 40, 2, 300)                  # resultados guardados por conta
 RENDER_VIDEO_PADRAO_S = _inteiro("RENDER_VIDEO_PADRAO_S", 6, 2, 30)      # /animafoto sem duração

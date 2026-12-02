@@ -13,5 +13,11 @@
     { "id": "duracao", "rotulo": "Duração (s)", "tipo": "duracao", "no": "9", "entrada": "length", "padrao": 6, "fps": 24, "mais": -8, "min": 3, "max": 15 },
     { "id": "seed", "rotulo": "Seed", "tipo": "seed", "no": "10", "entrada": "noise_seed", "padrao": "aleatoria" }
   ],
-  "saida": { "no": "18", "tipo": "video", "ultimo_quadro": "32" }
+  "saida": { "no": "18", "tipo": "video", "ultimo_quadro": "32" },
+  "acoes": [
+    {"comando": "animafoto", "nome": "Animar", "icone": "animar", "descricao": "Anima a foto base, fazendo o que o texto diz.", "pede": {"base": "foto", "texto": "obrigatorio", "duracao": true}},
+    {"comando": "estender", "nome": "Estender", "icone": "estender", "descricao": "O vídeo base segue, fazendo o que o texto diz.", "pede": {"base": "video", "texto": "obrigatorio", "duracao": true}},
+    {"comando": "continuar", "nome": "Continuar", "icone": "continuar", "descricao": "O vídeo base segue; a IA decide o que acontece.", "pede": {"base": "video", "texto": "opcional", "duracao": true}},
+    {"comando": "corte", "nome": "Corte de câmera", "icone": "camera", "descricao": "A mesma cena, vista de outro ângulo.", "pede": {"base": "video", "texto": "opcional", "duracao": true}}
+  ]
 }

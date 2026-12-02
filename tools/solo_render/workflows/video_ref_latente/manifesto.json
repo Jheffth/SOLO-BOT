@@ -76,5 +76,11 @@
   "latente": {
     "repete_primeiro_quadro": false,
     "arquivo": "solo_render_latente/clip_{:05d}.safetensors"
-  }
+  },
+  "acoes": [
+    {"comando": "animafoto", "nome": "Animar", "icone": "animar", "descricao": "Anima a foto base, fazendo o que o texto diz.", "pede": {"base": "foto", "texto": "obrigatorio", "duracao": true}},
+    {"comando": "estender", "nome": "Estender", "icone": "estender", "descricao": "O vídeo base segue, fazendo o que o texto diz.", "pede": {"base": "video", "texto": "obrigatorio", "duracao": true}},
+    {"comando": "continuar", "nome": "Continuar", "icone": "continuar", "descricao": "O vídeo base segue; a IA decide o que acontece.", "pede": {"base": "video", "texto": "opcional", "duracao": true}},
+    {"comando": "corte", "nome": "Corte de câmera", "icone": "camera", "descricao": "A mesma cena, vista de outro ângulo.", "pede": {"base": "video", "texto": "opcional", "duracao": true}}
+  ]
 }

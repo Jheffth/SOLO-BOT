@@ -68,7 +68,10 @@ ROTAS = [("get", "/api/bella/estudio/estado", None), ("get", "/api/bella/estudio
          ("post", "/api/bella/estudio/pessoa", None), ("post", "/api/bella/estudio/video-base", {"id": 1}),
          ("post", "/api/bella/estudio/cancelar", {"id": 1}), ("post", "/api/bella/estudio/autorender", {}),
          ("post", "/api/bella/estudio/modelo", {"id": None}), ("post", "/api/bella/estudio/quadro/1", None), ("post", "/api/bella/estudio/final", None),
-         ("post", "/api/bella/estudio/trecho/quadro", None), ("post", "/api/bella/estudio/trecho?fim=1", None)]
+         ("post", "/api/bella/estudio/trecho/quadro", None), ("post", "/api/bella/estudio/trecho?fim=1", None),
+         ("post", "/api/bella/estudio/destino", {"destino": "nuvem"}), ("post", "/api/bella/estudio/refazer", {"id": 1}),
+         ("post", "/api/bella/estudio/danca", None), ("get", "/api/bella/estudio/acoes", None),
+         ("post", "/api/bella/estudio/workflow/danca", None)]
 
 
 def _chamar(cliente, metodo, rota, corpo, headers):
@@ -494,3 +497,205 @@ def test_trecho_do_editor_vai_de_um_quadro_ao_outro_e_fica_so_no_projeto(admin, 
             assert p.positivo == positivo and fila_render.refs_do_pedido(p) == 0 and fila_render.caminho(db.get(RenderPedido, p.base_id)).read_bytes() == JPEG
     finally:
         db.close()
+
+
+# ── Destino: PC ou nuvem ────────────────────────────────────────────
+def _destino_de(pedido_id):
+    db = SessionLocal()
+    try:
+        p = db.get(RenderPedido, pedido_id)
+        return p.destino, p.workflow
+    finally:
+        db.close()
+
+
+def test_destino_padrao_da_conta_aparece_no_estado_e_muda_por_rota(admin):
+    c, h, cid = admin
+    assert c.get("/api/bella/estudio/estado", headers=h).json()["destino"] == "local"
+    r = c.post("/api/bella/estudio/destino", json={"destino": "nuvem"}, headers=h).json()
+    assert r["ok"] and r["destino"] == "nuvem" and "nuvem" in r["texto"]
+    assert c.get("/api/bella/estudio/estado", headers=h).json()["destino"] == "nuvem"
+    assert c.get("/api/bella/estudio/acoes", headers=h).json()["destino"] == "nuvem"
+    assert c.post("/api/bella/estudio/destino", json={"destino": "local"}, headers=h).json()["destino"] == "local"
+    assert c.post("/api/bella/estudio/destino", json={"destino": "marte"}, headers=h).status_code == 422
+    assert c.post("/api/bella/estudio/destino", json={}, headers=h).status_code == 422
+
+
+def test_acao_com_destino_sem_destino_e_com_valor_invalido(admin, monkeypatch):
+    c, h, cid = admin
+    _pronto(cid)                                                   # a foto base
+    monkeypatch.setattr(fila_render, "traduzir", lambda texto, comando, espera=20: "she smiles")
+    sem = c.post("/api/bella/estudio/acao", json={"comando": "animafoto", "texto": "ela sorri", "duracao": 4}, headers=h).json()
+    nuvem = c.post("/api/bella/estudio/acao", json={"comando": "animafoto", "texto": "ela sorri", "duracao": 4, "destino": "nuvem"}, headers=h).json()
+    assert sem["ok"] and sem["pedido"]["destino"] == "local" and nuvem["ok"] and nuvem["pedido"]["destino"] == "nuvem"
+    assert nuvem["pedido"]["duracao"] == 4 and _destino_de(nuvem["pedido"]["id"])[0] == "nuvem"
+    assert c.post("/api/bella/estudio/acao", json={"comando": "animafoto", "texto": "x", "destino": "lua"}, headers=h).status_code == 422
+    # o padrão da conta vale quando a tela não diz; e a tela pode pedir o PC mesmo com o padrão na nuvem
+    c.post("/api/bella/estudio/destino", json={"destino": "nuvem"}, headers=h)
+    padrao = c.post("/api/bella/estudio/acao", json={"comando": "fotoedit", "texto": "sentada"}, headers=h).json()
+    local = c.post("/api/bella/estudio/acao", json={"comando": "fotoedit", "texto": "sentada", "destino": "local"}, headers=h).json()
+    assert padrao["pedido"]["destino"] == "nuvem" and local["pedido"]["destino"] == "local"
+    # a fila e os resultados dizem onde cada pedido roda
+    fila = {p["id"]: p["destino"] for p in c.get("/api/bella/estudio/estado", headers=h).json()["fila"]}
+    assert fila[nuvem["pedido"]["id"]] == "nuvem" and fila[sem["pedido"]["id"]] == "local"
+    assert all("destino" in p for p in c.get("/api/bella/estudio/resultados", headers=h).json()["itens"])
+
+
+def test_pessoa_e_modelo_aceitam_o_destino(admin, monkeypatch):
+    c, h, cid = admin
+    visto = []
+    monkeypatch.setattr(fila_render, "adicionar_pessoa",
+                        lambda db, conta, canal, conteudo, mime, pedido="": visto.append(pedido) or "👥 na fila")
+    img = {**h, "Content-Type": "image/jpeg", "X-Bella-Texto": quote("ao lado dela")}
+    assert c.post("/api/bella/estudio/pessoa", content=JPEG, headers=img).status_code == 200
+    assert c.post("/api/bella/estudio/pessoa?destino=nuvem", content=JPEG, headers=img).status_code == 200
+    assert c.post("/api/bella/estudio/pessoa?destino=local", content=JPEG, headers=img).status_code == 200
+    assert visto == ["ao lado dela", "nuvem ao lado dela", "local ao lado dela"]
+    assert c.post("/api/bella/estudio/pessoa?destino=marte", content=JPEG, headers=img).status_code == 422
+    monkeypatch.setattr(models, "escolher", lambda db, conta, ident: None)
+    monkeypatch.setattr(models, "selecionado", lambda conta_id: None)
+    assert c.post("/api/bella/estudio/modelo", json={"id": None}, headers=h).json()["ok"]
+    assert c.post("/api/bella/estudio/modelo", json={"id": None, "destino": "nuvem"}, headers=h).json()["ok"]
+    assert c.post("/api/bella/estudio/modelo", json={"id": None, "destino": "marte"}, headers=h).status_code == 422
+
+
+def test_trecho_do_editor_e_o_quadro_dele_aceitam_o_destino(admin, monkeypatch):
+    c, h, cid = admin
+    monkeypatch.setattr(fila_render, "traduzir", lambda texto, comando, espera=20: "she sits")
+    img = {**h, "Content-Type": "image/jpeg", "X-Bella-Descricao": quote("ela senta")}
+    sem = c.post("/api/bella/estudio/trecho?modo=estender&duracao=4", content=JPEG, headers=img).json()
+    nuvem = c.post("/api/bella/estudio/trecho?modo=estender&duracao=4&destino=nuvem", content=JPEG, headers=img).json()
+    assert sem["pedido"]["destino"] == "local" and nuvem["pedido"]["destino"] == "nuvem"
+    assert c.post("/api/bella/estudio/trecho?modo=estender&destino=marte", content=JPEG, headers=img).status_code == 422
+    assert c.post("/api/bella/estudio/trecho/quadro", content=JPEG, headers=img).json()["ok"]
+    fim = c.post("/api/bella/estudio/trecho/quadro?destino=nuvem", content=JPEG, headers=img).json()
+    assert fim["ok"] and c.post("/api/bella/estudio/trecho/quadro?destino=marte", content=JPEG, headers=img).status_code == 422
+    ligar = c.post(f"/api/bella/estudio/trecho?fim={fim['id']}&duracao=5&destino=nuvem", content=JPEG, headers=img).json()
+    assert ligar["ok"] and _destino_de(ligar["pedido"]["id"]) == ("nuvem", "video_quadro_final")
+
+
+def test_erro_da_nuvem_aparece_no_estado_e_volta_para_o_pc(admin):
+    c, h, cid = admin
+    _pronto(cid)
+    r = c.post("/api/bella/estudio/acao", json={"comando": "fotoedit", "texto": "sentada", "destino": "nuvem"}, headers=h).json()
+    pid = r["pedido"]["id"]
+    db = SessionLocal()
+    try:
+        fila_render.reservar(db, "nuvem")
+        fila_render.falhar(db, pid, "a Modal recusou: sem crédito neste mês", definitivo=True)
+    finally:
+        db.close()
+    erros = c.get("/api/bella/estudio/estado", headers=h).json()["erros"]
+    assert [(e["id"], e["destino"], e["status"]) for e in erros] == [(pid, "nuvem", "erro")] and "crédito" in erros[0]["erro"]
+    feito = c.post("/api/bella/estudio/refazer", json={"id": pid}, headers=h).json()
+    assert feito["ok"] and feito["pedido"]["destino"] == "local" and feito["pedido"]["status"] == "pendente"
+    assert c.get("/api/bella/estudio/estado", headers=h).json()["erros"] == []
+    assert c.post("/api/bella/estudio/refazer", json={"id": 99999}, headers=h).json()["ok"] is False
+    assert c.post("/api/bella/estudio/refazer", json={"id": pid, "destino": "marte"}, headers=h).status_code == 422
+    volta = c.post("/api/bella/estudio/refazer", json={"id": pid, "destino": "nuvem"}, headers=h).json()
+    assert volta["ok"] and volta["pedido"]["destino"] == "nuvem"
+
+
+# ── Dançar ──────────────────────────────────────────────────────────
+def test_dancar_cria_o_mesmo_pedido_do_chat_e_troca_o_workflow_na_nuvem(admin):
+    c, h, cid = admin
+    mp4 = {**h, "Content-Type": "video/mp4"}
+    sem_foto = c.post("/api/bella/estudio/danca", content=MP4, headers=mp4).json()
+    assert sem_foto["ok"] is False and "foto" in sem_foto["texto"].lower()
+    _pronto(cid)                                                   # a foto da modelo
+    local = c.post("/api/bella/estudio/danca?duracao=8", content=MP4, headers=mp4).json()
+    nuvem = c.post("/api/bella/estudio/danca?destino=nuvem", content=MP4, headers=mp4).json()
+    assert local["ok"] and local["pedido"]["comando"] == "danca" and local["pedido"]["duracao"] == 8
+    assert _destino_de(local["pedido"]["id"]) == ("local", "danca") and _destino_de(nuvem["pedido"]["id"]) == ("nuvem", "danca_nuvem")
+    db = SessionLocal()
+    try:
+        p = db.get(RenderPedido, nuvem["pedido"]["id"])
+        assert p.canal == "bella" and fila_render.refs_do_pedido(p) == 1 and fila_render._arquivo_ref(p, 1).read_bytes() == MP4
+    finally:
+        db.close()
+    # os mesmos limites do chat: só .mp4, duração até 30 s, e o destino tem de ser um dos dois
+    foto = c.post("/api/bella/estudio/danca", content=JPEG, headers={**h, "Content-Type": "image/jpeg"}).json()
+    assert foto["ok"] is False and ".mp4" in foto["texto"]
+    assert c.post("/api/bella/estudio/danca?duracao=31", content=MP4, headers=mp4).status_code == 422
+    assert c.post("/api/bella/estudio/danca?destino=marte", content=MP4, headers=mp4).status_code == 422
+    # refazer no PC troca a variante de volta
+    feito = c.post("/api/bella/estudio/refazer", json={"id": nuvem["pedido"]["id"]}, headers=h).json()
+    assert feito["ok"] and _destino_de(nuvem["pedido"]["id"]) == ("local", "danca")
+
+
+# ── Ações lidas dos manifestos ──────────────────────────────────────
+def test_acoes_saem_dos_manifestos_do_repositorio(admin):
+    c, h, cid = admin
+    acoes = {a["id"]: a for a in c.get("/api/bella/estudio/acoes", headers=h).json()["acoes"]}
+    assert {"animafoto", "estender", "continuar", "corte", "fotoedit", "addperson", "danca"} <= set(acoes)
+    assert not [a for a in acoes if a.startswith("wf:")]                      # nada de variante nem de etapa interna
+    video = fila_render.EDICOES["animafoto"][0]
+    assert acoes["animafoto"]["workflow"] == video and acoes["continuar"]["workflow"] == video
+    assert acoes["animafoto"]["pede"] == {"base": "foto", "video": False, "foto": False, "texto": "obrigatorio", "duracao": True}
+    assert acoes["continuar"]["pede"]["base"] == "video" and acoes["continuar"]["pede"]["texto"] == "opcional"
+    assert acoes["animafoto"]["duracao"]["min"] >= 1 and acoes["animafoto"]["como"] == "acao" and acoes["animafoto"]["nome"] == "Animar"
+    assert acoes["fotoedit"]["duracao"] is None and acoes["fotoedit"]["tipo"] == "imagem"
+    assert acoes["addperson"]["como"] == "pessoa" and acoes["addperson"]["pede"]["foto"] is True
+    # a dancinha não tem o bloco "acoes": sai dos campos do manifesto dela
+    danca = acoes["danca"]
+    assert danca["como"] == "danca" and danca["workflow"] == "danca" and danca["nome"] == "Dançar"
+    assert danca["pede"] == {"base": "foto", "video": True, "foto": False, "texto": "nao", "duracao": True}
+    assert danca["duracao"] == {"min": 1, "max": 30, "padrao": 15}
+    assert danca["estimado_s"] == {"local": 1200, "nuvem": 150} and danca["por_segundo"]["nuvem"] == {"fixo": 60, "cada": 25}
+    assert acoes["fotoedit"]["estimado_s"]["local"] == 170 and acoes["fotoedit"]["estimado_s"]["nuvem"] is None
+    # com histórico, a estimativa é a média do que a conta já gerou naquele destino
+    _pronto(cid, comando="fotoedit", segundos=40, destino="nuvem")
+    _pronto(cid, comando="fotoedit", segundos=60, destino="nuvem")
+    de_novo = {a["id"]: a for a in c.get("/api/bella/estudio/acoes", headers=h).json()["acoes"]}
+    assert de_novo["fotoedit"]["estimado_s"] == {"local": 170, "nuvem": 50}
+
+
+def test_workflow_novo_aparece_e_roda_sem_comando_proprio(admin, monkeypatch, tmp_path):
+    import json
+    c, h, cid = admin
+    pasta = tmp_path / "workflows"
+    for nome, manifesto in {
+        "wan_animate2": {"id": "wan_animate2", "nome": "Wan Animate 2: a modelo faz o movimento do vídeo", "tipo": "video",
+                         "comando": "/animate2", "tempo_estimado_s": 300,
+                         "campos": [{"id": "imagem", "tipo": "imagem", "no": "1", "entrada": "image", "obrigatorio": True},
+                                    {"id": "video_entrada", "tipo": "video_entrada", "no": "2", "entrada": "video"},
+                                    {"id": "positivo", "tipo": "texto", "no": "3", "entrada": "text"},
+                                    {"id": "duracao", "tipo": "duracao", "no": "4", "entrada": "n", "min": 2, "max": 20, "padrao": 10}]},
+        "quebrado": None,
+    }.items():
+        (pasta / nome).mkdir(parents=True)
+        (pasta / nome / "manifesto.json").write_text(json.dumps(manifesto) if manifesto else "{isto não é json", encoding="utf-8")
+    monkeypatch.setattr(config, "RENDER_WORKFLOWS_DIR", str(pasta))
+    monkeypatch.setattr(fila_render, "traduzir", lambda texto, comando, espera=20: "she dances")
+    acoes = c.get("/api/bella/estudio/acoes", headers=h).json()["acoes"]
+    assert [a["id"] for a in acoes] == ["wf:wan_animate2"]
+    a = acoes[0]
+    assert a["como"] == "workflow" and a["workflow"] == "wan_animate2" and a["comando"] == "animate2" and a["tipo"] == "video"
+    assert a["pede"] == {"base": "foto", "video": True, "foto": False, "texto": "opcional", "duracao": True}
+    assert a["duracao"] == {"min": 2, "max": 20, "padrao": 10} and a["estimado_s"]["local"] == 300
+    mp4 = {**h, "Content-Type": "video/mp4", "X-Bella-Descricao": quote("ela dança")}
+    sem_base = c.post("/api/bella/estudio/workflow/wan_animate2", content=MP4, headers=mp4).json()
+    assert sem_base["ok"] is False and "foto base" in sem_base["texto"]
+    base = _pronto(cid)
+    r = c.post("/api/bella/estudio/workflow/wan_animate2?duracao=7&destino=nuvem", content=MP4, headers=mp4).json()
+    assert r["ok"] and r["pedido"]["comando"] == "workflow" and r["pedido"]["duracao"] == 7 and r["pedido"]["destino"] == "nuvem"
+    db = SessionLocal()
+    try:
+        p = db.get(RenderPedido, r["pedido"]["id"])
+        assert p.workflow == "wan_animate2" and p.base_id == base and p.positivo == "she dances" and p.tipo == "video"
+        assert fila_render.refs_do_pedido(p) == 1 and fila_render._arquivo_ref(p, 1).read_bytes() == MP4
+        # o agente da nuvem pega o pedido com a foto base e o vídeo de referência
+        assert fila_render.reservar(db, "nuvem").id == p.id and fila_render.arquivo_da_base(db, p.id).read_bytes() == JPEG
+    finally:
+        db.close()
+    assert c.post("/api/bella/estudio/workflow/wan_animate2", headers=h).status_code == 422            # falta o vídeo
+    assert c.post("/api/bella/estudio/workflow/wan_animate2?destino=marte", content=MP4, headers=mp4).status_code == 422
+    assert c.post("/api/bella/estudio/workflow/nao_existe", content=MP4, headers=mp4).status_code == 404
+    assert c.post("/api/bella/estudio/workflow/quebrado", content=MP4, headers=mp4).status_code == 404
+
+
+def test_workflow_que_ja_tem_comando_nao_roda_pela_rota_generica(admin):
+    c, h, cid = admin
+    mp4 = {**h, "Content-Type": "video/mp4"}
+    for nome in ("danca", "danca_nuvem", "edicao", "video_ref", "corte_quadro", "modelo"):
+        assert c.post(f"/api/bella/estudio/workflow/{nome}", content=MP4, headers=mp4).status_code == 404

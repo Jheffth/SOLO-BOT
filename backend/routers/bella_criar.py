@@ -5,7 +5,7 @@ Sem imagem, o prompt gera uma imagem. Com uma imagem (criada aqui, do Estúdio o
 anima; o resultado aparece abaixo dela, formando um fio. Nada daqui mexe na foto base nem no vídeo base.
 As regras moram em nucleo/fila_render.py (livre_criar, livre_foto, livre_fio); aqui só se traduz a tela.
 """
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
@@ -61,18 +61,21 @@ class Prompt(BaseModel):
     origem_id: Optional[int] = Field(default=None, ge=1)     # vazio: gera uma imagem nova pelo prompt
     animar: bool = False
     duracao: Optional[int] = Field(default=None, ge=1, le=60)
+    destino: Optional[Literal["local", "nuvem"]] = None     # PC ou nuvem; vazio: o padrão da conta
 
 
 @router.post("/gerar")
 def gerar(p: Prompt, conta: Conta = Depends(admin_do_app), db: Session = Depends(get_db)):
     _limitar(conta)
-    aviso, pedido = fila_render.livre_criar(db, conta, p.texto, p.origem_id, p.animar, p.duracao)
+    aviso, pedido = fila_render.livre_criar(db, conta, p.texto, p.origem_id, p.animar, p.duracao, destino=p.destino)
     return _resposta(db, conta, aviso, pedido)
 
 
 @router.post("/foto")
-def foto(request: Request, conteudo: bytes = Depends(_corpo), conta: Conta = Depends(admin_do_app), db: Session = Depends(get_db)):
+def foto(request: Request, conteudo: bytes = Depends(_corpo), destino: Optional[Literal["local", "nuvem"]] = Query(None),
+         conta: Conta = Depends(admin_do_app), db: Session = Depends(get_db)):
     """Uma foto sua entra na galeria do Criar para ser modificada com prompts (não vira a foto base)."""
     _limitar(conta)
-    aviso, pedido = fila_render.livre_foto(db, conta, conteudo, _mime(request))
+    with fila_render.usando_destino(destino):
+        aviso, pedido = fila_render.livre_foto(db, conta, conteudo, _mime(request))
     return _resposta(db, conta, aviso, pedido)

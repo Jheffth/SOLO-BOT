@@ -16,5 +16,8 @@
     { "id": "seed", "rotulo": "Seed", "tipo": "seed", "no": "9", "entrada": "seed", "padrao": "aleatoria" }
   ],
   "saida": { "no": "11", "tipo": "imagem" },
-  "envio": { "formato": "image/jpeg", "qualidade": 92, "lado_maior": 2048 }
+  "envio": { "formato": "image/jpeg", "qualidade": 92, "lado_maior": 2048 },
+  "acoes": [
+    {"comando": "fotoedit", "nome": "Editar foto", "icone": "editar", "descricao": "Muda a foto base como o texto pede.", "pede": {"base": "foto", "texto": "obrigatorio", "duracao": false}}
+  ]
 }

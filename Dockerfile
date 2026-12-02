@@ -5,6 +5,8 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY backend ./backend
 COPY frontend ./frontend
+# só os manifestos: o Solo Camarim lê deles as ações do Estúdio (backend/nucleo/acoes_render.py)
+COPY tools/solo_render/workflows ./tools/solo_render/workflows
 WORKDIR /app/backend
 RUN mkdir -p /app/dados/bella-audios /app/dados/biblioteca /app/dados/galeria /app/dados/render &&useradd -m solo && chown -R solo /app
 USER solo

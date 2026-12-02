@@ -235,3 +235,22 @@ def test_erro_do_agente_aparece_no_fio_e_nao_vai_para_o_chat(admin, caixa, monke
     assert c.post(f"/api/render/{filho}/falhar", headers=ag, json={"erro": "faltou memória na GPU"}).status_code == 200
     fio = c.get(f"/api/bella/criar/fio/{origem}", headers=h).json()["itens"]
     assert (fio[1]["status"], fio[1]["erro"]) == ("erro", "faltou memória na GPU") and caixa == []
+
+
+def test_criar_aceita_o_destino_no_prompt_e_na_foto(admin, monkeypatch):
+    c, h, cid = admin
+    monkeypatch.setattr(fila_render, "_versao_comfy", lambda texto: None)
+    sem = c.post("/api/bella/criar/gerar", json={"texto": "uma praia ao pôr do sol"}, headers=h).json()
+    nuvem = c.post("/api/bella/criar/gerar", json={"texto": "uma praia ao pôr do sol", "destino": "nuvem"}, headers=h).json()
+    assert sem["ok"] and sem["pedido"]["destino"] == "local" and nuvem["ok"] and nuvem["pedido"]["destino"] == "nuvem"
+    assert c.post("/api/bella/criar/gerar", json={"texto": "x", "destino": "marte"}, headers=h).status_code == 422
+    img = {**h, "Content-Type": "image/jpeg"}
+    foto = c.post("/api/bella/criar/foto", content=JPEG, headers=img).json()
+    foto_nuvem = c.post("/api/bella/criar/foto?destino=nuvem", content=JPEG, headers=img).json()
+    assert foto["ok"] and foto["pedido"]["destino"] == "local" and foto_nuvem["ok"] and foto_nuvem["pedido"]["destino"] == "nuvem"
+    assert c.post("/api/bella/criar/foto?destino=marte", content=JPEG, headers=img).status_code == 422
+    # o padrão da conta vale quando o Criar não diz
+    c.post("/api/bella/estudio/destino", json={"destino": "nuvem"}, headers=h)
+    padrao = c.post("/api/bella/criar/gerar", json={"texto": "outra praia"}, headers=h).json()
+    local = c.post("/api/bella/criar/gerar", json={"texto": "outra praia", "destino": "local"}, headers=h).json()
+    assert padrao["pedido"]["destino"] == "nuvem" and local["pedido"]["destino"] == "local"

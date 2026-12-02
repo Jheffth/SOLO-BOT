@@ -8,6 +8,7 @@ Uploads chegam em corpo binário (o vídeo pode ter 50 MB; JSON com base64 não 
 """
 import io
 import logging
+from datetime import datetime, timedelta
 import re
 import time
 import wave
@@ -23,7 +24,7 @@ from sqlalchemy.orm import Session
 import config
 from canais import midia
 from database import Conta, RenderPedido, get_db
-from nucleo import fila_render
+from nucleo import acoes_render, fila_render
 from routers.atalho import _sem_marcacao
 from routers.bella import _autenticar
 
@@ -35,6 +36,13 @@ COM_DURACAO = ("animafoto", "estender", "continuar", "corte")
 FORA_DA_GALERIA = ("upload", "models")          # fotos e vídeos enviados ou copiados do Solo Models: não são resultados
 _MIMES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".mp4": "video/mp4"}
 _JANELAS = {}
+# Onde o pedido roda: o ComfyUI do PC ("local") ou a GPU da nuvem ("nuvem"). Sem o campo, vale o padrão da conta.
+Destino = Optional[Literal["local", "nuvem"]]
+
+
+def _onde(destino: Optional[str], texto: str) -> str:
+    """O texto como o chat mandaria: o destino é a 1ª palavra ("nuvem 8s ela vira de costas")."""
+    return f"{destino} {texto}".strip() if destino else texto
 
 
 def admin_do_app(x_bella_chave: str = Header(""), db: Session = Depends(get_db)) -> Conta:
@@ -95,7 +103,7 @@ def _item(p: Optional[RenderPedido]) -> Optional[dict]:
             "video_total": fila_render._total(p) or None, "modelo_id": p.modelo_id or None, "erro": p.erro,
             "seed": p.seed, "segundos": p.segundos, "tem_arquivo": bool(fila_render.caminho(p)),
             "criado_em": _data(p.criado_em), "concluido_em": _data(p.concluido_em),
-            "rascunho": p.canal == fila_render.RASCUNHO}
+            "rascunho": p.canal == fila_render.RASCUNHO, "destino": fila_render._destino(p)}
 
 
 def _estimativa(db: Session, conta: Conta, p: RenderPedido) -> Optional[int]:
@@ -161,7 +169,13 @@ def estado(modelos: bool = Query(default=False), conta: Conta = Depends(admin_do
                                              RenderPedido.status.in_(fila_render.ESTADOS_ABERTOS))
                .order_by(RenderPedido.criado_em, RenderPedido.id).all())
     video = fila_render.video_base_atual(db, conta)
+    # os pedidos que deram erro há pouco: a tela mostra a mensagem e, nos da nuvem, o "Refazer no PC"
+    erros = (db.query(RenderPedido).filter(RenderPedido.conta_id == conta.id, RenderPedido.status == "erro",
+                                           RenderPedido.criado_em > datetime.utcnow() - timedelta(hours=24),
+                                           RenderPedido.workflow.notin_(FORA_DA_GALERIA))
+             .order_by(RenderPedido.id.desc()).limit(6).all())
     return {"base": _item(fila_render.base_atual(db, conta)), "video_base": _item(video),
+            "destino": fila_render.destino_da_conta(conta), "erros": [_item(p) for p in erros],
             "autorender": fila_render.ligado(conta), "servidor_pronto": bool(config.RENDER_TOKEN),
             "modelo": _modelo(conta, modelos),
             "fila": [_na_fila(db, conta, p) for p in abertos],
@@ -245,21 +259,23 @@ def final(request: Request, conteudo: bytes = Depends(_corpo), x_bella_descricao
 
 
 @router.post("/estudio/trecho/quadro")
-def trecho_quadro(request: Request, conteudo: bytes = Depends(_corpo), conta: Conta = Depends(admin_do_app),
-                  db: Session = Depends(get_db)):
+def trecho_quadro(request: Request, conteudo: bytes = Depends(_corpo), destino: Destino = Query(None),
+                  conta: Conta = Depends(admin_do_app), db: Session = Depends(get_db)):
     """O quadro do FIM de um espaço vazio do editor (o primeiro quadro do trecho que vem depois). Devolve o id dele,
     que vai no pedido do trecho."""
     _limitar(conta)
     if len(conteudo) > midia.IMAGEM_MAX:
         raise HTTPException(413, "O quadro passa do tamanho de uma imagem.")
-    p = fila_render.quadro_de_trecho(db, conta, conteudo, _mime(request))
+    with fila_render.usando_destino(destino):
+        p = fila_render.quadro_de_trecho(db, conta, conteudo, _mime(request))
     return {"ok": bool(p), "id": p.id if p else 0}
 
 
 @router.post("/estudio/trecho")
 def trecho(request: Request, conteudo: bytes = Depends(_corpo), fim: int = Query(default=0, ge=0),
            duracao: int = Query(default=6, ge=1, le=60),
-           modo: Literal["ligar", "continuar", "estender", "animar"] = Query("ligar"), x_bella_descricao: str = Header(""),
+           modo: Literal["ligar", "continuar", "estender", "animar"] = Query("ligar"), destino: Destino = Query(None),
+           x_bella_descricao: str = Header(""),
            conta: Conta = Depends(admin_do_app), db: Session = Depends(get_db)):
     """Gerar num espaço vazio do editor: o corpo é o quadro do COMEÇO do espaço (o último do trecho que vem antes) e
     `fim` é o id do quadro do fim. No modo `ligar` o trecho vai de um ao outro; em `continuar` e `estender` ele só parte
@@ -268,7 +284,9 @@ def trecho(request: Request, conteudo: bytes = Depends(_corpo), fim: int = Query
     if len(conteudo) > midia.IMAGEM_MAX:
         raise HTTPException(413, "O quadro passa do tamanho de uma imagem.")
     antes = _ultimo_id(db, conta)
-    aviso = fila_render.trecho_do_editor(db, conta, conteudo, _mime(request), fim, _cabecalho(x_bella_descricao, 1500), duracao, modo)
+    with fila_render.usando_destino(destino):
+        aviso = fila_render.trecho_do_editor(db, conta, conteudo, _mime(request), fim, _cabecalho(x_bella_descricao, 1500),
+                                             duracao, modo)
     r = _resposta(db, conta, aviso, antes)
     r["ok"] = bool(r["pedido"] and r["pedido"]["comando"] == fila_render.TRECHO)
     return r
@@ -280,6 +298,7 @@ class Acao(BaseModel):
     texto: str = Field(default="", max_length=1500)
     duracao: Optional[int] = Field(default=None, ge=1, le=60)
     rascunho: bool = False      # o vídeo base saiu de um projeto do editor: o trecho novo não vai para o chat nem para a Galeria
+    destino: Destino = None
 
 
 @router.post("/estudio/acao")
@@ -291,22 +310,107 @@ def acao(p: Acao, conta: Conta = Depends(admin_do_app), db: Session = Depends(ge
         texto = f"{p.duracao}s {texto}".strip()
     antes = _ultimo_id(db, conta)
     canal = fila_render.RASCUNHO if p.rascunho and p.comando in fila_render.CONTINUACOES else "bella"
-    return _resposta(db, conta, fila_render.pedir(db, conta, canal, p.comando, texto), antes)
+    return _resposta(db, conta, fila_render.pedir(db, conta, canal, p.comando, _onde(p.destino, texto)), antes)
 
 
 @router.post("/estudio/pessoa")
 def pessoa(request: Request, conteudo: bytes = Depends(_corpo), x_bella_texto: str = Header(""),
-           conta: Conta = Depends(admin_do_app), db: Session = Depends(get_db)):
+           destino: Destino = Query(None), conta: Conta = Depends(admin_do_app), db: Session = Depends(get_db)):
     """/addperson: a pessoa da foto entra na foto base."""
     _limitar(conta)
     antes = _ultimo_id(db, conta)
-    aviso = fila_render.adicionar_pessoa(db, conta, "bella", conteudo, _mime(request), _cabecalho(x_bella_texto, 1500))
+    aviso = fila_render.adicionar_pessoa(db, conta, "bella", conteudo, _mime(request),
+                                         _onde(destino, _cabecalho(x_bella_texto, 1500)))
     return _resposta(db, conta, aviso, antes)
 
 
 class Alvo(BaseModel):
     model_config = {"extra": "forbid"}
     id: int = Field(ge=1)
+
+
+# ── Destino (PC ou nuvem), dançar e as ações lidas dos manifestos ───
+class Padrao(BaseModel):
+    model_config = {"extra": "forbid"}
+    destino: Literal["local", "nuvem"]
+
+
+@router.post("/estudio/destino")
+def destino_padrao(p: Padrao, conta: Conta = Depends(admin_do_app), db: Session = Depends(get_db)):
+    """O mesmo que o /destino do chat: onde os pedidos rodam quando a tela não diz."""
+    _limitar(conta)
+    aviso = fila_render.comando_destino(db, conta, p.destino)
+    atual = fila_render.destino_da_conta(conta)
+    return {"ok": atual == p.destino, "destino": atual, "texto": _sem_marcacao(aviso)}
+
+
+class Refazer(BaseModel):
+    model_config = {"extra": "forbid"}
+    id: int = Field(ge=1)
+    destino: Literal["local", "nuvem"] = "local"
+
+
+@router.post("/estudio/refazer")
+def refazer(p: Refazer, conta: Conta = Depends(admin_do_app), db: Session = Depends(get_db)):
+    """O mesmo que `/render local N` (ou `nuvem N`): o pedido da fila, ou que deu erro, vai para o outro executor."""
+    _limitar(conta)
+    aviso = fila_render.mudar_destino(db, conta, p.destino, str(p.id))
+    alvo = db.get(RenderPedido, p.id)
+    feito = bool(alvo and alvo.conta_id == conta.id and alvo.status == "pendente" and fila_render._destino(alvo) == p.destino)
+    return {"ok": feito, "texto": _sem_marcacao(aviso), "pedido": _item(alvo) if feito else None}
+
+
+@router.post("/estudio/danca")
+def danca(request: Request, conteudo: bytes = Depends(_corpo), destino: Destino = Query(None),
+          duracao: Optional[int] = Query(default=None, ge=1, le=fila_render.DANCA_MAX_S),
+          x_bella_descricao: str = Header(""), conta: Conta = Depends(admin_do_app), db: Session = Depends(get_db)):
+    """O /danca do chat: o corpo é o vídeo de referência (.mp4) e a modelo da foto base repete o movimento. Na nuvem o
+    Solo Bot troca sozinho para a variante `danca_nuvem`."""
+    _limitar(conta)
+    texto = _cabecalho(x_bella_descricao, 1500)
+    if duracao:
+        texto = f"{duracao}s {texto}".strip()
+    antes = _ultimo_id(db, conta)
+    aviso = fila_render.dancar(db, conta, "bella", conteudo, _mime(request), _onde(destino, texto))
+    r = _resposta(db, conta, aviso, antes)
+    r["ok"] = bool(r["pedido"] and r["pedido"]["comando"] == "danca")
+    return r
+
+
+@router.get("/estudio/acoes")
+def acoes(conta: Conta = Depends(admin_do_app), db: Session = Depends(get_db)):
+    """As ações do Estúdio, lidas dos manifestos dos workflows (o que cada uma pede e quanto costuma levar)."""
+    return {"acoes": acoes_render.listar(db, conta), "destino": fila_render.destino_da_conta(conta)}
+
+
+@router.post("/estudio/workflow/{workflow}")
+async def workflow_livre(workflow: str, request: Request, destino: Destino = Query(None),
+                         duracao: Optional[int] = Query(default=None, ge=1, le=60), x_bella_descricao: str = Header(""),
+                         conta: Conta = Depends(admin_do_app), db: Session = Depends(get_db)):
+    """Um workflow que só existe como manifesto (sem comando próprio no Solo Bot): o corpo, se houver, é o arquivo que
+    ele pede (foto ou vídeo de referência). A foto base entra sozinha quando o workflow tem o campo `imagem`."""
+    _limitar(conta)
+    acao = acoes_render.do_workflow(workflow) if re.fullmatch(r"[a-z0-9_]{1,40}", workflow) else None
+    if not acao:
+        raise HTTPException(404, "Não achei esse workflow entre as ações do Estúdio.")
+    partes, total = [], 0
+    async for parte in request.stream():
+        total += len(parte)
+        if total > midia.VIDEO_MAX:
+            raise HTTPException(413, f"O arquivo passa de {midia.VIDEO_MAX // 1048576} MB.")
+        partes.append(parte)
+    anexo = b"".join(partes) or None
+    if (acao["pede"].get("video") or acao["pede"].get("foto")) and not anexo:
+        raise HTTPException(422, "Faltou o arquivo que este workflow pede.")
+    texto = _cabecalho(x_bella_descricao, 1500)
+    if acao["pede"].get("texto") == "obrigatorio" and not texto:
+        raise HTTPException(422, "Escreva o que deve acontecer.")
+    antes = _ultimo_id(db, conta)
+    aviso = fila_render.pedir_workflow(db, conta, "bella", workflow, acao["tipo"], texto, duracao, anexo, _mime(request),
+                                       com_base=bool(acao["pede"].get("base")), destino=destino)
+    r = _resposta(db, conta, aviso, antes)
+    r["ok"] = bool(r["pedido"] and r["pedido"]["comando"] == fila_render.WORKFLOW_LIVRE)
+    return r
 
 
 @router.post("/estudio/video-base")
@@ -340,6 +444,7 @@ def autorender(p: Chave, conta: Conta = Depends(admin_do_app), db: Session = Dep
 class Modelo(BaseModel):
     model_config = {"extra": "forbid"}
     id: Optional[str] = Field(default=None, max_length=36, pattern=r"^[A-Za-z0-9-]+$")    # vazio: Bella (Legado)
+    destino: Destino = None     # aceito por igualdade com as outras rotas: trocar de modelo não gera pedido
 
 
 @router.post("/estudio/modelo")
