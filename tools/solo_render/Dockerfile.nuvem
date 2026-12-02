@@ -1,0 +1,18 @@
+# Agente Solo Render com o executor "modal": roda na VPS, ao lado do Solo Bot, e atende os pedidos com destino "nuvem".
+# A GPU fica na Modal (tools/solo_render/nuvem/app.py); aqui só o que o agente faz sozinho: o manifesto, a emenda dos
+# vídeos, a âncora de cor e o último quadro (video_util.py: PyAV + numpy + Pillow) e o ffmpeg para recomprimir.
+# Versões do PyAV, numpy e Pillow iguais às do venv do ComfyUI do PC, para a emenda sair igual.
+#
+#   docker compose --profile nuvem up -d --build solo-render-nuvem      (ou COMPOSE_PROFILES=nuvem no .env)
+FROM python:3.12-slim
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PYTHONUTF8=1
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
+RUN pip install --no-cache-dir av==19.0.2 numpy==2.5.4 pillow==13.0.0
+WORKDIR /app/solo_render
+COPY tools/solo_render/agente.py tools/solo_render/comfy_cliente.py tools/solo_render/executor_modal.py tools/solo_render/video_util.py ./
+COPY tools/solo_render/workflows ./workflows
+RUN useradd -m solo && mkdir -p /dados && chown -R solo /dados /app
+USER solo
+# LOCALAPPDATA é onde o agente guarda o log e as cópias dos resultados (volume render-nuvem)
+ENV LOCALAPPDATA=/dados SOLO_RENDER_EXECUTOR=modal
+CMD ["python", "agente.py"]

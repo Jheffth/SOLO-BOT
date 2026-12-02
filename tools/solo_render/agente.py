@@ -6,6 +6,11 @@
 
 Só faz conexões de SAÍDA: para o Solo Bot (HTTPS) e para o ComfyUI local (127.0.0.1).
 Use o Python do venv do ComfyUI (já tem o Pillow). Plano e contrato: RENDER.md na raiz do repositório.
+
+Executor plugável (`"executor"` no config.json ou SOLO_RENDER_EXECUTOR):
+  comfy_local — o ComfyUI deste PC (padrão); pega os pedidos com destino "local".
+  modal       — a GPU da nuvem (executor_modal.py + nuvem/); pega os pedidos com destino "nuvem". É o que roda na VPS.
+Todo o resto (manifesto, emenda, âncora de cor, latente, PNG do último quadro) é igual nos dois.
 """
 import argparse
 import base64
@@ -49,7 +54,18 @@ PADROES = {
     "aviso_progresso_s": 60,
     "envio_tentativas": 5,
     "envio_espera_s": 30,
+    "executor": "comfy_local",               # comfy_local (o ComfyUI deste PC) | modal (a GPU da nuvem)
+    "nuvem_url": "",                         # executor modal: o endereço do endpoint (nuvem/app.py)
+    "nuvem_chave": "",                       # executor modal: a chave do Secret solo-render-nuvem (nunca vai ao git)
+    "nuvem_arranque_s": 900,                 # executor modal: folga para a GPU ligar e o ComfyUI subir
+    "latente_enviar": True,                  # manda o latente de cada trecho ao Solo Bot (corrente que mistura PC e nuvem)
+    "resultados_dias": 0,                    # apaga as cópias de resultados mais velhas que N dias (0 = guarda tudo, como no PC)
 }
+EXECUTORES = ("comfy_local", "modal")
+# Variáveis de ambiente que valem mais que o config.json (na VPS o agente roda sem arquivo de configuração).
+DO_AMBIENTE = {"SOLO_RENDER_EXECUTOR": "executor", "SOLO_RENDER_NUVEM_URL": "nuvem_url",
+               "SOLO_RENDER_NUVEM_CHAVE": "nuvem_chave", "SOLO_RENDER_SOLO_BOT_URL": "solo_bot_url",
+               "SOLO_RENDER_RESULTADOS": "pasta_resultados", "SOLO_RENDER_RESULTADOS_DIAS": "resultados_dias"}
 
 
 class ErroAgente(Exception):
@@ -68,6 +84,15 @@ def carregar_config(caminho: Path = AQUI / "config.json") -> dict:
         if antigo in lido and novo not in lido:
             lido[novo] = lido.pop(antigo)
     cfg = {**PADROES, **lido}
+    for variavel, chave in DO_AMBIENTE.items():
+        if os.getenv(variavel):
+            cfg[chave] = os.getenv(variavel)
+    cfg["executor"] = str(cfg.get("executor") or "comfy_local").strip().lower()
+    if cfg["executor"] not in EXECUTORES:
+        raise ErroAgente(f"executor desconhecido: {cfg['executor']} (use comfy_local ou modal)")
+    if cfg["executor"] == "modal" and not (cfg.get("nuvem_url") and cfg.get("nuvem_chave")):
+        raise ErroAgente("O executor modal precisa de nuvem_url e nuvem_chave (config.json, ou as variáveis "
+                         "SOLO_RENDER_NUVEM_URL e SOLO_RENDER_NUVEM_CHAVE).")
     pasta = Path(cfg["pasta_workflows"])
     cfg["pasta_workflows"] = str(pasta if pasta.is_absolute() else AQUI / pasta)
     cfg["render_token"] = os.getenv("SOLO_RENDER_TOKEN") or cfg.get("render_token") or ""
@@ -79,8 +104,10 @@ def carregar_config(caminho: Path = AQUI / "config.json") -> dict:
 
 # ── Solo Bot ────────────────────────────────────────────────────────
 class SoloBot:
-    def __init__(self, url: str, token: str, timeout: float = 60):
+    def __init__(self, url: str, token: str, timeout: float = 60, destino: str = "local", definitivo: bool = False):
         self.url, self.token, self.timeout = url.rstrip("/"), token, timeout
+        self.destino = destino               # que pedidos este agente pega: "local" (ComfyUI do PC) ou "nuvem"
+        self.definitivo = definitivo         # nuvem: uma falha não volta para a fila (cada tentativa custa crédito)
 
     def _pedir(self, metodo: str, rota: str, corpo=None):
         """(status, json|None). Falha de rede vira status 0."""
@@ -126,7 +153,25 @@ class SoloBot:
             return 0, None
 
     def proximo(self):
-        return self._pedir("POST", "/proximo", {})
+        return self._pedir("POST", "/proximo", {"destino": self.destino})
+
+    def baixar_latente(self, pid: int):
+        """(status, bytes|None): o latente do pedido BASE do pedido `pid` (gerado no PC ou na nuvem)."""
+        return self._baixar(pid, f"/api/render/{pid}/latente")
+
+    def enviar_latente(self, pid: int, conteudo: bytes):
+        """Guarda no Solo Bot o latente do trecho `pid`, para o próximo trecho continuar dele em qualquer executor."""
+        req = urllib.request.Request(f"{self.url}/api/render/{pid}/latente", data=conteudo, method="POST",
+                                     headers={"X-Render-Token": self.token, "User-Agent": "solo-render/1",
+                                              "Content-Type": "application/octet-stream"})
+        try:
+            with urllib.request.urlopen(req, timeout=max(self.timeout, 120)) as r:
+                return r.status, None
+        except urllib.error.HTTPError as e:
+            return e.code, None
+        except (urllib.error.URLError, OSError) as e:
+            log.warning("Solo Bot fora do alcance (latente do #%s): %s", pid, e)
+            return 0, None
 
     def progresso(self, pid: int, valor: int):
         return self._pedir("POST", f"/{pid}/progresso", {"progresso": int(valor)})
@@ -138,7 +183,10 @@ class SoloBot:
         return self._pedir("POST", f"/{pid}/concluir", corpo)
 
     def falhar(self, pid: int, erro: str):
-        return self._pedir("POST", f"/{pid}/falhar", {"erro": (erro or "erro sem descrição")[:2000]})
+        corpo = {"erro": (erro or "erro sem descrição")[:2000]}
+        if self.definitivo:
+            corpo["definitivo"] = True
+        return self._pedir("POST", f"/{pid}/falhar", corpo)
 
 
 # ── Imagem ──────────────────────────────────────────────────────────
@@ -193,18 +241,33 @@ def video_para_envio(conteudo: bytes, limite: int = VIDEO_MAX, ffmpeg: str = Non
     raise ErroComfy("o vídeo continua acima de 48 MB mesmo comprimido; diminua a duração ou a resolução do workflow")
 
 
+# ── O executor: quem roda o workflow ────────────────────────────────
+def criar_executor(cfg: dict):
+    """O executor escolhido no config: o ComfyUI deste PC ou a GPU da nuvem. Os dois têm o mesmo contrato
+    (no_ar, enviar_imagem, enfileirar, esperar, baixar, interromper)."""
+    if cfg.get("executor") == "modal":
+        from executor_modal import ExecutorModal
+        return ExecutorModal(cfg["nuvem_url"], cfg["nuvem_chave"], folga_arranque_s=float(cfg.get("nuvem_arranque_s") or 900))
+    return Comfy(cfg["comfy_url"])
+
+
 # ── O agente ────────────────────────────────────────────────────────
 class Agente:
     def __init__(self, cfg: dict, bot: SoloBot = None, comfy: Comfy = None, dormir=time.sleep, relogio=time.monotonic):
         self.cfg = cfg
-        self.bot = bot or SoloBot(cfg["solo_bot_url"], cfg["render_token"])
-        self.comfy = comfy or Comfy(cfg["comfy_url"])
+        self.na_nuvem = cfg.get("executor") == "modal"
+        self.bot = bot or SoloBot(cfg["solo_bot_url"], cfg["render_token"],
+                                  destino="nuvem" if self.na_nuvem else "local", definitivo=self.na_nuvem)
+        self.comfy = comfy or criar_executor(cfg)
         self.dormir, self.relogio = dormir, relogio
         self._abri_comfy = False
 
     # Uma volta do laço: devolve quantos segundos esperar antes da próxima.
     def uma_volta(self) -> float:
         if not self.comfy.no_ar():
+            if self.na_nuvem:
+                log.info("A nuvem não respondeu em %s; espero", self.cfg.get("nuvem_url"))
+                return self.cfg["espera_comfy_fora_s"]
             self._tentar_abrir_comfy()
             log.info("ComfyUI fora do ar em %s; espero", self.cfg["comfy_url"])
             return self.cfg["espera_comfy_fora_s"]
@@ -273,7 +336,8 @@ class Agente:
                 valores[salvar] = pid
             if carregar:
                 # no corte a imagem muda de ângulo: o latente do trecho anterior não serve
-                indice = self._latente_de(pedido.get("base_id"), pedido.get("workflow"), wf) if estender and not corte else 0
+                indice = (self._latente_de(pedido.get("base_id"), pedido.get("workflow"), wf, pedido)
+                          if estender and not corte else 0)
                 valores[carregar] = indice
                 com_latente = bool(indice)
                 if com_latente:
@@ -281,8 +345,16 @@ class Agente:
             if "imagem" in valores:          # ref1, ref2...: sem a referência n, vai a própria imagem inicial
                 vindas = int(pedido.get("refs") or 0)
                 for n, campo in enumerate(wf.referencias(), 1):
-                    valores[campo] = self._enviar_ref(pid, n) if n <= vindas else valores["imagem"]
+                    if n <= vindas:
+                        valores[campo] = self._enviar_ref(pid, n)
+                    elif wf.campos[campo].get("tipo") == "video_entrada":
+                        raise ErroComfy("o pedido veio sem o vídeo de referência")
+                    else:
+                        valores[campo] = valores["imagem"]
             pronto, usados = wf.montar(valores)
+            limite = float(wf.manifesto.get("limite_s") or self.cfg["limite_geracao_s"])
+            if hasattr(self.comfy, "limite_s"):      # a nuvem interrompe o ComfyUI de lá no mesmo prazo
+                self.comfy.limite_s = limite
             prompt_id = self.comfy.enfileirar(pronto)
             estimado = float(wf.manifesto.get("tempo_estimado_s") or 120)
             ultimo = [0.0]
@@ -296,9 +368,10 @@ class Agente:
                         self.comfy.interromper()
                         raise ErroAgente("cancelado")
 
-            limite = float(wf.manifesto.get("limite_s") or self.cfg["limite_geracao_s"])
             hist = self.comfy.esperar(prompt_id, limite, ao_progredir, relogio=self.relogio, dormir=self.dormir)
             original = self.comfy.baixar(wf.arquivo_de_saida(hist))
+            if salvar:                       # o latente deste trecho vai ao Solo Bot: o próximo pode rodar em outro executor
+                self._enviar_latente(pid, wf)
             if estender:
                 import video_util
                 repete = not com_latente or (wf.manifesto.get("latente") or {}).get("repete_primeiro_quadro", True)
@@ -306,7 +379,7 @@ class Agente:
                     original = video_util.emendar(video_anterior, original, repete_primeiro=False, corrigir_cor=False)
                 else:
                     original = video_util.emendar(video_anterior, original, repete_primeiro=repete)   # já acerta a cor
-            elif wf.tipo_saida == "video" and foto_base:
+            elif wf.tipo_saida == "video" and foto_base and wf.manifesto.get("acertar_cor", True):
                 original = self._acertar_cor(pid, original, foto_base)
             quadro = ultimo_png = None
             if wf.tipo_saida == "video":
@@ -333,10 +406,83 @@ class Agente:
             self._limpar_latentes(wf)
         self._enviar(pid, midia, mime, usados.get("seed"), segundos, quadro)
 
-    def _latente_de(self, base_id, workflow: str, wf=None) -> int:
+    def _latente_de(self, base_id, workflow: str, wf=None, pedido: dict = None) -> int:
+        """O número do pedido base, se o latente dele pode continuar o vídeo; senão 0 (o trecho nasce do último quadro).
+        No PC, vale primeiro o latente que já está na pasta do ComfyUI (`_latente_local`). Se não houver (o trecho
+        anterior rodou em outro executor, ou este é o da nuvem), busca o latente guardado no Solo Bot e o entrega ao
+        executor: a corrente pode misturar PC e nuvem."""
+        if not base_id:
+            return 0
+        if not self.na_nuvem:
+            local = self._latente_local(base_id, workflow, wf)
+            if local:
+                return local
+        return self._latente_do_servidor(base_id, workflow, wf, pedido or {})
+
+    def _latente_do_servidor(self, base_id, workflow: str, wf, pedido: dict) -> int:
+        modelo = ((wf.manifesto.get("latente") or {}).get("arquivo") if wf else None)
+        baixar = getattr(self.bot, "baixar_latente", None)
+        if not (modelo and baixar and pedido.get("base_latente") and pedido.get("base_workflow") == workflow):
+            return 0
+        try:
+            st, dados = baixar(pedido["id"])
+            if st != 200 or not dados:
+                log.info("O Solo Bot não tem o latente do pedido #%s (HTTP %s); continuo pelo último quadro", base_id, st)
+                return 0
+            if not self._por_arquivo("output/" + modelo.format(int(base_id)), dados):
+                log.info("Sem `pasta_saida_comfy` no config, não dá para pôr o latente do #%s no ComfyUI; "
+                         "continuo pelo último quadro", base_id)
+                return 0
+        except Exception:  # noqa: BLE001 — sem o latente, o trecho nasce do último quadro
+            log.warning("Não consegui trazer o latente do pedido #%s", base_id, exc_info=True)
+            return 0
+        log.info("Latente do pedido #%s trazido do Solo Bot (%d KB)", base_id, len(dados) // 1024)
+        return int(base_id)
+
+    def _por_arquivo(self, caminho: str, dados: bytes) -> bool:
+        """Põe um arquivo num caminho relativo à pasta do ComfyUI (só output/). Na nuvem, ele viaja com o pedido."""
+        por = getattr(self.comfy, "por_arquivo", None)
+        if por:
+            return bool(por(caminho, dados))
+        pasta = self.cfg.get("pasta_saida_comfy")
+        if not pasta or not caminho.startswith("output/"):
+            return False
+        alvo = Path(pasta) / caminho[len("output/"):]
+        alvo.parent.mkdir(parents=True, exist_ok=True)
+        alvo.write_bytes(dados)
+        return True
+
+    def _ler_arquivo(self, caminho: str):
+        """Os bytes de um arquivo de saída do ComfyUI pelo caminho relativo (o latente salvo), ou None."""
+        ler = getattr(self.comfy, "ler_arquivo", None)
+        if ler:
+            return ler(caminho)
+        pasta = self.cfg.get("pasta_saida_comfy")
+        alvo = Path(pasta) / caminho[len("output/"):] if pasta and caminho.startswith("output/") else None
+        return alvo.read_bytes() if alvo and alvo.is_file() else None
+
+    def _enviar_latente(self, pid, wf) -> bool:
+        """Manda o latente do trecho ao Solo Bot. Nunca derruba o pedido: sem ele, o próximo continua pelo último quadro."""
+        modelo = (wf.manifesto.get("latente") or {}).get("arquivo")
+        enviar = getattr(self.bot, "enviar_latente", None)
+        if not (modelo and enviar and self.cfg.get("latente_enviar", True)):
+            return False
+        try:
+            dados = self._ler_arquivo("output/" + modelo.format(int(pid)))
+            if not dados:
+                return False
+            st, _ = enviar(pid, dados)
+            if st != 200:
+                log.warning("Pedido #%s: o Solo Bot não guardou o latente (HTTP %s)", pid, st)
+            return st == 200
+        except Exception:  # noqa: BLE001
+            log.warning("Pedido #%s: não consegui mandar o latente ao Solo Bot", pid, exc_info=True)
+            return False
+
+    def _latente_local(self, base_id, workflow: str, wf=None) -> int:
         """O pedido base salvou um latente (cópia local diz) com o mesmo workflow? Então devolve o número dele, senão 0.
         Workflow diferente, vídeo enviado pelo usuário, cópia apagada ou arquivo do latente sumido da pasta do ComfyUI
-        (quando `pasta_saida_comfy` e o "arquivo" do manifesto estão configurados): 0, e o trecho nasce do último quadro."""
+        (quando `pasta_saida_comfy` e o "arquivo" do manifesto estão configurados): 0."""
         if not base_id:
             return 0
         modelo = ((wf.manifesto.get("latente") or {}).get("arquivo") if wf else None)
@@ -422,7 +568,8 @@ class Agente:
         st, conteudo = self.bot.baixar_ref(pid, n)
         if st != 200 or not conteudo:
             raise ErroComfy(f"não consegui baixar a referência {n} do Solo Bot (HTTP {st})")
-        ext = ".png" if conteudo[:8] == b"\x89PNG\r\n\x1a\n" else ".webp" if conteudo[8:12] == b"WEBP" else ".jpg"
+        ext = (".png" if conteudo[:8] == b"\x89PNG\r\n\x1a\n" else ".webp" if conteudo[8:12] == b"WEBP"
+               else ".mp4" if conteudo[4:8] == b"ftyp" else ".jpg")          # .mp4: o vídeo de referência (video_entrada)
         return self.comfy.enviar_imagem(conteudo, f"ref{n}_{pid}{ext}")
 
     def _enviar_base(self, pid: int, conteudo: bytes = None) -> str:
@@ -485,9 +632,36 @@ class Agente:
             meta = {"pedido": pid, "workflow": pedido.get("workflow"), "titulo": pedido.get("titulo"),
                     "prompt_id": pedido.get("prompt_id"), "valores": usados, "segundos": segundos,
                     "gerado_em": datetime.now().isoformat(timespec="seconds")}
+            if self.na_nuvem:                # onde rodou e quanto tempo a nuvem levou para ligar e gerar
+                meta["executor"] = "modal"
+                meta["nuvem"] = getattr(self.comfy, "ultimos_tempos", None) or {}
             base.with_suffix(".json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
         except OSError:
             log.exception("Pedido #%s: não consegui guardar a cópia local", pid)
+        self._limpar_resultados()
+
+    def _limpar_resultados(self) -> int:
+        """Com `resultados_dias` > 0 (a VPS, de disco pequeno): apaga as pastas de dia mais velhas que isso.
+        Um /estender cuja cópia saiu daqui baixa a base do Solo Bot, como já acontece entre o PC e o servidor."""
+        try:
+            dias = int(self.cfg.get("resultados_dias") or 0)
+        except (TypeError, ValueError):
+            dias = 0
+        if dias <= 0:
+            return 0
+        limite, apagadas = datetime.now().date(), 0
+        try:
+            for pasta in Path(self.cfg["pasta_resultados"]).iterdir():
+                try:
+                    dia = datetime.strptime(pasta.name, "%Y-%m-%d").date()
+                except ValueError:
+                    continue
+                if pasta.is_dir() and (limite - dia).days > dias:
+                    shutil.rmtree(pasta, ignore_errors=True)
+                    apagadas += 1
+        except OSError:
+            return 0
+        return apagadas
 
     def _enviar(self, pid, foto: bytes, mime: str, seed, segundos, quadro=None):
         b64 = base64.b64encode(foto).decode("ascii")
@@ -532,12 +706,19 @@ def testar(cfg: dict) -> int:
     else:
         ok = False
         print(f"✘ Solo Bot: HTTP {st} — " + {0: "sem conexão", 403: "token errado", 503: "servidor sem RENDER_TOKEN"}.get(st, str(corpo)))
-    comfy = Comfy(cfg["comfy_url"])
-    if comfy.no_ar():
-        print(f"✔ ComfyUI ok ({cfg['comfy_url']}) · VRAM livre: {comfy.vram_livre_gb()} GB")
+    if cfg.get("executor") == "modal":
+        if criar_executor(cfg).no_ar():
+            print(f"✔ Nuvem ok ({cfg['nuvem_url']}): a chave foi aceita (a GPU só liga quando chega pedido)")
+        else:
+            ok = False
+            print(f"✘ A nuvem não respondeu em {cfg['nuvem_url']} (endereço errado, chave errada ou app fora do ar)")
     else:
-        ok = False
-        print(f"✘ ComfyUI fora do ar em {cfg['comfy_url']}")
+        comfy = Comfy(cfg["comfy_url"])
+        if comfy.no_ar():
+            print(f"✔ ComfyUI ok ({cfg['comfy_url']}) · VRAM livre: {comfy.vram_livre_gb()} GB")
+        else:
+            ok = False
+            print(f"✘ ComfyUI fora do ar em {cfg['comfy_url']}")
     for pasta in sorted(Path(cfg["pasta_workflows"]).iterdir()) if Path(cfg["pasta_workflows"]).is_dir() else []:
         if pasta.is_dir():
             try:

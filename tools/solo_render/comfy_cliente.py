@@ -9,6 +9,8 @@ Tipos de campo do manifesto:
   seed     — número; "aleatoria" sorteia
   numero   — com min/max opcionais
   imagem   — a foto base: o agente envia ao ComfyUI e grava aqui o nome do arquivo (nó Load Image)
+  video_entrada — um vídeo de referência (.mp4) enviado com o pedido: é a referência 1 do pedido; o agente envia ao
+             ComfyUI e grava aqui o nome do arquivo (nó VHS_LoadVideo, entrada "video")
   duracao  — segundos do vídeo; com "fps" vira quadros: round(segundos * fps) + "mais" (padrão 0)
   latente_salvar   — o agente grava aqui o número do pedido (clip_index do nó que salva o latente do trecho novo)
   latente_carregar — o número do pedido base cujo latente continua o vídeo, ou 0 (sem latente: o trecho nasce só da
@@ -17,6 +19,7 @@ Tipos de campo do manifesto:
 workflow já corta a cabeça repetida e a emenda mantém todos os quadros do trecho novo; "arquivo" (opcional) é o nome
 do latente salvo, para o agente conferir na pasta do ComfyUI se ele ainda existe.
 Saída: {"no": "...", "tipo": "imagem" | "video", "reserva": "..."}; "limite_s" muda o tempo máximo da geração.
+"acertar_cor": false — o vídeo não começa na foto base (ex.: danca): o agente não acerta a cor pela foto.
 """
 import json
 import random
@@ -89,7 +92,8 @@ class Comfy:
     def enviar_imagem(self, conteudo: bytes, nome: str) -> str:
         """Sobe a foto base para a pasta input do ComfyUI. Devolve o nome que o nó Load Image usa."""
         fronteira = "----solorender" + uuid.uuid4().hex
-        tipo = "image/png" if conteudo[:8] == b"\x89PNG\r\n\x1a\n" else "image/webp" if conteudo[8:12] == b"WEBP" else "image/jpeg"
+        tipo = ("image/png" if conteudo[:8] == b"\x89PNG\r\n\x1a\n" else "image/webp" if conteudo[8:12] == b"WEBP"
+                else "video/mp4" if conteudo[4:8] == b"ftyp" else "image/jpeg")      # o /upload/image aceita o .mp4 também
         partes = [
             f'--{fronteira}\r\nContent-Disposition: form-data; name="image"; filename="{nome}"\r\n'
             f"Content-Type: {tipo}\r\n\r\n".encode() + conteudo + b"\r\n",
@@ -242,8 +246,10 @@ class Workflow:
         return (self.manifesto.get("saida") or {}).get("tipo", "imagem")
 
     def referencias(self) -> list:
-        """Os campos de imagem além da base ("ref1", "ref2"...), na ordem do manifesto."""
-        return [cid for cid, c in self.campos.items() if c.get("tipo") == "imagem" and cid != "imagem"]
+        """Os campos que chegam como referência do pedido, na ordem do manifesto: as imagens além da base ("ref1",
+        "ref2"...) e o vídeo de entrada."""
+        return [cid for cid, c in self.campos.items()
+                if (c.get("tipo") == "imagem" and cid != "imagem") or c.get("tipo") == "video_entrada"]
 
     def campo_do_tipo(self, tipo: str):
         """O id do primeiro campo do `tipo`, ou None."""

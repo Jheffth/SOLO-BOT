@@ -3,6 +3,10 @@
   "render_token": "COLE_AQUI_O_RENDER_TOKEN_DO_SERVIDOR",
   "comfy_url": "http://127.0.0.1:8188",
   "comfy_iniciar": "C:\\JEFFERSON\\IA\\ComfyUI\\iniciar_comfyui.bat",
+  "pasta_saida_comfy": "C:\\JEFFERSON\\IA\\ComfyUI\\output",
   "limite_geracao_s": 900,
-  "envio_tentativas": 5
+  "envio_tentativas": 5,
+  "executor": "comfy_local",
+  "nuvem_url": "",
+  "nuvem_chave": ""
 }

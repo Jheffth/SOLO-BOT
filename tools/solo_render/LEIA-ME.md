@@ -105,3 +105,36 @@ em `backend/nucleo/fila_render.py`. `INICIAR_RENDER.bat --teste` confere se o ma
 Campos de imagem além de `imagem` (`ref1`, `ref2`...) com `"obrigatorio": false`. O pedido traz `"refs": n`; o agente
 baixa as `n` primeiras em `GET /api/render/{id}/ref/{n}` e sobe para o ComfyUI como `ref<n>_<id>.<ext>`. Campo sem
 referência recebe a mesma foto base. Ex.: workflow `cena` (ref1/ref2 = rosto) e `adicionar` (ref1 = a pessoa nova).
+
+Um campo de tipo `video_entrada` (workflow `danca`) também é uma referência do pedido, em `.mp4`: o agente sobe o vídeo
+para o ComfyUI e grava o nome no nó `VHS_LoadVideo`. Sem o vídeo, o pedido falha com aviso. `"acertar_cor": false` no
+manifesto diz que o vídeo não começa na foto base (o agente não acerta a cor por ela).
+
+## Executor: PC ou nuvem (02/12/2026)
+
+O agente tem um executor plugável (`"executor"` no `config.json` ou `SOLO_RENDER_EXECUTOR`):
+
+| Executor | Onde roda | Que pedidos pega |
+|---|---|---|
+| `comfy_local` (padrão) | o ComfyUI deste PC | destino `local` |
+| `modal` | a GPU da Modal (`nuvem/app.py`), pelo endpoint em `nuvem_url` com a chave `nuvem_chave` | destino `nuvem` |
+
+O agente com o executor `modal` roda na VPS (serviço `solo-render-nuvem` do `docker-compose.yml`, `Dockerfile.nuvem`),
+configurado só por variáveis de ambiente. Uma falha na nuvem não volta para a fila: o pedido fica em erro e o chat
+oferece `/render local N`. Tudo o mais (manifesto, emenda, âncora de cor, último quadro) é o mesmo código.
+
+Para a continuação em latente funcionar entre PC e nuvem, ponha `"pasta_saida_comfy"` (a pasta `output` do ComfyUI) no
+`config.json` do PC: o agente manda o latente de cada trecho ao Solo Bot e busca o do trecho anterior quando ele foi
+feito na nuvem. `"latente_enviar": false` desliga o envio.
+
+A pasta `nuvem/` tem o que publica e mantém a nuvem; rode com o Python de `%LOCALAPPDATA%\Solo\Render\venv-nuvem`:
+
+| Arquivo | Para quê |
+|---|---|
+| `inventariar.py` | lista modelos, nós e pacotes que os workflows usam (`inventario.json`, `constraints.txt`) |
+| `sincronizar_modelos.py` | envia ao volume da Modal só o que falta (`--enviar`) |
+| `app.py` | a imagem, o executor e o endpoint (`modal deploy`); `::diagnostico` confere a imagem |
+| `rodador.py`, `fila_api.py` | o executor genérico e a fila por HTTP (sem código de workflow) |
+| `teste_real.py` | roda um workflow no PC ou na nuvem com a mesma seed, mede e compara |
+
+Operação, custos e o que fazer quando o crédito acaba: [RENDER.md](../../RENDER.md), seção "Nuvem (Modal)".
