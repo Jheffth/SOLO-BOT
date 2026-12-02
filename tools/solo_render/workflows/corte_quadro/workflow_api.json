@@ -1,0 +1,251 @@
+{
+  "1": {
+    "inputs": {
+      "unet_name": "qwen_image_2.1_bf16.safetensors",
+      "weight_dtype": "default"
+    },
+    "class_type": "UNETLoader",
+    "_meta": {
+      "title": "1) Modelo Qwen-Image 2.1",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.0"
+    }
+  },
+  "2": {
+    "inputs": {
+      "lora_name": "Qwen_2.1_Unlocked_V1.safetensors",
+      "strength_model": 0.7,
+      "model": [
+        "1",
+        0
+      ]
+    },
+    "class_type": "LoraLoaderModelOnly",
+    "_meta": {
+      "title": "2) LoRA Unlocked 0.7 (nudez; 1.0 testado: igual)",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.0"
+    }
+  },
+  "4": {
+    "inputs": {
+      "device": "auto",
+      "dtype": "default",
+      "model": [
+        "14",
+        0
+      ]
+    },
+    "class_type": "QwenImage21Cache",
+    "_meta": {
+      "title": "Qwen Image 2.1 Cache",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.0"
+    }
+  },
+  "5": {
+    "inputs": {
+      "clip_name": "qwen3vl_8b_int8_convrot.safetensors",
+      "type": "qwen_image",
+      "device": "default"
+    },
+    "class_type": "CLIPLoader",
+    "_meta": {
+      "title": "Encoder de texto (Qwen3-VL 8B)",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.0"
+    }
+  },
+  "6": {
+    "inputs": {
+      "vae_name": "qwen_image_2.1_vae_bf16.safetensors"
+    },
+    "class_type": "VAELoader",
+    "_meta": {
+      "title": "VAE Qwen-Image 2.1",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.0"
+    }
+  },
+  "7": {
+    "inputs": {
+      "image": "__IMAGEM__"
+    },
+    "class_type": "LoadImage",
+    "_meta": {
+      "title": "ÚLTIMO QUADRO DO VÍDEO (Solo Render põe aqui o quadro que a câmera vai rodear)",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.0"
+    }
+  },
+  "8": {
+    "inputs": {
+      "prompt": [
+        "16",
+        0
+      ],
+      "negative_prompt": "__NEGATIVO__",
+      "resolution": 1024,
+      "clip": [
+        "5",
+        0
+      ],
+      "images.image_1": [
+        "7",
+        0
+      ],
+      "vae": [
+        "6",
+        0
+      ],
+      "images.image_2": [
+        "18",
+        0
+      ]
+    },
+    "class_type": "TextEncodeQwenImage21",
+    "_meta": {
+      "title": "Câmera nova: image 1 = último quadro, image 2 = rosto da modelo; resolution 1024 (~768x1344 num quadro 9:16)",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.0"
+    }
+  },
+  "9": {
+    "inputs": {
+      "seed": 987654321,
+      "steps": 30,
+      "cfg": 3.0,
+      "sampler_name": "euler",
+      "scheduler": "simple",
+      "denoise": 1.0,
+      "model": [
+        "4",
+        0
+      ],
+      "positive": [
+        "8",
+        0
+      ],
+      "negative": [
+        "8",
+        1
+      ],
+      "latent_image": [
+        "8",
+        2
+      ]
+    },
+    "class_type": "KSampler",
+    "_meta": {
+      "title": "KSampler",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.0"
+    }
+  },
+  "10": {
+    "inputs": {
+      "samples": [
+        "9",
+        0
+      ],
+      "vae": [
+        "6",
+        0
+      ]
+    },
+    "class_type": "VAEDecode",
+    "_meta": {
+      "title": "VAE Decode",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.0"
+    }
+  },
+  "11": {
+    "inputs": {
+      "filename_prefix": "solo_render/corte",
+      "images": [
+        "10",
+        0
+      ]
+    },
+    "class_type": "SaveImage",
+    "_meta": {
+      "title": "Save Image",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.0"
+    }
+  },
+  "14": {
+    "inputs": {
+      "lora_name": "qwen-image-2.1-consistency.safetensors",
+      "strength_model": 0.0,
+      "model": [
+        "15",
+        0
+      ]
+    },
+    "class_type": "LoraLoaderModelOnly",
+    "_meta": {
+      "title": "Consistency LoRA: 0.0 (testado 0 / 0.3 / 0.5: sem efeito no corte)",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.0"
+    }
+  },
+  "15": {
+    "inputs": {
+      "lora_name": "qwen-image-2.1-qma-camera-angles.safetensors",
+      "strength_model": 1.0,
+      "model": [
+        "2",
+        0
+      ]
+    },
+    "class_type": "LoraLoaderModelOnly",
+    "_meta": {
+      "title": "LoRA QMA Camera Angles 1.0 (prompt <qma> azimute elevação distância)",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.0"
+    }
+  },
+  "16": {
+    "inputs": {
+      "string_a": "__POSITIVO__",
+      "string_b": "same two people, same outfit, same room; keep everyone's exact pose, body direction and position from image 1; image 2 is only a reference for the woman's facial features where her face is visible, never copy its pose, outfit, framing or background",
+      "delimiter": ", "
+    },
+    "class_type": "StringConcatenate",
+    "_meta": {
+      "title": "Prompt: câmera do servidor (<qma> ...) + frase fixa (mesmas pessoas, mesma pose; rosto da image 2)",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.0"
+    }
+  },
+  "17": {
+    "inputs": {
+      "image": "__REF1__"
+    },
+    "class_type": "LoadImage",
+    "_meta": {
+      "title": "FOTO BASE DA MODELO (image 2: só o rosto; sem ela o agente repete o quadro)",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.0"
+    }
+  },
+  "18": {
+    "inputs": {
+      "upscale_method": "lanczos",
+      "megapixels": 0.6,
+      "resolution_steps": 32,
+      "image": [
+        "17",
+        0
+      ]
+    },
+    "class_type": "ImageScaleToTotalPixels",
+    "_meta": {
+      "title": "Foto do rosto a 0.6 MP",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.0"
+    }
+  }
+}

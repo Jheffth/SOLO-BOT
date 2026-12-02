@@ -1225,6 +1225,11 @@ def _cortar(db: Session, conta: Conta, canal: Optional[str], ideia: str, duracao
                          canal=(canal or None) and canal[:16], modelo_id=video.modelo_id,
                          seguinte=json.dumps({"positivo": corte["video"], "duracao": duracao, "titulo": titulo}))
     db.add(etapa)
+    db.flush()
+    rosto = rosto_do_video(db, video)       # image 2 do corte_quadro: o rosto da modelo (sem ela, o agente repete o quadro)
+    alvo = caminho(rosto) if rosto else None
+    if alvo:
+        _guardar_ref(etapa, 1, alvo.read_bytes(), _MIME_EXT.get(alvo.suffix.lower(), "image/jpeg"))
     db.commit()
     return (f"🎥 Corte `#{etapa.id}` na fila: *{corte['titulo']}* (`{corte['qma']}`). Duas etapas: a câmera nova (~2 min) "
             f"e o trecho de {duracao} s desse ângulo (~{max(3, duracao // 2)} min).\n_{corte['video']}_")

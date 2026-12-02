@@ -90,10 +90,11 @@
       "titulo": "Teste C: três rostos no vídeo",
       "descricao": "Modelo + duas pessoas com rosto visível. Comparar 'só a ref da modelo' contra 'refs de todos' (fotos do /addperson como Picture 3/4, com o texto dizendo quem é quem).",
       "responsavel": "Claude Code",
-      "status": "pendente",
+      "status": "aguardando",
       "depende_de": [
         1
-      ]
+      ],
+      "resultado": "02/12/2026 (Claude Code), corrente real #189 refeita em 6 trechos (ArcFace contra base_189, ele s01/s02/s06; ela s02/s06): atual 0.72/0.47/0.54, 0.12/0.24; A texto '<Picture 1> shows the faces of the woman and the man' 0.65/0.39/0.42 (sem ganho); B foto dele como <Picture 3> (ref_images.ref_image_2) 0.84/0.66/0.73, 0.19/0.26; A+B 0.79/0.67/0.73, 0.32/0.37. Nenhuma variante pulou para a foto. Em 10 trechos o ganho some quando a cena muda (s07+: ele ~0.28 em todas) e a roupa dele troca (moletom cinza -> short azul no s07) também com a foto dele: a ref não segura roupa. Recomendação: A+B, com um campo ref3 (foto do homem do /addperson ou recorte dele na foto da cena); falta o servidor mandar ref3 no _por_rosto e o workflow ter o nó."
     },
     {
       "id": 4,
@@ -382,9 +383,9 @@
       "titulo": "Cortes de câmera estilo novela (multi-ângulo do Qwen + video_ref)",
       "descricao": "Ideia do Jefferson (01/12/2026). Etapa 1: o último quadro do vídeo passa pelo Qwen Image Edit com o LoRA de múltiplos ângulos (girar a câmera, close, sobre o ombro, plongée) e vira um quadro novo da MESMA cena por outro ângulo. Etapa 2: o video_ref anima a partir desse quadro, com a foto da modelo como rosto, continuando a ação. O agente junta como CORTE (sem tirar o quadro repetido e com correção de cor só leve), não como emenda. Comando possível: '/camera <ângulo> [ação]' ou 'corta para...' dentro do /continuar; no /Story, a IA escolhe os cortes (plano geral → close → contraplano). Mesmo fluxo de duas etapas do quadro_pessoa → entrada. Depende de achar o LoRA de ângulos compatível com o nosso Qwen (pesquisa da tarefa 23). DECISÃO (01/12/2026): comando '/corte [ideia]'; a MESMA IA do /continuar (vê o último quadro e a história) decide o corte e devolve JSON {camera, video}: 'camera' é escolhido de um MENU FIXO de ângulos que o LoRA entende (definido depois do teste do LoRA), 'video' é o prompt do trecho. Regras de direção: variar os planos, não repetir o mesmo corte seguido, respeitar o eixo de 180° (os dois personagens não trocam de lado), preferir close em momentos de emoção e plano aberto em mudanças de posição. CUIDADO (01/12/2026): o corte só muda o ângulo das pessoas que JÁ estão na cena, nunca traz gente nova. O teste do Code precisa comparar o corte com um /continuar normal e medir rosto, cor e 'cara de colagem'; se o quadro do novo ângulo sair ruim, o corte não vai para produção (ou fica com prévia do quadro para aprovar antes de animar).",
       "responsavel": "Claude / Claude Code",
-      "status": "em_andamento",
+      "status": "aguardando",
       "depende_de": [],
-      "resultado": "01/12/2026: o LoRA certo já existe no PC (qwen-image-2.1-qma-camera-angles, gramática <qma> azimute elevação distância). Servidor e agente prontos (/corte, etapas quadro_corte → corte, ref2 = quadro do ângulo novo, junção como corte). Falta o Claude Code montar o workflow corte_quadro (Qwen + QMA + Unlocked + Consistency) e testar com quadros reais de casal."
+      "resultado": "02/12/2026 (Claude Code): workflow corte_quadro pronto e testado (INFO.md dele). Qwen 2.1 + QMA 1.0 + Unlocked 0.7 (1.0 igual) + Consistency 0 (0/0.3/0.5 sem efeito), 30 passos, ~140 s; turbo recusado (fantasmas). 15 ângulos em quadros reais mantiveram cena, pessoas e roupa com a frase fixa 'same two people, same outfit, same room...'. Rosto: a foto base como image 2 (campo ref1, nó 17) com a frase fixa dobra o ArcFace dela onde o rosto aparece (0.10 -> 0.28) sem copiar pose nem roupa; a frase curta puxa mais (0.51) mas pula para a foto. Tirar o Add Guide do video_ref (variante video_ref_corte) é pior: o vídeo começa ~1 s na foto e corta. /corte real pelo bot (#228 quadro, #229 trecho): corte limpo, mesmo rosto dela dos dois lados (0.74). 02/12/2026: fila_render._cortar já guarda rosto_do_video(db, video) como ref1 da etapa quadro_corte. Falta conferir um /corte real com a foto."
     },
     {
       "id": 36,
@@ -415,7 +416,8 @@
       "depende_de": [
         36,
         37
-      ]
+      ],
+      "resultado": "02/12/2026 (Claude Code), corrente de 10 trechos: a nitidez falsa sobe a cada emenda (x1.06-1.30 do fim de um trecho ao começo do seguinte; dentro do trecho x0.8-1.0). H3 Sigmas Tail 0.5: igual. Turbo com 6 passos: um pouco menor (x1.09-1.23), mas ~260 s por trecho contra ~190 s. Âncora no agente (desfocar o PNG-guia, sigma 0.4, para a nitidez cair 1/1.2): emendas iguais (x1.02-1.29), nitidez do s10 227 contra 260 (-13%), rosto igual. Nada disso resolve; a reancoragem pelo Qwen continua sendo a próxima tentativa."
     },
     {
       "id": 39,

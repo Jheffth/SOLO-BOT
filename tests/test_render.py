@@ -1248,7 +1248,8 @@ def test_corte_em_duas_etapas_com_o_menu_de_camera(cliente, caixa, monkeypatch):
     db.close()
     a = cliente.post("/api/render/proximo", headers=_h()).json()
     assert (a["comando"], a["workflow"], a["tipo"]) == ("quadro_corte", "corte_quadro", "imagem") and a["base"]
-    assert a["positivo"] == "<qma> back-left quarter view elevated shot medium shot"
+    assert a["positivo"] == "<qma> back-left quarter view elevated shot medium shot" and a["refs"] == 1
+    assert cliente.get(f"/api/render/{a['id']}/ref/1", headers=_h()).content == base64.b64decode(FOTO)  # o rosto (image 2)
     assert cliente.get(f"/api/render/{a['id']}/base", headers=_h()).content == base64.b64decode(FOTO)   # o último quadro
     angulo = base64.b64encode(b"\xff\xd8\xff" + b"A" * 64).decode()
     assert cliente.post(f"/api/render/{a['id']}/concluir", headers=_h(), json={"base64": angulo, "mime": "image/jpeg"}).status_code == 200
