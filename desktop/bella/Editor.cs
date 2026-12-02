@@ -277,6 +277,15 @@ namespace Bella {
         public Editor(Form janela,Vista vista,Func<string,string> origem,Func<string,Task<int>> basePeloEstudio,Func<string,string> reservar,Action exportou) {
             dono=janela; tela=vista; arquivoDaOrigem=origem; enviarBase=basePeloEstudio; reservarExportacao=reservar; aposExportar=exportou;
         }
+        /// <summary>O andamento do FFmpeg chega por outra linha de execução; a tela (WebView2) só aceita a da janela.</summary>
+        Action<double> Andamento(string oque) {
+            double ultimo=-1;
+            return pct=> {
+                if(pct-ultimo<0.02 && pct<1) return;
+                ultimo=pct;
+                try { dono.BeginInvoke((Action)(()=>tela.Postar(new {tipo="editor_progresso",oque=oque,pct=pct}))); } catch { }
+            };
+        }
         void Postar() {
             var urls=new Dictionary<string,string>();
             foreach(string a in atual.fontes.Keys) urls[a]=Projetos.Url(atual.id,a);
@@ -345,7 +354,7 @@ namespace Bella {
             string saida=Path.Combine(Projetos.Pasta(atual.id),"base.mp4");
             try {
                 tela.Postar(new {tipo="editor_progresso",oque="Renderizando a imagem para a base…",pct=0.0});
-                await Ffmpeg.Renderizar(atual,Projetos.Pasta(atual.id),saida,false,48L*1024*1024,pct=>tela.Postar(new {tipo="editor_progresso",oque="Renderizando a imagem para a base…",pct=pct}));
+                await Ffmpeg.Renderizar(atual,Projetos.Pasta(atual.id),saida,false,48L*1024*1024,Andamento("Renderizando a imagem para a base…"));
                 if(new FileInfo(saida).Length>RegrasEstudio.VideoMax) throw new InvalidOperationException("A imagem editada passa de 50 MB. Corte mais um pouco antes de mandar para a base.");
                 var medida=await Ffmpeg.Ler(saida);
                 tela.Postar(new {tipo="editor_progresso",oque="Enviando como vídeo base…",pct=-1.0});
@@ -363,7 +372,7 @@ namespace Bella {
             try {
                 string destino=reservarExportacao("editado-"+Regex.Replace(atual.nome ?? "video","[^A-Za-z0-9]+","-").Trim('-')+".mp4");
                 tela.Postar(new {tipo="editor_progresso",oque="Exportando imagem e som…",pct=0.0});
-                await Ffmpeg.Renderizar(atual,Projetos.Pasta(atual.id),destino,true,null,pct=>tela.Postar(new {tipo="editor_progresso",oque="Exportando imagem e som…",pct=pct}));
+                await Ffmpeg.Renderizar(atual,Projetos.Pasta(atual.id),destino,true,null,Andamento("Exportando imagem e som…"));
                 tela.Postar(new {tipo="editor_resposta",ok=true,texto="Exportado: "+Path.GetFileName(destino)+". Já está na Galeria (Importados)."+(Edicao.ImagemIntacta(atual) ? " A imagem foi copiada sem recodificar." : "")});
                 if(aposExportar!=null) aposExportar();
             } finally { ocupado=false; }
