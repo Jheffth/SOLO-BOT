@@ -274,6 +274,9 @@ namespace Bella {
         readonly NotifyIcon tray;
         public readonly Midias Midias=new Midias();
         readonly Importados importados;
+        public readonly Editor Editor;
+        int[] corrente=new int[0];
+        int ultimoParaOEditor;
         JanelaSaveclip saveclip;
         readonly System.Windows.Forms.Timer relogio=new System.Windows.Forms.Timer { Interval=4000 };
         readonly System.Windows.Forms.Timer relogioVoz=new System.Windows.Forms.Timer { Interval=120 };
@@ -297,6 +300,9 @@ namespace Bella {
         public Estudio(Form janela,Vista vista,Nucleo nucleo,NotifyIcon icone) {
             dono=janela; tela=vista; bella=nucleo; tray=icone;
             importados=new Importados(Midias.Raiz);
+            Editor=new Editor(janela,vista,
+                origem=> { var partes=origem.Split(new[] { ':' },2); return partes[0]=="render" ? Midias.Caminho(Int32.Parse(partes[1])) : importados.Caminho(partes[1]); },
+                EnviarBaseDoEditor,nome=>importados.Reservar(nome),()=> { var _=PostarImportados(null); });
             relogio.Tick+=async(s,e)=>await Tique();
             relogioVoz.Tick+=(s,e)=>NivelDaVoz();
             tray.BalloonTipClicked+=(s,e)=>{ if(!encerrado) { Abrir(); tela.Postar(new {tipo="ir",pagina="galeria"}); } };
@@ -323,6 +329,7 @@ namespace Bella {
         // ── Da tela ──
         public async Task<bool> Receber(Dictionary<string,object> d) {
             string acao=Vista.Texto(d,"acao") ?? "";
+            if(acao.StartsWith("editor_",StringComparison.Ordinal)) { await Editor.Receber(d); return true; }
             if(acao=="pagina") { pagina=Vista.Texto(d,"nome") ?? "conversa"; if(pagina!="vozes") await PararGravacao(true); return true; }
             if(!acao.StartsWith("estudio_",StringComparison.Ordinal) && !acao.StartsWith("galeria_",StringComparison.Ordinal)
                 && !acao.StartsWith("vozes_",StringComparison.Ordinal) && !acao.StartsWith("midia_",StringComparison.Ordinal)
@@ -442,6 +449,29 @@ namespace Bella {
             foreach(string chave in new[] { "base","video_base" }) { var d=Obj(Em(estado,chave)); if(d!=null) urgentes.Add(d); }
             urgentes.AddRange(Itens(Em(estado,"resultados")));
             for(int i=urgentes.Count-1;i>=0;i--) Guardar(urgentes[i],true);
+            // Editor: se a continuação de um projeto ficou pronta, ele encaixa só o trecho novo (quando o arquivo já estiver aqui).
+            var linha=new List<Dictionary<string,object>>(Itens(Em(estado,"linha_do_tempo")));
+            corrente=linha.Select(t=>Inteiro(Em(t,"id"))).ToArray();
+            AvisarEditor();
+        }
+        void AvisarEditor() {
+            for(int i=corrente.Length-1;i>0;i--) {              // o mais novo da corrente que já está neste computador
+                int id=corrente[i];
+                if(!Midias.Tem(id)) continue;
+                if(id!=ultimoParaOEditor) { ultimoParaOEditor=id; var _=Editor.AoVideoPronto(corrente,id,Midias.Caminho(id)); }
+                break;
+            }
+        }
+        /// <summary>O editor manda a imagem editada como vídeo base (a mesma rota do Estúdio). Devolve o id dela no servidor.</summary>
+        async Task<int> EnviarBaseDoEditor(string caminho) {
+            byte[] bytes=await Task.Run(()=>File.ReadAllBytes(caminho));
+            Dictionary<string,object> r;
+            using(var c=Novo()) r=await c.Enviar("/api/bella/estudio/base",bytes,"video/mp4");
+            if(!(Em(r,"ok") is bool) || !(bool)Em(r,"ok")) throw new InvalidOperationException(Texto(Em(r,"texto")) ?? "O servidor não aceitou o vídeo base.");
+            int id=Inteiro(Em(Obj(Em(r,"pedido")),"id"));
+            ultimoParaOEditor=id;
+            await Consultar(false,false);
+            return id;
         }
         void Guardar(Dictionary<string,object> item,bool urgente) {
             int id=Inteiro(Em(item,"id"));
@@ -465,6 +495,7 @@ namespace Bella {
                         string final;
                         using(var c=Novo()) final=await c.Baixar("/api/bella/estudio/arquivo/"+id,destino);
                         Midias.Registrar(id,final);
+                        if(Array.IndexOf(corrente,id)>0) AvisarEditor();
                         if(!encerrado) tela.Postar(new {tipo="estudio_midia",id=id,url=Midias.Url(id)});
                     } catch(EstudioNegado) { break; }
                     catch(UnauthorizedAccessException) { break; }

@@ -92,9 +92,12 @@
       grande("Abrir pasta", () => C.enviar("midia_pasta", { id: item.id }));
     }
     (extras || window.camarim.acoesDoVisor && window.camarim.acoesDoVisor(item) || []).forEach(x => grande(x.texto, () => { fecharVisor(); x.acao(); }, x.pri));
+    // Vídeos ganham o "Editar": a mesma janela vira o editor de duas trilhas (editor.js)
+    if (item.tipo === "video" && C.abrirEditor) grande("Editar", () => C.abrirEditor(item.importado ? "importado:" + item.id : "render:" + item.id));
+    if (C.fecharEditor) C.fecharEditor();
     $("visor").hidden = false;
   }
-  function fecharVisor() { if ($("visor").hidden) return; $("visor").hidden = true; $("visor-midia").replaceChildren(); }
+  function fecharVisor() { if ($("visor").hidden) return; if (C.fecharEditor) C.fecharEditor(); $("visor").hidden = true; $("visor-midia").replaceChildren(); }
   C.cartao = cartao; C.abrirVisor = abrirVisor; C.rotulo = rotulo; C.quando = quando; C.botao = botao; C.miniatura = miniatura;
   C.redesenharResultados = () => { if (estado) desenharResultados(); };
 
@@ -299,8 +302,8 @@
       $("est-aba-acoes").hidden = b.dataset.estAba !== "acoes"; $("est-aba-story").hidden = b.dataset.estAba !== "story";
     });
     $("visor-fechar").onclick = fecharVisor;
-    $("visor").addEventListener("click", e => { if (e.target === $("visor")) fecharVisor(); });
-    document.addEventListener("keydown", e => { if (e.key === "Escape") fecharVisor(); });
+    $("visor").addEventListener("click", e => { if (e.target === $("visor") && $("editor").hidden) fecharVisor(); });      // editando, um clique fora não joga o trabalho fora da tela
+    document.addEventListener("keydown", e => { if (e.key === "Escape") { if (!$("editor").hidden && C.fecharEditor) C.fecharEditor(); else fecharVisor(); } });
     duracao(); atualizarBotoes();
     C.aoTrocar((nome, anterior) => {
       if (nome === "estudio") C.enviar("estudio_abrir");

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob: https://midia.camarim.local; style-src 'self'; script-src 'self'; connect-src 'none'; media-src 'self' data: blob: https://midia.camarim.local https://avatar.camarim.local">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob: https://midia.camarim.local; style-src 'self'; script-src 'self'; connect-src 'none'; media-src 'self' data: blob: https://midia.camarim.local https://avatar.camarim.local https://editor.camarim.local">
 <title>Solo Camarim</title>
 <link rel="stylesheet" href="bella.css">
 <link rel="stylesheet" href="estudio.css">
@@ -609,6 +609,45 @@
       </header>
       <div class="visor-midia" id="visor-midia"></div>
       <div class="captura-acoes" id="visor-acoes"></div>
+      <!-- O editor de vídeo mora nesta mesma janela: "Editar" troca o modo de visualização por ele e "Voltar" desfaz. -->
+      <div class="editor" id="editor" hidden>
+        <div class="ed-palco"><video id="ed-video" muted playsinline preload="auto"></video></div>
+        <div class="ed-barra">
+          <button class="btn" id="ed-tocar" type="button" title="Tocar ou pausar a prévia (Espaço)">▶ Tocar</button>
+          <b id="ed-tempo">0:00.0 / 0:00.0</b>
+          <button class="btn mini" id="ed-marcar-a" type="button" title="Marca o início do corte no ponto atual (I)">Marcar início</button>
+          <button class="btn mini" id="ed-marcar-b" type="button" title="Marca o fim do corte no ponto atual (O)">Marcar fim</button>
+          <button class="btn mini" id="ed-limpar" type="button">Limpar marcas</button>
+          <span class="ed-alvo" role="group" aria-label="Onde cortar">
+            <label><input type="checkbox" id="ed-alvo-imagem" checked> Imagem</label>
+            <label><input type="checkbox" id="ed-alvo-som" checked> Som</label>
+          </span>
+          <button class="btn pri" id="ed-cortar" type="button" disabled title="Remove o trecho marcado das trilhas escolhidas">Cortar</button>
+          <button class="btn mini" id="ed-aparar-inicio" type="button" title="Remove tudo antes do ponto atual">Aparar início</button>
+          <button class="btn mini" id="ed-aparar-fim" type="button" title="Remove tudo depois do ponto atual">Aparar fim</button>
+          <button class="btn mini" id="ed-desfazer" type="button" disabled>Desfazer</button>
+        </div>
+        <div class="ed-trilhas" id="ed-trilhas">
+          <div class="ed-trilha"><span>Imagem</span><div class="ed-faixa" id="ed-imagem"></div></div>
+          <div class="ed-trilha"><span>Som</span><div class="ed-faixa" id="ed-som"></div></div>
+          <div class="ed-regua"><i class="ed-marca" id="ed-marca" hidden></i><i class="ed-ponto a" id="ed-marca-a" hidden></i><i class="ed-ponto b" id="ed-marca-b" hidden></i><i class="ed-agulha" id="ed-agulha"></i></div>
+        </div>
+        <small class="ed-marcas-texto" id="ed-marcas-texto"></small>
+        <div class="ed-som-painel" id="ed-som-painel" hidden>
+          <b id="ed-som-nome"></b>
+          <label>Volume <input type="range" id="ed-volume" min="0" max="150" step="5" value="100" aria-label="Volume do clipe de som"><span id="ed-volume-valor">100%</span></label>
+          <button class="btn mini" id="ed-mudo" type="button">Silenciar</button>
+          <button class="btn mini perigo" id="ed-apagar-som" type="button">Apagar este som</button>
+        </div>
+        <div class="ed-progresso" id="ed-progresso" hidden><span id="ed-progresso-texto"></span><div class="fila-barra"><i id="ed-progresso-barra"></i></div></div>
+        <p class="est-resposta" id="ed-resposta" role="status" hidden></p>
+        <div class="captura-acoes ed-acoes">
+          <button class="btn" id="ed-voltar" type="button">← Voltar</button>
+          <small id="ed-resumo"></small>
+          <button class="btn" id="ed-base" type="button" title="Renderiza só a imagem editada e envia como vídeo base do Estúdio. O som do projeto fica guardado.">Mandar para a base</button>
+          <button class="btn pri" id="ed-exportar" type="button" title="Junta a imagem e o som do projeto num .mp4 e salva na pasta do Camarim">Exportar</button>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -653,6 +692,7 @@
 <script src="galeria.js"></script>
 <script src="criar.js"></script>
 <script src="importar.js"></script>
+<script src="editor.js"></script>
 <script src="vozes.js"></script>
 </body>
 </html>

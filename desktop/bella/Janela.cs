@@ -236,7 +236,8 @@ namespace Bella {
                 ambiente=await CoreWebView2Environment.CreateAsync(null,Path.Combine(Foto.Pasta,"WebView2"),new CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required"));
                 Directory.CreateDirectory(estudio.Midias.Raiz);      // a pasta visível dos resultados (Imagens\Solo Camarim)
                 Directory.CreateDirectory(AvatarBase.Raiz);          // vídeos base das modelos (loop do palco; ver LIPSYNC.md)
-                await tela.Iniciar(ambiente,pastaUi,"index.html",estudio.Midias.Raiz,AvatarBase.Raiz);
+                Directory.CreateDirectory(estudio.Editor.Projetos.Raiz);   // projetos do editor de vídeo (cópias locais dos vídeos abertos)
+                await tela.Iniciar(ambiente,pastaUi,"index.html",estudio.Midias.Raiz,AvatarBase.Raiz,estudio.Editor.Projetos.Raiz);
             } catch(Exception e) {
                 MessageBox.Show("Não consegui abrir a tela do Solo Camarim: "+e.Message+"\n\nConfira se a pasta “ui” está ao lado do Camarim.exe e se o Microsoft Edge WebView2 está instalado.",
                     "Solo Camarim",MessageBoxButtons.OK,MessageBoxIcon.Warning);

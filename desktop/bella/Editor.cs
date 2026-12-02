@@ -1,0 +1,393 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+using System.Windows.Forms;
+
+namespace Bella {
+    // EDITOR DE VÍDEO DO CAMARIM — duas trilhas independentes (imagem e som), dentro do visualizador da Galeria.
+    // Abrir um vídeo cria um PROJETO local (%LOCALAPPDATA%\Solo\Bella\editor\<id>), reabrível: o projeto guarda uma
+    // cópia do vídeo e a lista de trechos de cada trilha. Cortar não toca nos arquivos: só muda a lista.
+    // O FFmpeg (ffmpeg\ffmpeg.exe, build LGPL, ver TERCEIROS.md) entra em duas horas: "Mandar para a base" (só a
+    // imagem editada vira o vídeo base no servidor; o som do projeto fica guardado) e "Exportar" (imagem + som).
+    // Quando a continuação volta do servidor (vídeo anterior + trecho novo), o editor encaixa só o trecho novo.
+    // Tudo local, sem GPU e sem servidor (o servidor só recebe a base).
+
+    public sealed class ClipeImagem { public string arquivo; public double ini, fim; }
+    public sealed class ClipeSom {
+        public string arquivo; public double ini, fim, pos; public double volume=1; public bool mudo;
+        public bool gerado;           // som que veio de um trecho gerado pela continuação (dá para apagar, silenciar ou baixar)
+    }
+    public sealed class FonteEdicao { public double duracao; public int kbps; public bool som; }
+    public sealed class ProjetoEdicao {
+        public string id, nome, origem;                  // origem: "render:123" ou "importado:arquivo.mp4"
+        public int largura, altura; public double fps=24;
+        public List<ClipeImagem> imagem=new List<ClipeImagem>();
+        public List<ClipeSom> som=new List<ClipeSom>();
+        public Dictionary<string,FonteEdicao> fontes=new Dictionary<string,FonteEdicao>();
+        public int base_servidor, ultimo_incorporado;    // o vídeo base que saiu deste projeto e até onde a continuação já foi encaixada
+        public double incorporado_s;
+        public string criado, alterado;
+    }
+
+    /// <summary>As operações do editor sobre o projeto: só contas, sem arquivo nem FFmpeg (testadas no --self-test).</summary>
+    public static class Edicao {
+        public const double Minimo=0.04;                 // pedaço menor que um quadro não fica
+        static readonly CultureInfo Inv=CultureInfo.InvariantCulture;
+        static string N(double v) { return Math.Round(v,3).ToString("0.###",Inv); }
+
+        public static double DuracaoImagem(ProjetoEdicao p) { return p.imagem.Sum(c=>c.fim-c.ini); }
+        public static double DuracaoSom(ProjetoEdicao p) { return p.som.Count==0 ? 0 : p.som.Max(c=>c.pos+(c.fim-c.ini)); }
+        public static double Duracao(ProjetoEdicao p) { return Math.Max(DuracaoImagem(p),DuracaoSom(p)); }
+
+        static void Conferir(ProjetoEdicao p,ref double a,ref double b) {
+            if(Double.IsNaN(a) || Double.IsNaN(b)) throw new InvalidOperationException("Marque o início e o fim do corte.");
+            if(a>b) { double t=a; a=b; b=t; }
+            a=Math.Max(0,a); b=Math.Min(Duracao(p),b);
+            if(b-a<Minimo) throw new InvalidOperationException("Marque um trecho maior para cortar.");
+        }
+        /// <summary>Remove [a,b] da trilha de imagem e fecha o buraco (o que vinha depois encosta).</summary>
+        public static void CortarImagem(ProjetoEdicao p,double a,double b) {
+            Conferir(p,ref a,ref b);
+            var novo=new List<ClipeImagem>(); double s=0;
+            foreach(var c in p.imagem) {
+                double len=c.fim-c.ini, e=s+len;
+                if(e<=a || s>=b) novo.Add(c);
+                else {
+                    if(a-s>=Minimo) novo.Add(new ClipeImagem { arquivo=c.arquivo, ini=c.ini, fim=c.ini+(a-s) });
+                    if(e-b>=Minimo) novo.Add(new ClipeImagem { arquivo=c.arquivo, ini=c.ini+(b-s), fim=c.fim });
+                }
+                s=e;
+            }
+            if(novo.Count==0) throw new InvalidOperationException("O corte tiraria a imagem inteira.");
+            p.imagem=novo;
+        }
+        /// <summary>Remove [a,b] da trilha de som e fecha o buraco. A trilha de imagem não muda.</summary>
+        public static void CortarSom(ProjetoEdicao p,double a,double b) {
+            Conferir(p,ref a,ref b);
+            var novo=new List<ClipeSom>(); double corte=b-a;
+            foreach(var c in p.som) {
+                double len=c.fim-c.ini, s=c.pos, e=s+len;
+                if(e<=a) { novo.Add(c); continue; }
+                if(s>=b) { c.pos=s-corte; novo.Add(c); continue; }
+                if(a-s>=Minimo) novo.Add(new ClipeSom { arquivo=c.arquivo, ini=c.ini, fim=c.ini+(a-s), pos=s, volume=c.volume, mudo=c.mudo, gerado=c.gerado });
+                if(e-b>=Minimo) novo.Add(new ClipeSom { arquivo=c.arquivo, ini=c.ini+(b-s), fim=c.fim, pos=a, volume=c.volume, mudo=c.mudo, gerado=c.gerado });
+            }
+            p.som=novo;
+        }
+        public static void MoverSom(ProjetoEdicao p,int indice,double pos) {
+            if(indice<0 || indice>=p.som.Count) throw new InvalidOperationException("Esse clipe de som não existe mais.");
+            p.som[indice].pos=Math.Max(0,Math.Min(pos,24*3600));
+        }
+        public static void AjustarSom(ProjetoEdicao p,int indice,double? volume,bool? mudo,bool apagar) {
+            if(indice<0 || indice>=p.som.Count) throw new InvalidOperationException("Esse clipe de som não existe mais.");
+            if(apagar) { p.som.RemoveAt(indice); return; }
+            if(volume.HasValue) p.som[indice].volume=Math.Max(0,Math.Min(2,volume.Value));
+            if(mudo.HasValue) p.som[indice].mudo=mudo.Value;
+        }
+        /// <summary>Encaixa no fim das trilhas o trecho novo [de,ate] de um vídeo que voltou do servidor (anterior + novo).</summary>
+        public static void EncaixarTrecho(ProjetoEdicao p,string arquivo,double de,double ate,bool temSom) {
+            if(ate-de<Minimo) return;
+            double fimDaImagem=DuracaoImagem(p);
+            p.imagem.Add(new ClipeImagem { arquivo=arquivo, ini=de, fim=ate });
+            if(temSom) p.som.Add(new ClipeSom { arquivo=arquivo, ini=de, fim=ate, pos=fimDaImagem, gerado=true });
+        }
+        /// <summary>A imagem é um único arquivo inteiro, sem cortes: dá para copiar sem recodificar.</summary>
+        public static bool ImagemIntacta(ProjetoEdicao p) {
+            if(p.imagem.Count!=1) return false;
+            var c=p.imagem[0]; FonteEdicao f;
+            return p.fontes.TryGetValue(c.arquivo,out f) && c.ini<Minimo && Math.Abs(c.fim-f.duracao)<Minimo*2;
+        }
+        public static bool SomIntacto(ProjetoEdicao p) {
+            if(!ImagemIntacta(p) || p.som.Count!=1) return false;
+            var s=p.som[0]; var c=p.imagem[0];
+            return s.arquivo==c.arquivo && s.pos<Minimo && s.ini<Minimo && Math.Abs(s.fim-c.fim)<Minimo*2 && !s.mudo && Math.Abs(s.volume-1)<0.001;
+        }
+        /// <summary>Taxa da imagem recodificada: bem acima da original (para não perder qualidade) e, na base, dentro de 50 MB.</summary>
+        public static int Kbps(ProjetoEdicao p,long? limiteBytes) {
+            int origem=p.imagem.Select(c=>p.fontes.ContainsKey(c.arquivo) ? p.fontes[c.arquivo].kbps : 0).DefaultIfEmpty(0).Max();
+            int alvo=Math.Max(6000,Math.Min(20000,origem*3));
+            if(limiteBytes.HasValue) {
+                double segundos=Math.Max(1,DuracaoImagem(p));
+                alvo=Math.Min(alvo,(int)(limiteBytes.Value*8/1000.0/segundos*0.92));
+            }
+            return Math.Max(600,alvo);
+        }
+        /// <summary>Os argumentos do FFmpeg para renderizar o projeto. `arquivos` devolve a ordem das entradas (-i).</summary>
+        public static string Argumentos(ProjetoEdicao p,bool comSom,int kbps,out List<string> arquivos) {
+            arquivos=new List<string>();
+            var entrada=arquivos;
+            Func<string,int> indice=a=>{ int i=entrada.IndexOf(a); if(i<0) { entrada.Add(a); i=entrada.Count-1; } return i; };
+            var sons=comSom ? p.som.Where(s=>!s.mudo && s.volume>0.001).ToList() : new List<ClipeSom>();
+            double total=DuracaoImagem(p);
+            if(ImagemIntacta(p) && (sons.Count==0 || SomIntacto(p))) {                 // nada mudou na imagem: copia
+                indice(p.imagem[0].arquivo);
+                return sons.Count==0 ? "-map 0:v:0 -c:v copy -an" : "-map 0:v:0 -map 0:a:0 -c copy";
+            }
+            var g=new StringBuilder(); bool copiaImagem=ImagemIntacta(p);
+            if(copiaImagem) indice(p.imagem[0].arquivo);
+            else {
+                for(int i=0;i<p.imagem.Count;i++) {
+                    var c=p.imagem[i];
+                    g.Append("["+indice(c.arquivo)+":v:0]trim=start="+N(c.ini)+":end="+N(c.fim)+",setpts=PTS-STARTPTS,scale="+p.largura+":"+p.altura+":flags=lanczos,setsar=1,fps="+N(p.fps)+",format=yuv420p[v"+i+"];");
+                }
+                for(int i=0;i<p.imagem.Count;i++) g.Append("[v"+i+"]");
+                g.Append("concat=n="+p.imagem.Count+":v=1:a=0[v];");
+            }
+            for(int j=0;j<sons.Count;j++) {
+                var s=sons[j]; int atraso=(int)Math.Round(s.pos*1000);
+                g.Append("["+indice(s.arquivo)+":a:0]atrim=start="+N(s.ini)+":end="+N(s.fim)+",asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo,volume="+N(s.volume)
+                    +(atraso>0 ? ",adelay="+atraso+":all=1" : "")+"[a"+j+"];");
+            }
+            if(sons.Count>0) {
+                for(int j=0;j<sons.Count;j++) g.Append("[a"+j+"]");
+                g.Append((sons.Count>1 ? "amix=inputs="+sons.Count+":normalize=0:duration=longest," : "anull,")+"apad,atrim=end="+N(total)+"[a];");
+            }
+            string grafo=g.ToString().TrimEnd(';');
+            string video=copiaImagem ? "-map 0:v:0 -c:v copy" : "-map \"[v]\" -c:v libopenh264 -b:v "+kbps+"k -maxrate "+(kbps*3/2)+"k -allow_skip_frames 0 -g "+(int)Math.Round(p.fps*2);
+            string audio=sons.Count>0 ? "-map \"[a]\" -c:a aac -b:a 192k" : "-an";
+            return "-filter_complex \""+grafo+"\" "+video+" "+audio+" -t "+N(total);
+        }
+    }
+
+    /// <summary>O FFmpeg que vai no pacote (ffmpeg\ffmpeg.exe): ler um vídeo e renderizar, sem janela e com andamento.</summary>
+    public static class Ffmpeg {
+        public static string Caminho { get { return Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"ffmpeg","ffmpeg.exe"); } }
+        public static bool Disponivel { get { return File.Exists(Caminho); } }
+
+        public static async Task<Tuple<int,string>> Rodar(string argumentos,Action<double> segundosProntos=null,int limiteSegundos=1800) {
+            if(!Disponivel) throw new InvalidOperationException("Falta o FFmpeg na pasta do Camarim (ffmpeg\\ffmpeg.exe). Extraia o ZIP inteiro.");
+            var info=new ProcessStartInfo(Caminho,"-hide_banner -nostdin -y "+argumentos) { UseShellExecute=false, CreateNoWindow=true, RedirectStandardError=true, StandardErrorEncoding=Encoding.UTF8 };
+            using(var processo=new Process { StartInfo=info, EnableRaisingEvents=true }) {
+                var saida=new StringBuilder(); var fim=new TaskCompletionSource<bool>();
+                var tempo=new Regex(@"time=(\d+):(\d\d):(\d\d(?:\.\d+)?)");
+                processo.ErrorDataReceived+=(s,e)=> {
+                    if(e.Data==null) return;
+                    lock(saida) { if(saida.Length<60000) saida.AppendLine(e.Data); }
+                    var m=tempo.Match(e.Data);
+                    if(m.Success && segundosProntos!=null) segundosProntos(Int32.Parse(m.Groups[1].Value)*3600+Int32.Parse(m.Groups[2].Value)*60+Double.Parse(m.Groups[3].Value,CultureInfo.InvariantCulture));
+                };
+                processo.Exited+=(s,e)=>fim.TrySetResult(true);
+                processo.Start(); processo.BeginErrorReadLine();
+                var terminou=await Task.WhenAny(fim.Task,Task.Delay(TimeSpan.FromSeconds(limiteSegundos)));
+                if(terminou!=fim.Task) { try { processo.Kill(); } catch { } throw new InvalidOperationException("O FFmpeg demorou demais e foi interrompido."); }
+                processo.WaitForExit();
+                lock(saida) return Tuple.Create(processo.ExitCode,saida.ToString());
+            }
+        }
+        /// <summary>Duração, taxa, tamanho, quadros por segundo e se tem som (lidos do cabeçalho que o FFmpeg imprime).</summary>
+        public static async Task<FonteEdicao> Ler(string arquivo,ProjetoEdicao medidas=null) {
+            var r=await Rodar("-i \""+arquivo+"\"",null,60);
+            string t=r.Item2;
+            var d=Regex.Match(t,@"Duration: (\d+):(\d\d):(\d\d(?:\.\d+)?)");
+            var v=Regex.Match(t,@"Stream #.*Video:.*?(\d{2,5})x(\d{2,5})");
+            if(!d.Success || !v.Success) throw new InvalidOperationException("Não consegui ler esse vídeo.");
+            var f=new FonteEdicao { duracao=Int32.Parse(d.Groups[1].Value)*3600+Int32.Parse(d.Groups[2].Value)*60+Double.Parse(d.Groups[3].Value,CultureInfo.InvariantCulture),
+                som=Regex.IsMatch(t,@"Stream #.*Audio:") };
+            var k=Regex.Match(t,@"bitrate: (\d+) kb/s"); if(k.Success) f.kbps=Int32.Parse(k.Groups[1].Value);
+            if(medidas!=null) {
+                medidas.largura=Int32.Parse(v.Groups[1].Value)/2*2; medidas.altura=Int32.Parse(v.Groups[2].Value)/2*2;
+                var q=Regex.Match(t,@"(\d+(?:\.\d+)?) fps"); if(q.Success) medidas.fps=Math.Max(1,Math.Min(120,Double.Parse(q.Groups[1].Value,CultureInfo.InvariantCulture)));
+            }
+            return f;
+        }
+        /// <summary>Renderiza o projeto para `saida`. Com `limiteBytes`, a taxa é calculada para caber (o vídeo base tem 50 MB).</summary>
+        public static async Task Renderizar(ProjetoEdicao p,string pasta,string saida,bool comSom,long? limiteBytes,Action<double> andamento) {
+            List<string> arquivos;
+            string resto=Edicao.Argumentos(p,comSom,Edicao.Kbps(p,limiteBytes),out arquivos);
+            var entradas=String.Join(" ",arquivos.Select(a=>"-i \""+Path.Combine(pasta,a)+"\""));
+            double total=Math.Max(0.1,Edicao.DuracaoImagem(p));
+            var r=await Rodar(entradas+" "+resto+" -movflags +faststart \""+saida+"\"",s=> { if(andamento!=null) andamento(Math.Min(1,s/total)); });
+            if(r.Item1!=0 || !File.Exists(saida) || new FileInfo(saida).Length<1000) {
+                try { if(File.Exists(saida)) File.Delete(saida); } catch { }
+                string ultimas=String.Join(" ",r.Item2.Split('\n').Select(l=>l.Trim()).Where(l=>l.Length>0).Reverse().Take(2).Reverse());
+                throw new InvalidOperationException("O FFmpeg não conseguiu renderizar: "+(ultimas.Length>220 ? ultimas.Substring(ultimas.Length-220) : ultimas));
+            }
+        }
+    }
+
+    /// <summary>Os projetos no disco: um por vídeo aberto no editor, com a cópia do vídeo dentro.</summary>
+    public sealed class ProjetosEdicao {
+        public const string Host="editor.camarim.local";
+        static readonly Regex Id=new Regex(@"^p\d{14}[a-f0-9]{4}$");
+        static readonly Regex Fonte=new Regex(@"^fonte\d{1,3}\.mp4$");
+        public readonly string Raiz;
+        readonly JavaScriptSerializer json=new JavaScriptSerializer { MaxJsonLength=8*1024*1024 };
+        public ProjetosEdicao(string raiz=null) { Raiz=raiz ?? Path.Combine(Foto.Pasta,"editor"); }
+
+        public string Pasta(string id) { if(id==null || !Id.IsMatch(id)) throw new InvalidOperationException("Projeto de edição inválido."); return Path.Combine(Raiz,id); }
+        public string Url(string id,string arquivo) { return "https://"+Host+"/"+id+"/"+arquivo; }
+        public void Salvar(ProjetoEdicao p) {
+            foreach(var c in p.imagem) if(!Fonte.IsMatch(c.arquivo)) throw new InvalidOperationException("Projeto com arquivo inesperado.");
+            foreach(var c in p.som) if(!Fonte.IsMatch(c.arquivo)) throw new InvalidOperationException("Projeto com arquivo inesperado.");
+            p.alterado=DateTime.Now.ToString("s");
+            string pasta=Pasta(p.id); Directory.CreateDirectory(pasta);
+            string destino=Path.Combine(pasta,"projeto.json"), temporario=destino+".novo";
+            File.WriteAllText(temporario,json.Serialize(p),Encoding.UTF8);
+            if(File.Exists(destino)) File.Delete(destino);
+            File.Move(temporario,destino);
+        }
+        public ProjetoEdicao Ler(string id) {
+            var p=json.Deserialize<ProjetoEdicao>(File.ReadAllText(Path.Combine(Pasta(id),"projeto.json"),Encoding.UTF8));
+            if(p==null || p.id!=id || p.imagem==null || p.som==null || p.fontes==null) throw new InvalidOperationException("Não consegui abrir esse projeto de edição.");
+            return p;
+        }
+        public List<ProjetoEdicao> Todos() {
+            var lista=new List<ProjetoEdicao>();
+            if(!Directory.Exists(Raiz)) return lista;
+            foreach(var pasta in Directory.GetDirectories(Raiz)) {
+                string id=Path.GetFileName(pasta);
+                if(!Id.IsMatch(id)) continue;
+                try { lista.Add(Ler(id)); } catch { }
+            }
+            return lista;
+        }
+        public ProjetoEdicao DaOrigem(string origem) { return Todos().Where(p=>p.origem==origem).OrderByDescending(p=>p.alterado).FirstOrDefault(); }
+        /// <summary>Copia um vídeo para dentro do projeto como a próxima fonte (fonte1.mp4, fonte2.mp4…). Devolve o nome.</summary>
+        public string Adicionar(ProjetoEdicao p,string video) {
+            string pasta=Pasta(p.id); Directory.CreateDirectory(pasta);
+            int n=1; while(File.Exists(Path.Combine(pasta,"fonte"+n+".mp4"))) n++;
+            string nome="fonte"+n+".mp4";
+            File.Copy(video,Path.Combine(pasta,nome),false);
+            return nome;
+        }
+        public static string NovoId(DateTime agora) { return "p"+agora.ToString("yyyyMMddHHmmss")+Guid.NewGuid().ToString("N").Substring(0,4); }
+    }
+
+    /// <summary>A ponte do editor: abre projetos, aplica os cortes, manda a imagem para a base e exporta.</summary>
+    sealed class Editor {
+        readonly Form dono;
+        readonly Vista tela;
+        public readonly ProjetosEdicao Projetos=new ProjetosEdicao();
+        readonly Func<string,string> arquivoDaOrigem;         // "render:123" ou "importado:nome" → caminho do vídeo no disco
+        readonly Func<string,Task<int>> enviarBase;           // manda um .mp4 como vídeo base; devolve o id no servidor (0 se recusou)
+        readonly Func<string,string> reservarExportacao;      // nome sugerido → caminho livre na pasta do Camarim
+        readonly Action aposExportar;
+        readonly JavaScriptSerializer json=new JavaScriptSerializer { MaxJsonLength=8*1024*1024 };
+        ProjetoEdicao atual;
+        readonly List<string> desfazer=new List<string>();
+        bool ocupado;
+
+        public Editor(Form janela,Vista vista,Func<string,string> origem,Func<string,Task<int>> basePeloEstudio,Func<string,string> reservar,Action exportou) {
+            dono=janela; tela=vista; arquivoDaOrigem=origem; enviarBase=basePeloEstudio; reservarExportacao=reservar; aposExportar=exportou;
+        }
+        void Postar() {
+            var urls=new Dictionary<string,string>();
+            foreach(string a in atual.fontes.Keys) urls[a]=Projetos.Url(atual.id,a);
+            tela.Postar(new {tipo="editor_projeto",projeto=atual,urls=urls,duracao_imagem=Edicao.DuracaoImagem(atual),duracao=Edicao.Duracao(atual),pode_desfazer=desfazer.Count>0,
+                             ffmpeg=Ffmpeg.Disponivel,na_base=atual.base_servidor>0});
+        }
+        void Mudar(Action<ProjetoEdicao> operacao) {
+            if(atual==null) throw new InvalidOperationException("Abra um vídeo no editor antes.");
+            if(ocupado) throw new InvalidOperationException("Espere a renderização terminar.");
+            string antes=json.Serialize(atual);
+            var copia=json.Deserialize<ProjetoEdicao>(antes);
+            operacao(copia);
+            Projetos.Salvar(copia);
+            desfazer.Add(antes); if(desfazer.Count>40) desfazer.RemoveAt(0);
+            atual=copia; Postar();
+        }
+        public async Task Receber(Dictionary<string,object> d) {
+            string acao=Vista.Texto(d,"acao");
+            try {
+                switch(acao) {
+                    case "editor_abrir": await Abrir(Vista.Texto(d,"origem")); break;
+                    case "editor_cortar": {
+                        double a=Numero(d,"a"), b=Numero(d,"b"); bool imagem=Vista.Logico(d,"imagem")==true, som=Vista.Logico(d,"som")==true;
+                        if(!imagem && !som) throw new InvalidOperationException("Escolha cortar a imagem, o som ou os dois.");
+                        Mudar(p=> { if(som) Edicao.CortarSom(p,a,b); if(imagem) Edicao.CortarImagem(p,a,b); });
+                        break; }
+                    case "editor_mover_som": Mudar(p=>Edicao.MoverSom(p,Vista.Inteiro(d,"i") ?? -1,Numero(d,"pos"))); break;
+                    case "editor_som": Mudar(p=>Edicao.AjustarSom(p,Vista.Inteiro(d,"i") ?? -1,d.ContainsKey("volume") ? (double?)Numero(d,"volume") : null,Vista.Logico(d,"mudo"),Vista.Logico(d,"apagar")==true)); break;
+                    case "editor_desfazer":
+                        if(atual==null || desfazer.Count==0 || ocupado) break;
+                        atual=json.Deserialize<ProjetoEdicao>(desfazer[desfazer.Count-1]); desfazer.RemoveAt(desfazer.Count-1);
+                        Projetos.Salvar(atual); Postar(); break;
+                    case "editor_base": await MandarParaBase(); break;
+                    case "editor_exportar": await Exportar(); break;
+                }
+            } catch(Exception e) { ocupado=false; tela.Postar(new {tipo="editor_resposta",ok=false,texto=e.Message}); }
+        }
+        static double Numero(Dictionary<string,object> d,string chave) {
+            object v; if(!d.TryGetValue(chave,out v) || v==null || v is string || v is bool) return Double.NaN;
+            try { return Convert.ToDouble(v,CultureInfo.InvariantCulture); } catch { return Double.NaN; }
+        }
+        async Task Abrir(string origem) {
+            if(ocupado) throw new InvalidOperationException("Espere a renderização terminar.");
+            if(!Regex.IsMatch(origem ?? "",@"^(render:\d{1,9}|importado:[a-z0-9][a-z0-9.-]{0,100})$")) throw new InvalidOperationException("Não sei que vídeo abrir.");
+            var existente=await Task.Run(()=>Projetos.DaOrigem(origem));
+            if(existente==null) {
+                string video=arquivoDaOrigem(origem);
+                if(video==null || !File.Exists(video)) throw new InvalidOperationException("Esse vídeo ainda não foi baixado para este computador.");
+                if(!video.EndsWith(".mp4",StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("Por enquanto o editor abre vídeos .mp4.");
+                tela.Postar(new {tipo="editor_progresso",oque="Abrindo o vídeo no editor…",pct=-1.0});
+                var p=new ProjetoEdicao { id=ProjetosEdicao.NovoId(DateTime.Now), origem=origem, criado=DateTime.Now.ToString("s"),
+                    nome=Path.GetFileNameWithoutExtension(video) };
+                string fonte=await Task.Run(()=>Projetos.Adicionar(p,video));
+                var lido=await Ffmpeg.Ler(Path.Combine(Projetos.Pasta(p.id),fonte),p);
+                p.fontes[fonte]=lido;
+                p.imagem.Add(new ClipeImagem { arquivo=fonte, ini=0, fim=lido.duracao });
+                if(lido.som) p.som.Add(new ClipeSom { arquivo=fonte, ini=0, fim=lido.duracao, pos=0 });
+                Projetos.Salvar(p);
+                existente=p;
+            }
+            atual=existente; desfazer.Clear(); Postar();
+        }
+        async Task MandarParaBase() {
+            if(atual==null || ocupado) return;
+            ocupado=true;
+            string saida=Path.Combine(Projetos.Pasta(atual.id),"base.mp4");
+            try {
+                tela.Postar(new {tipo="editor_progresso",oque="Renderizando a imagem para a base…",pct=0.0});
+                await Ffmpeg.Renderizar(atual,Projetos.Pasta(atual.id),saida,false,48L*1024*1024,pct=>tela.Postar(new {tipo="editor_progresso",oque="Renderizando a imagem para a base…",pct=pct}));
+                if(new FileInfo(saida).Length>RegrasEstudio.VideoMax) throw new InvalidOperationException("A imagem editada passa de 50 MB. Corte mais um pouco antes de mandar para a base.");
+                var medida=await Ffmpeg.Ler(saida);
+                tela.Postar(new {tipo="editor_progresso",oque="Enviando como vídeo base…",pct=-1.0});
+                int id=await enviarBase(saida);
+                if(id<=0) throw new InvalidOperationException("O servidor não aceitou o vídeo base.");
+                atual.base_servidor=id; atual.ultimo_incorporado=id; atual.incorporado_s=medida.duracao;
+                Projetos.Salvar(atual);
+                tela.Postar(new {tipo="editor_resposta",ok=true,texto="A imagem editada é o vídeo base #"+id+". O som do projeto ficou guardado. Quando a continuação ficar pronta, o trecho novo entra aqui sozinho."});
+                Postar();
+            } finally { ocupado=false; try { if(File.Exists(saida)) File.Delete(saida); } catch { } }
+        }
+        async Task Exportar() {
+            if(atual==null || ocupado) return;
+            ocupado=true;
+            try {
+                string destino=reservarExportacao("editado-"+Regex.Replace(atual.nome ?? "video","[^A-Za-z0-9]+","-").Trim('-')+".mp4");
+                tela.Postar(new {tipo="editor_progresso",oque="Exportando imagem e som…",pct=0.0});
+                await Ffmpeg.Renderizar(atual,Projetos.Pasta(atual.id),destino,true,null,pct=>tela.Postar(new {tipo="editor_progresso",oque="Exportando imagem e som…",pct=pct}));
+                tela.Postar(new {tipo="editor_resposta",ok=true,texto="Exportado: "+Path.GetFileName(destino)+". Já está na Galeria (Importados)."+(Edicao.ImagemIntacta(atual) ? " A imagem foi copiada sem recodificar." : "")});
+                if(aposExportar!=null) aposExportar();
+            } finally { ocupado=false; }
+        }
+        /// <summary>A linha do tempo do servidor mudou: se a continuação de um projeto ficou pronta, encaixa só o trecho novo.</summary>
+        public async Task AoVideoPronto(int[] corrente,int id,string arquivoLocal) {
+            if(ocupado || corrente==null || arquivoLocal==null || !File.Exists(arquivoLocal)) return;
+            ProjetoEdicao alvo=null;
+            foreach(var p in await Task.Run(()=>Projetos.Todos()))
+                if(p.base_servidor>0 && corrente.Contains(p.base_servidor) && id>p.ultimo_incorporado && Array.IndexOf(corrente,id)>Array.IndexOf(corrente,p.base_servidor)) { alvo=p; break; }
+            if(alvo==null) return;
+            ocupado=true;
+            try {
+                var lido=await Ffmpeg.Ler(arquivoLocal);
+                if(lido.duracao-alvo.incorporado_s<0.2) { alvo.ultimo_incorporado=id; Projetos.Salvar(alvo); return; }
+                string fonte=await Task.Run(()=>Projetos.Adicionar(alvo,arquivoLocal));
+                alvo.fontes[fonte]=lido;
+                Edicao.EncaixarTrecho(alvo,fonte,alvo.incorporado_s,lido.duracao,lido.som);
+                double novo=lido.duracao-alvo.incorporado_s;
+                alvo.incorporado_s=lido.duracao; alvo.ultimo_incorporado=id;
+                Projetos.Salvar(alvo);
+                if(atual!=null && atual.id==alvo.id) { atual=alvo; desfazer.Clear(); Postar(); }
+                tela.Postar(new {tipo="toast",texto="Editor: o trecho novo ("+novo.ToString("0.#")+" s) da continuação #"+id+" entrou no projeto “"+alvo.nome+"”.",erro=false});
+            } catch { } finally { ocupado=false; }
+        }
+    }
+}

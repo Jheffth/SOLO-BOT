@@ -1,0 +1,125 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+
+namespace Bella {
+    // Editor de vídeo do Camarim: as contas das duas trilhas, o projeto no disco e, com o FFmpeg do pacote, um render de verdade.
+    static class EditorTestes {
+        static void Check(bool condition,string name) { if(!condition) throw new Exception("Editor: "+name); }
+        static bool Perto(double a,double b,double folga=0.001) { return Math.Abs(a-b)<=folga; }
+        static ProjetoEdicao Novo() {
+            var p=new ProjetoEdicao { id="p202612020000000000", nome="teste", origem="render:1", largura=160, altura=120, fps=24 };
+            p.fontes["fonte1.mp4"]=new FonteEdicao { duracao=10, kbps=3000, som=true };
+            p.imagem.Add(new ClipeImagem { arquivo="fonte1.mp4", ini=0, fim=10 });
+            p.som.Add(new ClipeSom { arquivo="fonte1.mp4", ini=0, fim=10, pos=0 });
+            return p;
+        }
+        static bool Recusa(Action a) { try { a(); } catch(InvalidOperationException) { return true; } return false; }
+
+        public static void Run(string raiz) {
+            // ── Cortar a imagem não mexe no som, e o que vem depois encosta ──
+            var p=Novo();
+            Check(Edicao.ImagemIntacta(p) && Edicao.SomIntacto(p),"projeto novo esta intacto");
+            Edicao.CortarImagem(p,2,5);
+            Check(p.imagem.Count==2 && Perto(p.imagem[0].fim,2) && Perto(p.imagem[1].ini,5) && Perto(Edicao.DuracaoImagem(p),7),"corte no meio da imagem deixa dois pedacos");
+            Check(p.som.Count==1 && Perto(p.som[0].fim,10) && Perto(Edicao.Duracao(p),10),"o som nao muda quando se corta so a imagem");
+            Edicao.CortarImagem(p,0,1);                           // aparar o início
+            Check(Perto(p.imagem[0].ini,1) && Perto(Edicao.DuracaoImagem(p),6),"aparar o inicio da imagem");
+            Edicao.CortarImagem(p,5,6);                           // aparar o fim (na linha do tempo já cortada)
+            Check(Perto(p.imagem.Last().fim,9) && Perto(Edicao.DuracaoImagem(p),5),"aparar o fim da imagem");
+            Check(!Edicao.ImagemIntacta(p),"imagem cortada precisa ser recodificada");
+
+            // ── Cortar o som não mexe na imagem ──
+            p=Novo();
+            Edicao.CortarSom(p,4,6);
+            Check(p.imagem.Count==1 && Perto(Edicao.DuracaoImagem(p),10),"a imagem nao muda quando se corta so o som");
+            Check(p.som.Count==2 && Perto(p.som[0].fim,4) && Perto(p.som[1].ini,6) && Perto(p.som[1].pos,4) && Perto(Edicao.DuracaoSom(p),8),"corte no som fecha o buraco");
+            Edicao.MoverSom(p,1,7.5);
+            Check(Perto(p.som[1].pos,7.5) && Perto(Edicao.DuracaoSom(p),11.5),"clipe de som movido na linha do tempo");
+            Edicao.MoverSom(p,1,-3); Check(Perto(p.som[1].pos,0),"som nao vai para antes do zero");
+            Edicao.AjustarSom(p,0,0.4,null,false); Edicao.AjustarSom(p,1,null,true,false);
+            Check(Perto(p.som[0].volume,0.4) && p.som[1].mudo,"volume e silenciar por clipe");
+            Edicao.AjustarSom(p,1,null,null,true); Check(p.som.Count==1,"apagar um clipe de som");
+            Check(Recusa(()=>Edicao.MoverSom(p,5,1)) && Recusa(()=>Edicao.AjustarSom(p,-1,1,null,false)),"clipe inexistente e recusado");
+
+            // ── Limites ──
+            p=Novo();
+            Check(Recusa(()=>Edicao.CortarImagem(p,3,3.01)) && Recusa(()=>Edicao.CortarImagem(p,Double.NaN,2)),"corte sem tamanho e recusado");
+            Check(Recusa(()=>Edicao.CortarImagem(p,0,10)),"nao da para cortar a imagem inteira");
+            Edicao.CortarImagem(p,8,99); Check(Perto(Edicao.DuracaoImagem(p),8),"corte alem do fim vale ate o fim");
+            Edicao.CortarImagem(p,6,5); Check(Perto(Edicao.DuracaoImagem(p),7),"inicio e fim trocados sao aceitos");
+
+            // ── A continuação volta do servidor com o anterior + o novo: só o novo entra, e o som dele vem separado ──
+            p=Novo();
+            Edicao.CortarImagem(p,0,4);                           // a base enviada tinha 6 s
+            p.fontes["fonte2.mp4"]=new FonteEdicao { duracao=12, kbps=3000, som=true };
+            Edicao.EncaixarTrecho(p,"fonte2.mp4",6,12,true);
+            Check(p.imagem.Count==2 && p.imagem[1].arquivo=="fonte2.mp4" && Perto(p.imagem[1].ini,6) && Perto(Edicao.DuracaoImagem(p),12),"trecho novo encaixado no fim da imagem");
+            Check(p.som.Count==2 && p.som[1].gerado && Perto(p.som[1].pos,6) && !p.som[0].gerado && Perto(p.som[0].fim,10),"som gerado entra como clipe separado; o som do projeto fica intacto");
+            Edicao.EncaixarTrecho(p,"fonte2.mp4",12,12.01,true); Check(p.imagem.Count==2,"trecho vazio nao entra");
+
+            // ── Argumentos do FFmpeg ──
+            p=Novo(); List<string> arquivos;
+            Check(Edicao.Argumentos(p,true,8000,out arquivos)=="-map 0:v:0 -map 0:a:0 -c copy" && arquivos.SequenceEqual(new[] { "fonte1.mp4" }),"nada mudou: copia imagem e som sem recodificar");
+            Check(Edicao.Argumentos(p,false,8000,out arquivos)=="-map 0:v:0 -c:v copy -an","base sem cortes: copia so a imagem");
+            Edicao.AjustarSom(p,0,0.5,null,false);
+            string args=Edicao.Argumentos(p,true,8000,out arquivos);
+            Check(args.Contains("-c:v copy") && args.Contains("volume=0.5") && args.Contains("-c:a aac") && !args.Contains("libopenh264"),"so o som mudou: a imagem continua copiada");
+            Edicao.CortarImagem(p,2,5); Edicao.MoverSom(p,0,1.5);
+            args=Edicao.Argumentos(p,true,8000,out arquivos);
+            Check(args.Contains("trim=start=0:end=2") && args.Contains("trim=start=5:end=10") && args.Contains("concat=n=2:v=1:a=0[v]") && args.Contains("libopenh264 -b:v 8000k")
+                && args.Contains("adelay=1500:all=1") && args.Contains("atrim=end=7[a]") && args.EndsWith("-t 7"),"imagem cortada e recodificada e o som e posicionado");
+            Check(Edicao.Argumentos(p,false,8000,out arquivos).Contains(" -an "),"para a base vai so a imagem");
+            Edicao.AjustarSom(p,0,null,true,false);
+            Check(Edicao.Argumentos(p,true,8000,out arquivos).Contains(" -an "),"som silenciado nao entra na exportacao");
+            p=Novo();
+            Check(Edicao.Kbps(p,null)==9000 && Edicao.Kbps(p,10L*1024*1024)<9000 && Edicao.Kbps(p,10L*1024*1024)*10/8*1000<10L*1024*1024,"taxa acima da original e, na base, dentro do limite");
+
+            // ── Projetos no disco ──
+            var pasta=Path.Combine(raiz,"self-test-editor");
+            try {
+                if(Directory.Exists(pasta)) Directory.Delete(pasta,true);
+                var projetos=new ProjetosEdicao(Path.Combine(pasta,"projetos"));
+                Check(projetos.Todos().Count==0 && projetos.DaOrigem("render:1")==null,"sem projetos no comeco");
+                p=Novo(); p.id=ProjetosEdicao.NovoId(new DateTime(2026,12,2,8,0,0));
+                Edicao.CortarImagem(p,2,5); projetos.Salvar(p);
+                var lido=projetos.DaOrigem("render:1");
+                Check(lido!=null && lido.id==p.id && lido.imagem.Count==2 && Perto(lido.imagem[1].ini,5) && lido.fontes["fonte1.mp4"].som,"projeto salvo e reaberto com os cortes");
+                Check(projetos.Url(p.id,"fonte1.mp4")=="https://editor.camarim.local/"+p.id+"/fonte1.mp4","fontes pela pasta virtual");
+                Check(Recusa(()=>projetos.Pasta(@"..\..\Windows")) && Recusa(()=>projetos.Pasta(null)),"id de projeto invalido nao vira caminho");
+                p.imagem[0].arquivo=@"..\fora.mp4"; Check(Recusa(()=>projetos.Salvar(p)),"projeto so referencia as proprias fontes");
+
+                // ── Render de verdade com o FFmpeg do pacote: um vídeo de teste de 3 s, cortado e exportado ──
+                if(Ffmpeg.Disponivel) {
+                    var real=new ProjetoEdicao { id=ProjetosEdicao.NovoId(new DateTime(2026,12,2,9,0,0)), nome="real", origem="render:2" };
+                    string dir=projetos.Pasta(real.id); Directory.CreateDirectory(dir);
+                    string fonte=Path.Combine(dir,"fonte1.mp4");
+                    var feito=Ffmpeg.Rodar("-f lavfi -i testsrc=size=160x120:rate=24:duration=3 -f lavfi -i sine=frequency=440:duration=3 -c:v libopenh264 -b:v 300k -c:a aac -shortest \""+fonte+"\"",null,120).GetAwaiter().GetResult();
+                    Check(feito.Item1==0 && File.Exists(fonte),"o FFmpeg do pacote gera o video de teste");
+                    var medida=Ffmpeg.Ler(fonte,real).GetAwaiter().GetResult();
+                    Check(Perto(medida.duracao,3,0.15) && medida.som && real.largura==160 && real.altura==120 && Perto(real.fps,24,0.5),"leitura de duracao, som, tamanho e quadros");
+                    real.fontes["fonte1.mp4"]=medida;
+                    real.imagem.Add(new ClipeImagem { arquivo="fonte1.mp4", ini=0, fim=medida.duracao });
+                    real.som.Add(new ClipeSom { arquivo="fonte1.mp4", ini=0, fim=medida.duracao, pos=0 });
+                    string saida=Path.Combine(dir,"saida.mp4"); double ultimo=0;
+                    Ffmpeg.Renderizar(real,dir,saida,true,null,null).GetAwaiter().GetResult();
+                    Check(Perto(Ffmpeg.Ler(saida).GetAwaiter().GetResult().duracao,3,0.15),"sem cortes: exporta copiando");
+                    Edicao.CortarImagem(real,1,2);
+                    Ffmpeg.Renderizar(real,dir,saida,true,null,x=>ultimo=x).GetAwaiter().GetResult();
+                    var cortado=Ffmpeg.Ler(saida).GetAwaiter().GetResult();
+                    Check(Perto(cortado.duracao,2,0.2) && cortado.som && ultimo>0,"imagem cortada: exporta 2 s com som e andamento");
+                    Ffmpeg.Renderizar(real,dir,saida,false,200L*1024,null).GetAwaiter().GetResult();
+                    var paraBase=Ffmpeg.Ler(saida).GetAwaiter().GetResult();
+                    Check(Perto(paraBase.duracao,2,0.2) && !paraBase.som && new FileInfo(saida).Length<400L*1024,"para a base: so a imagem, dentro do limite");
+                    real.fontes["fonte2.mp4"]=medida; File.Copy(fonte,Path.Combine(dir,"fonte2.mp4"));
+                    Edicao.EncaixarTrecho(real,"fonte2.mp4",2,medida.duracao,true);
+                    Ffmpeg.Renderizar(real,dir,saida,true,null,null).GetAwaiter().GetResult();
+                    Check(Perto(Ffmpeg.Ler(saida).GetAwaiter().GetResult().duracao,2+(medida.duracao-2),0.25),"trecho novo encaixado entra na exportacao");
+                    real.imagem[0].arquivo="fonte9.mp4";
+                    Check(Recusa(()=>Ffmpeg.Renderizar(real,dir,saida,true,null,null).GetAwaiter().GetResult()) && !File.Exists(saida),"falha do FFmpeg e explicada e nao deixa arquivo");
+                }
+            } finally { if(Directory.Exists(pasta)) Directory.Delete(pasta,true); }
+        }
+    }
+}
