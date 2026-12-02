@@ -36,6 +36,7 @@ ICONES = {"animafoto": "animar", "estender": "estender", "continuar": "continuar
 NOMES = {"animafoto": "Animar", "estender": "Estender", "continuar": "Continuar", "corte": "Corte de câmera",
          "fotoedit": "Editar foto", "addperson": "Adicionar pessoa", "danca": "Dançar", "removeroupa": "Remover roupa"}
 COMO = {"addperson": "pessoa", "danca": "danca"}
+ORDEM = ("animafoto", "estender", "continuar", "corte", "fotoedit", "addperson", "danca")     # depois, os workflows novos
 BASE = {"estender": "video", "continuar": "video", "corte": "video"}       # partem do vídeo base, não da foto base
 # Dancinha: segundos de espera = fixo + por segundo de vídeo (RENDER.md, "Custos": 5 s levam ~1110 s no PC; na nuvem,
 # ~107 s com a GPU quente e ~213 s com ela fria).
@@ -141,7 +142,7 @@ def listar(db: Session, conta: Conta) -> list:
                           "tipo": m.get("tipo") or "imagem", "pede": pede, "duracao": _duracao(m) if pede.get("duracao") else None,
                           "estimado_s": _estimativa(db, conta, comando if conhecido else "workflow", m, todos),
                           "por_segundo": {d: {"fixo": v[0], "cada": v[1]} for d, v in POR_SEGUNDO.get(comando, {}).items()} or None})
-    return saida
+    return sorted(saida, key=lambda a: ORDEM.index(a["id"]) if a["id"] in ORDEM else len(ORDEM))
 
 
 def do_workflow(workflow: str) -> Optional[dict]:

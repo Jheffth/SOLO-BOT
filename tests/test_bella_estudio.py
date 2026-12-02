@@ -627,7 +627,7 @@ def test_dancar_cria_o_mesmo_pedido_do_chat_e_troca_o_workflow_na_nuvem(admin):
 def test_acoes_saem_dos_manifestos_do_repositorio(admin):
     c, h, cid = admin
     acoes = {a["id"]: a for a in c.get("/api/bella/estudio/acoes", headers=h).json()["acoes"]}
-    assert {"animafoto", "estender", "continuar", "corte", "fotoedit", "addperson", "danca"} <= set(acoes)
+    assert list(acoes) == ["animafoto", "estender", "continuar", "corte", "fotoedit", "addperson", "danca"]      # a ordem dos botões
     assert not [a for a in acoes if a.startswith("wf:")]                      # nada de variante nem de etapa interna
     video = fila_render.EDICOES["animafoto"][0]
     assert acoes["animafoto"]["workflow"] == video and acoes["continuar"]["workflow"] == video
