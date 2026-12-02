@@ -65,8 +65,11 @@ Por enquanto é só para a conta administradora, como o Solo Render no chat.
   galeria quando o PC terminar.
 - **Com uma foto sua:** **Anexar foto** (ou arraste, ou cole com Ctrl + V). A foto entra na galeria e abre com a
   caixa de texto dela: escreva o que mudar, ou cole um prompt de roupa, de cosplay ou de cena.
-- **Clicar numa imagem** abre o fio dela: a imagem com a caixa de texto ao lado; o resultado aparece logo abaixo,
-  com a própria caixa, e assim por diante. Dá para voltar a qualquer imagem do fio e seguir por outro caminho.
+- **Clicar numa imagem** abre a cadeia dela: a geração escolhida fica grande no meio; à direita, uma embaixo da
+  outra, ficam todas as gerações que saíram daquela imagem (a inicial foi gerada ou anexada); embaixo, uma caixa de
+  texto só, com a escolha **Imagem** ou **Vídeo** (e a duração). O pedido novo vai para o meio enquanto é gerado, com
+  o andamento. Clicar em qualquer geração da cadeia a traz para o meio, e a caixa passa a partir dela (se for um
+  vídeo, parte da imagem de onde ele veio). Enter envia; Shift + Enter quebra a linha.
 - **Animar:** na seleção ao lado da caixa, troque **Modificar** por **Animar**, escolha a duração (3 a 15 s) e
   descreva o movimento. Entram os workflows de vídeo.
 - Nada do Criar mexe na **foto base** nem no **vídeo base** do Estúdio, e os resultados não são enviados ao chat.

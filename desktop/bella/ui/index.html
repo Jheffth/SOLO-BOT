@@ -347,7 +347,29 @@
       </div>
       <div id="criar-fio" hidden>
         <div class="criar-fio-topo"><button class="btn" id="criar-voltar" type="button">← Voltar à galeria</button><small id="criar-fio-conta"></small></div>
-        <div class="criar-fio-lista" id="criar-fio-lista"></div>
+        <div class="fio-palco">
+          <div class="fio-centro">
+            <div class="fio-midia" id="fio-midia"></div>
+            <div class="fio-info">
+              <span class="fio-nome"><b id="fio-nome"></b><small id="fio-quando"></small></span>
+              <span class="midia-acoes" id="fio-acoes"></span>
+            </div>
+            <p class="fio-prompt" id="fio-prompt" hidden></p>
+            <form class="fio-caixa" id="fio-caixa" autocomplete="off">
+              <div class="fio-de"><span class="fio-de-thumb" id="fio-de-thumb"></span><small id="fio-de-texto"></small></div>
+              <textarea id="fio-texto" rows="2" maxlength="8000" aria-label="Prompt para a imagem escolhida"></textarea>
+              <div class="fio-linha">
+                <span class="seg" id="fio-modo" role="radiogroup" aria-label="O que gerar a partir desta imagem">
+                  <button type="button" role="radio" data-modo="modificar" aria-checked="true">Imagem</button>
+                  <button type="button" role="radio" data-modo="animar" aria-checked="false">Vídeo</button>
+                </span>
+                <select class="fio-dur" id="fio-dur" aria-label="Duração do vídeo" hidden></select>
+                <button class="btn pri" id="fio-enviar" type="submit" disabled>Gerar imagem</button>
+              </div>
+            </form>
+          </div>
+          <div class="fio-cadeia" id="fio-cadeia" role="list" aria-label="Cadeia de gerações"></div>
+        </div>
       </div>
     </div>
     <div class="pagina-corpo" id="gal-aba-todos" hidden>

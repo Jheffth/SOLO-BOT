@@ -1,6 +1,7 @@
 /* Solo Camarim — Criar (aba da Galeria). Uma caixa de texto e o ComfyUI do PC, pelo Solo Render.
-   Sem imagem, o prompt gera uma imagem. Clicando numa imagem abre o fio dela: cada imagem tem a sua caixa de texto
-   (Modificar ou Animar) e o resultado aparece logo abaixo, com outra caixa, e assim por diante.
+   Sem imagem, o prompt gera uma imagem. Clicando numa imagem abre o fio dela: a geração escolhida fica grande no meio,
+   a cadeia de gerações (cada uma saiu da de cima) fica à direita, e uma caixa de texto embaixo gera uma imagem ou um
+   vídeo a partir da imagem escolhida. O pedido novo vai para o meio enquanto é gerado.
    Nada daqui mexe na foto base nem no vídeo base do Estúdio.
 
    tela → C#  {acao: "criar_listar" (antes) | "criar_fio" (id) | "criar_gerar" (texto, origem, animar, duracao, reenviar)
@@ -14,7 +15,7 @@
   const el = (tag, classe, texto) => { const e = document.createElement(tag); if (classe) e.className = classe; if (texto != null) e.textContent = texto; return e; };
 
   let itens = [], abertos = [], arquivos = {}, temMais = false, carregando = false, enviando = false;
-  let fioId = null, fio = [], pedindoFio = false;
+  let fioId = null, fio = [], pedindoFio = false, irPara = null;
   const rascunhos = {};          // o que foi digitado em cada caixa do fio (sobrevive ao redesenho)
   const modos = {};              // id → "animar" quando a seleção ao lado está em Animar
   let fila = {};                 // id → andamento, vindo da consulta do Estúdio
@@ -57,85 +58,115 @@
     setTimeout(() => { if (carregando) { carregando = false; desenharGaleria(); } }, 30000);
   }
 
-  // ── O fio de uma imagem ────────────────────────────────────
-  function caixaDeTexto(item) {
-    const url = arquivos[item.id], bloco = el("div", "fio-caixa");
-    if (!item.tem_arquivo && !url) { bloco.appendChild(el("p", "est-dica", "O arquivo desta imagem já saiu do servidor e não há cópia neste computador: não dá para continuar dela.")); return bloco; }
-    const seg = el("span", "seg"); seg.setAttribute("role", "radiogroup"); seg.setAttribute("aria-label", "O que fazer com esta imagem");
-    const texto = el("textarea"); texto.rows = 3; texto.maxLength = 8000; texto.value = rascunhos[item.id] || "";
-    texto.setAttribute("aria-label", "Prompt para a imagem #" + item.id);
-    const duracao = el("select", "fio-dur"); duracao.setAttribute("aria-label", "Duração do vídeo");
-    for (let s = 3; s <= 15; s++) { const o = el("option", null, s + " s"); o.value = s; if (s === 6) o.selected = true; duracao.appendChild(o); }
-    const enviar = el("button", "btn pri", "Modificar"); enviar.type = "button";
-    const ajustar = () => {
-      const animar = modos[item.id] === "animar";
-      seg.querySelectorAll("button").forEach(b => b.setAttribute("aria-checked", String((b.dataset.modo === "animar") === animar)));
-      texto.placeholder = animar ? "O que acontece no vídeo? Ex.: ela sorri e vira de lado, a câmera não se move" : "O que mudar nesta imagem? Cole um prompt de roupa, de cosplay, de cena… ou escreva: de vestido vermelho";
-      duracao.hidden = !animar; enviar.textContent = animar ? "Animar" : "Modificar";
-      enviar.disabled = enviando || !texto.value.trim();
-    };
-    [["modificar", "Modificar"], ["animar", "Animar"]].forEach(par => {
-      const b = el("button", null, par[1]); b.type = "button"; b.dataset.modo = par[0]; b.setAttribute("role", "radio");
-      b.onclick = () => { modos[item.id] = par[0]; ajustar(); texto.focus(); };
-      seg.appendChild(b);
-    });
-    texto.oninput = () => { rascunhos[item.id] = texto.value; ajustar(); };
-    texto.onkeydown = e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); enviar.click(); } };
-    enviar.onclick = () => {
-      const t = texto.value.trim(); if (!t || enviando) return;
-      enviando = true; desenharFio();
-      resposta(modos[item.id] === "animar" ? "Preparando a animação…" : "Preparando a edição… a IA lê o prompt antes de entrar na fila.", "espera");
-      C.enviar("criar_gerar", { texto: t, origem: item.id, animar: modos[item.id] === "animar", duracao: Number(duracao.value), reenviar: !item.tem_arquivo });
-    };
-    const linha = el("div", "fio-linha"); linha.append(seg, duracao, enviar);
-    bloco.append(texto, linha); ajustar();
-    return bloco;
+  // ── O fio de uma imagem: a geração escolhida grande no meio, a cadeia de gerações à direita (cada uma saiu da de cima)
+  //    e uma caixa de texto só, embaixo, que gera uma imagem ou um vídeo a partir da imagem escolhida. ──
+  let escolhido = null;          // id do item que está no meio
+  let assinaturaCentro = "", assinaturaCadeia = "", origemDaCaixa = null;
+  const doFio = id => fio.find(i => i.id === id);
+  // A imagem de onde a caixa de texto parte: a escolhida, se for uma imagem pronta; senão, a imagem de onde ela veio.
+  function origemDe(item) {
+    for (let n = 0; item && n < 50; n++) {
+      if (item.tipo !== "video" && item.status === "pronto") return item;
+      item = item.origem_id ? doFio(item.origem_id) : null;
+    }
+    return null;
   }
-  function blocoDoFio(item) {
-    const url = arquivos[item.id], bloco = el("article", "fio-item" + (item.id === fioId ? " escolhida" : "")); bloco.dataset.id = item.id;
-    const midia = el("div", "fio-midia"), lado = el("div", "fio-lado");
-    const titulo = el("header");
-    titulo.appendChild(el("b", null, "#" + item.id + " · " + C.rotulo(item.comando)));
-    titulo.appendChild(el("small", null, (item.origem_id ? "a partir da #" + item.origem_id + " · " : "") + (item.concluido_em ? C.quando(item.concluido_em) : "")));
-    lado.appendChild(titulo);
-    if (item.titulo && item.comando !== "imagem_foto") lado.appendChild(el("p", "fio-prompt", item.titulo));
+  function esperaDe(item) {
+    const vivo = fila[item.id] || item, caixa = el("div", "fio-espera"), rodando = vivo.status === "rodando";
+    caixa.appendChild(el("b", null, rodando ? (vivo.progresso || 0) + "%" : "na fila"));
+    const barra = el("div", "fila-barra"), nivel = el("i"); nivel.style.width = (rodando ? vivo.progresso || 0 : 0) + "%"; barra.appendChild(nivel);
+    caixa.appendChild(barra);
+    caixa.appendChild(el("span", null, (item.tipo === "video" ? "Gerando o vídeo" : "Gerando a imagem") + " #" + item.id + (item.duracao ? " · " + item.duracao + " s" : "")));
+    caixa.appendChild(el("small", null, rodando ? (vivo.restante_s != null ? "falta " + tempo(vivo.restante_s) : "o ComfyUI está trabalhando…") : (vivo.estimado_s != null ? "leva " + tempo(vivo.estimado_s) : "aguardando o PC")));
+    caixa.appendChild(C.botao("Cancelar", () => C.enviar("estudio_cancelar", { id: item.id }), null, "Tira este pedido da fila"));
+    return caixa;
+  }
+  function desenharCentro(item) {
+    const url = arquivos[item.id], vivo = fila[item.id] || item, aberto = item.status === "pendente" || item.status === "rodando";
+    const assinatura = [item.id, item.status, url || "", aberto ? (vivo.status || "") + (vivo.progresso || 0) + (vivo.restante_s || "") : ""].join("|");
+    if (assinatura === assinaturaCentro) return;
+    assinaturaCentro = assinatura;
+    const midia = $("fio-midia"); midia.replaceChildren(); midia.classList.toggle("gerando", aberto);
     if (item.status === "pronto") {
       if (!url) midia.appendChild(el("span", "est-vazio", item.tem_arquivo ? "Baixando…" : "O arquivo já saiu do servidor"));
-      else if (item.tipo === "video") { const v = el("video"); v.controls = true; v.loop = true; v.playsInline = true; v.preload = "metadata"; v.src = url; midia.appendChild(v); }
+      else if (item.tipo === "video") { const v = el("video"); v.controls = true; v.loop = true; v.autoplay = true; v.playsInline = true; v.src = url; midia.appendChild(v); }
       else { const img = el("img"); img.alt = item.titulo || "Imagem #" + item.id; img.src = url; img.onclick = () => C.abrirVisor(item, url, []); midia.appendChild(img); }
-      if (item.tipo !== "video") lado.appendChild(caixaDeTexto(item));
-      if (url) {
-        const acoes = el("div", "midia-acoes");
-        acoes.appendChild(C.botao("Baixar", () => C.enviar("midia_salvar", { id: item.id })));
-        acoes.appendChild(C.botao("Abrir pasta", () => C.enviar("midia_pasta", { id: item.id })));
-        lado.appendChild(acoes);
-      }
     } else if (item.status === "erro") {
-      midia.appendChild(el("span", "est-vazio", "Não deu certo"));
-      lado.appendChild(el("p", "est-resposta erro", "O ComfyUI não conseguiu: " + (item.erro || "erro desconhecido") + ". Envie o prompt de novo na imagem de cima."));
+      midia.appendChild(el("p", "est-resposta erro", "O ComfyUI não conseguiu: " + (item.erro || "erro desconhecido") + ". Escreva de novo na caixa abaixo."));
     } else {
-      midia.appendChild(el("span", "est-vazio", item.tipo === "video" ? "Vídeo a caminho…" : "Imagem a caminho…"));
-      lado.appendChild(andamento(item));
+      const de = origemDe(item.origem_id ? doFio(item.origem_id) : null);      // enquanto gera, a imagem de origem fica ao fundo
+      if (de && arquivos[de.id]) { const img = el("img"); img.alt = ""; img.src = arquivos[de.id]; midia.appendChild(img); }
+      midia.appendChild(esperaDe(item));
     }
-    bloco.append(midia, lado);
-    return bloco;
+    $("fio-nome").textContent = "#" + item.id + " · " + C.rotulo(item.comando) + (item.duracao ? " · " + item.duracao + " s" : "");
+    $("fio-quando").textContent = (item.origem_id ? "a partir da #" + item.origem_id + (item.concluido_em ? " · " : "") : "") + (item.concluido_em ? C.quando(item.concluido_em) : "");
+    const prompt = $("fio-prompt"), temTexto = item.titulo && item.comando !== "imagem_foto";
+    prompt.hidden = !temTexto; prompt.textContent = temTexto ? item.titulo : ""; prompt.title = temTexto ? item.titulo : "";
+    const acoes = $("fio-acoes"); acoes.replaceChildren();
+    if (item.status === "pronto" && url) {
+      if (item.tipo === "video" && C.abrirVisor) acoes.appendChild(C.botao("Abrir", () => C.abrirVisor(item, url, []), null, "Abre o vídeo no visualizador (de lá dá para editar)"));
+      acoes.appendChild(C.botao("Baixar", () => C.enviar("midia_salvar", { id: item.id })));
+      acoes.appendChild(C.botao("Abrir pasta", () => C.enviar("midia_pasta", { id: item.id })));
+    }
   }
+  function desenharCadeia() {
+    const assinatura = fio.map(i => [i.id, i.status, arquivos[i.id] ? 1 : 0].join(":")).join(",") + "|" + escolhido;
+    const cadeia = $("fio-cadeia");
+    if (assinatura !== assinaturaCadeia) {
+      assinaturaCadeia = assinatura; cadeia.replaceChildren();
+      fio.forEach(i => {
+        const url = arquivos[i.id], b = el("button", "fio-elo " + (i.status || "pendente") + (i.id === escolhido ? " escolhido" : "")), dentro = el("span");
+        b.type = "button"; b.dataset.id = i.id; b.setAttribute("role", "listitem");
+        b.title = "#" + i.id + " · " + C.rotulo(i.comando) + (i.titulo && i.comando !== "imagem_foto" ? " · " + i.titulo : "");
+        if (i.status === "pronto" && url) {
+          if (i.tipo === "video") { const v = el("video"); v.muted = true; v.preload = "metadata"; v.playsInline = true; v.src = url + "#t=0.1"; dentro.appendChild(v); }
+          else { const img = el("img"); img.alt = ""; img.loading = "lazy"; img.src = url; dentro.appendChild(img); }
+        } else dentro.textContent = i.status === "erro" ? "não deu" : i.status === "pronto" ? "…" : i.tipo === "video" ? "vídeo" : "imagem";
+        b.appendChild(dentro);
+        const selo = i.status === "erro" ? "erro" : i.status !== "pronto" ? "…" : i.tipo === "video" ? (i.duracao ? i.duracao + " s" : "vídeo") : "";
+        if (selo) b.appendChild(el("i", null, selo));
+        b.onclick = () => escolher(i.id);
+        cadeia.appendChild(b);
+      });
+    }
+    fio.forEach(i => {                                  // o andamento de quem ainda está na fila
+      if (i.status === "pronto" || i.status === "erro") return;
+      const vivo = fila[i.id] || i, selo = cadeia.querySelector('.fio-elo[data-id="' + i.id + '"] i');
+      if (selo) selo.textContent = vivo.status === "rodando" ? (vivo.progresso || 0) + "%" : "fila";
+    });
+  }
+  function ajustarCaixa() {
+    const item = doFio(escolhido), de = origemDe(item), animar = de && modos[de.id] === "animar", texto = $("fio-texto");
+    if ((de ? de.id : null) !== origemDaCaixa) {         // mudou a imagem de onde a caixa parte: cada uma guarda o seu texto
+      origemDaCaixa = de ? de.id : null;
+      texto.value = de ? rascunhos[de.id] || "" : "";
+      const mini = $("fio-de-thumb"); mini.replaceChildren();
+      if (de && arquivos[de.id]) { const img = el("img"); img.alt = ""; img.src = arquivos[de.id]; mini.appendChild(img); }
+    }
+    const semArquivo = de && !de.tem_arquivo && !arquivos[de.id];
+    $("fio-de-texto").textContent = !de ? "Não há imagem pronta de onde partir." : semArquivo ? "O arquivo da imagem #" + de.id + " já saiu do servidor e não há cópia neste computador."
+      : "A partir da imagem #" + de.id + (item && item.id !== de.id ? " (de onde o item escolhido veio)" : "");
+    $("fio-modo").querySelectorAll("button").forEach(b => b.setAttribute("aria-checked", String((b.dataset.modo === "animar") === !!animar)));
+    texto.placeholder = animar ? "O que acontece no vídeo? Ex.: ela sorri e vira de lado, a câmera não se move" : "O que mudar nesta imagem? Ex.: de vestido vermelho, na varanda";
+    texto.disabled = !de || semArquivo;
+    $("fio-dur").hidden = !animar; $("fio-enviar").textContent = animar ? "Gerar vídeo" : "Gerar imagem";
+    $("fio-enviar").disabled = enviando || !de || semArquivo || !texto.value.trim();
+  }
+  function escolher(id) { escolhido = id; desenharFio(); }
   function desenharFio() {
-    const lista = $("criar-fio-lista");
-    const foco = document.activeElement && document.activeElement.tagName === "TEXTAREA" && document.activeElement.closest(".fio-item");
-    const focoId = foco ? Number(foco.dataset.id) : null, cursor = foco ? document.activeElement.selectionStart : 0;
-    lista.replaceChildren();
-    fio.forEach(i => lista.appendChild(blocoDoFio(i)));
-    $("criar-fio-conta").textContent = fio.length > 1 ? fio.length + " itens neste fio" : "";
-    if (focoId) { const t = lista.querySelector('.fio-item[data-id="' + focoId + '"] textarea'); if (t) { t.focus(); t.setSelectionRange(cursor, cursor); } }
+    if (!fio.length) return;
+    if (!doFio(escolhido)) escolhido = doFio(fioId) ? fioId : fio[fio.length - 1].id;
+    desenharCentro(doFio(escolhido)); desenharCadeia(); ajustarCaixa();
+    $("criar-fio-conta").textContent = fio.length > 1 ? fio.length + " gerações nesta cadeia" : "";
   }
   function abrirFio(id) {
-    fioId = id; fio = []; pedindoFio = true;
+    fioId = id; fio = []; pedindoFio = true; escolhido = id; assinaturaCentro = assinaturaCadeia = ""; origemDaCaixa = null;
     $("criar-inicio").hidden = true; $("criar-fio").hidden = false;
-    $("criar-fio-lista").replaceChildren(el("p", "est-nada", "Abrindo…"));
+    $("fio-midia").classList.remove("gerando"); $("fio-midia").replaceChildren(el("span", "est-vazio", "Abrindo…")); $("fio-cadeia").replaceChildren();
+    $("fio-nome").textContent = ""; $("fio-quando").textContent = ""; $("fio-prompt").hidden = true; $("fio-acoes").replaceChildren(); $("fio-texto").value = ""; $("fio-enviar").disabled = true;
     resposta(""); C.enviar("criar_fio", { id: id });
   }
-  function fecharFio() { fioId = null; fio = []; $("criar-fio").hidden = true; $("criar-inicio").hidden = false; resposta(""); listar(false); }
+  function fecharFio() { fioId = null; fio = []; escolhido = null; $("fio-midia").replaceChildren(); $("criar-fio").hidden = true; $("criar-inicio").hidden = false; resposta(""); listar(false); }
   function recarregar() { if (fioId) C.enviar("criar_fio", { id: fioId }); else listar(false); }
 
   // ── Do C# ──────────────────────────────────────────────────
@@ -153,10 +184,10 @@
     if (!fioId) return;
     arquivos = Object.assign(arquivos, m.arquivos || {});
     fio = m.itens || [];
-    const novo = fio.length && !$("criar-fio-lista").querySelector(".fio-item");
+    if (irPara && doFio(irPara)) { escolhido = irPara; irPara = null; }      // o pedido que acabou de entrar vai para o meio
     desenharFio();
-    const alvo = $("criar-fio-lista").querySelector(novo ? ".fio-item.escolhida" : ".fio-item:last-child");
-    if (alvo && (novo || m.rolar)) alvo.scrollIntoView({ block: novo ? "start" : "nearest", behavior: "smooth" });
+    const alvo = $("fio-cadeia").querySelector(".fio-elo.escolhido");
+    if (alvo) alvo.scrollIntoView({ block: "nearest", behavior: "smooth" });
   };
   C.receptores.criar_enviando = m => { if (m.ativo) resposta("Enviando a foto…", "espera"); };
   C.receptores.criar_resposta = m => {
@@ -166,6 +197,8 @@
     if (m.foto && m.pedido) return abrirFio(m.pedido.id);
     if (m.origem && m.pedido) {                       // saiu de uma imagem: o pedido novo aparece abaixo dela
       delete rascunhos[m.origem]; if (!fioId) fioId = m.pedido.id;
+      if (origemDaCaixa === m.origem) $("fio-texto").value = "";
+      irPara = m.pedido.id;
       C.enviar("criar_fio", { id: fioId });
     } else { $("criar-texto").value = ""; atualizarNovo(); listar(false); }
   };
@@ -207,6 +240,18 @@
   };
 
   // ── Da tela ────────────────────────────────────────────────
+  for (let s = 3; s <= 15; s++) { const o = el("option", null, s + " s"); o.value = s; if (s === 6) o.selected = true; $("fio-dur").appendChild(o); }
+  $("fio-modo").querySelectorAll("button").forEach(b => b.onclick = () => { if (origemDaCaixa) { modos[origemDaCaixa] = b.dataset.modo; ajustarCaixa(); $("fio-texto").focus(); } });
+  $("fio-texto").addEventListener("input", () => { if (origemDaCaixa) rascunhos[origemDaCaixa] = $("fio-texto").value; ajustarCaixa(); });
+  $("fio-texto").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("fio-caixa").requestSubmit(); } });
+  $("fio-caixa").onsubmit = e => {
+    e.preventDefault();
+    const de = origemDe(doFio(escolhido)), t = $("fio-texto").value.trim(); if (!de || !t || enviando) return;
+    const animar = modos[de.id] === "animar";
+    enviando = true; ajustarCaixa();
+    resposta(animar ? "Preparando a animação…" : "Preparando a edição… a IA lê o prompt antes de entrar na fila.", "espera");
+    C.enviar("criar_gerar", { texto: t, origem: de.id, animar: animar, duracao: Number($("fio-dur").value), reenviar: !de.tem_arquivo });
+  };
   function atualizarNovo() { $("criar-enviar").disabled = enviando || !$("criar-texto").value.trim(); }
   function mostrarAba(nome) {
     document.querySelectorAll("[data-gal-aba]").forEach(b => b.setAttribute("aria-checked", String(b.dataset.galAba === nome)));
@@ -250,6 +295,7 @@
       if (q.get("aba") === "fio") {
         fioId = 51; $("criar-inicio").hidden = true; $("criar-fio").hidden = false;
         C.receptores.criar_fio({ id: 51, arquivos: urls, itens: [exemplo[2], exemplo[1], exemplo[0], Object.assign(base(53, "imagem_anima", "ela sorri e vira de lado", 52, { tipo: "video", duracao: 6 }), { status: "rodando", progresso: 40, restante_s: 70, estimado_s: 120 })] });
+        if (q.get("sel")) escolher(Number(q.get("sel")));
       }
     }, 0);
   }
