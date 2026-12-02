@@ -67,7 +67,7 @@ ROTAS = [("get", "/api/bella/estudio/estado", None), ("get", "/api/bella/estudio
          ("post", "/api/bella/estudio/acao", {"comando": "fotoedit", "texto": "sentada"}),
          ("post", "/api/bella/estudio/pessoa", None), ("post", "/api/bella/estudio/video-base", {"id": 1}),
          ("post", "/api/bella/estudio/cancelar", {"id": 1}), ("post", "/api/bella/estudio/autorender", {}),
-         ("post", "/api/bella/estudio/modelo", {"id": None})]
+         ("post", "/api/bella/estudio/modelo", {"id": None}), ("post", "/api/bella/estudio/quadro/1", None)]
 
 
 def _chamar(cliente, metodo, rota, corpo, headers):
@@ -177,6 +177,38 @@ def test_foto_e_video_enviados_viram_as_bases(admin):
     ruim = c.post("/api/bella/estudio/base", content=b"MZ" + b"0" * 30, headers={**h, "Content-Type": "image/jpeg"}).json()
     assert ruim["ok"] is False and "JPG, PNG ou WebP" in ruim["texto"]
     assert c.post("/api/bella/estudio/base", content=b"", headers={**h, "Content-Type": "image/jpeg"}).status_code == 422
+
+
+def test_quadro_do_video_enviado_vira_a_referencia_da_continuacao(admin, cliente):
+    c, h, cid = admin
+    foto = c.post("/api/bella/estudio/base", content=JPEG, headers={**h, "Content-Type": "image/jpeg"}).json()["pedido"]["id"]
+    vid = c.post("/api/bella/estudio/base", content=MP4, headers={**h, "Content-Type": "video/mp4"}).json()["pedido"]["id"]
+    quadro = b"\xff\xd8\xff" + b"7" * 80
+    seg = _pronto(cid, comando="continuar", tipo="video", conteudo=MP4, mime="video/mp4", workflow="video_ref", base_id=vid)
+    anima = _pronto(cid, comando="animafoto", tipo="video", conteudo=MP4, mime="video/mp4", workflow="video_ref", base_id=foto)
+    db = SessionLocal()
+    try:
+        video = db.get(RenderPedido, vid)
+        assert fila_render.quadro_final(video) is None and fila_render._rosto_do_envio(db, video) is None
+        # só vídeo enviado da própria conta, e só JPEG
+        assert c.post(f"/api/bella/estudio/quadro/{foto}", content=quadro, headers={**h, "Content-Type": "image/jpeg"}).json() == {"ok": False}
+        assert c.post(f"/api/bella/estudio/quadro/{vid}", content=b"MZ" + b"0" * 30, headers={**h, "Content-Type": "image/jpeg"}).json() == {"ok": False}
+        assert c.post(f"/api/bella/estudio/quadro/{vid}", content=quadro, headers={**h, "Content-Type": "image/jpeg"}).json() == {"ok": True}
+        assert fila_render.quadro_final(video).read_bytes() == quadro
+        # a continuação (e a continuação dela) leva como rosto o quadro do vídeo, não a foto base da modelo
+        novo = RenderPedido(conta_id=cid, workflow="video_ref", comando="continuar", tipo="video", prompt_solo_id="",
+                            usuario_solo_id="", positivo="x", base_id=seg)
+        db.add(novo)
+        db.flush()
+        fila_render._por_rosto(db, novo, db.get(RenderPedido, seg))
+        assert novo.workflow == "video_ref" and fila_render._arquivo_ref(novo, 1).read_bytes() == quadro
+        # vídeo que nasceu de uma foto nossa continua com a foto como rosto
+        assert fila_render._rosto_do_envio(db, db.get(RenderPedido, anima)) is None
+        db.rollback()
+    finally:
+        db.close()
+    _, outra = _conta(cliente, "outra@solo.dev", "outra")
+    assert c.post(f"/api/bella/estudio/quadro/{vid}", content=quadro, headers={**outra, "Content-Type": "image/jpeg"}).status_code == 403
 
 
 def test_video_acima_do_limite_e_recusado_antes_de_guardar(admin, monkeypatch):

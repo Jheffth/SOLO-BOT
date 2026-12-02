@@ -143,6 +143,9 @@ namespace Bella {
                     Edicao.EncaixarTrecho(real,"fonte2.mp4",2,medida.duracao,true);
                     Ffmpeg.Renderizar(real,dir,saida,true,null,null).GetAwaiter().GetResult();
                     Check(Perto(Ffmpeg.Ler(saida).GetAwaiter().GetResult().duracao,2+(medida.duracao-2),0.25),"trecho novo encaixado entra na exportacao");
+                    var quadro=Ffmpeg.UltimoQuadro(saida).GetAwaiter().GetResult();
+                    Check(quadro!=null && quadro.Length>500 && quadro[0]==0xFF && quadro[1]==0xD8,"ultimo quadro do video sai em JPEG");
+                    Check(Ffmpeg.UltimoQuadro(Path.Combine(dir,"nao-existe.mp4")).GetAwaiter().GetResult()==null,"ultimo quadro de arquivo que nao existe: null, sem erro");
                     real.imagem[0].arquivo="fonte9.mp4";
                     Check(Recusa(()=>Ffmpeg.Renderizar(real,dir,saida,true,null,null).GetAwaiter().GetResult()) && !File.Exists(saida),"falha do FFmpeg e explicada e nao deixa arquivo");
                 }

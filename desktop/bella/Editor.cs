@@ -235,6 +235,19 @@ namespace Bella {
                 } finally { lock(rodando) rodando.Remove(processo); }
             }
         }
+        /// <summary>O último quadro do vídeo, em JPEG (até 1280 px no lado maior). Null se não deu.</summary>
+        public static async Task<byte[]> UltimoQuadro(string video) {
+            if(!Disponivel) return null;
+            string jpg=Path.Combine(Path.GetTempPath(),"camarim-quadro-"+Guid.NewGuid().ToString("N")+".jpg");
+            try {
+                // -sseof: só o último segundo é lido; -update 1: cada quadro regrava o arquivo, e fica o último
+                var r=await Rodar("-sseof -1 -i \""+video+"\" -an -vf \"scale='min(1280,iw)':'min(1280,ih)':force_original_aspect_ratio=decrease\" -q:v 3 -update 1 \""+jpg+"\"",null,60);
+                if(r.Item1!=0 || !File.Exists(jpg)) return null;
+                var b=File.ReadAllBytes(jpg);
+                return b.Length>3 && b[0]==0xFF && b[1]==0xD8 ? b : null;
+            } catch { return null; }
+            finally { try { if(File.Exists(jpg)) File.Delete(jpg); } catch { } }
+        }
         /// <summary>Duração, taxa, tamanho, quadros por segundo e se tem som (lidos do cabeçalho que o FFmpeg imprime).</summary>
         public static async Task<FonteEdicao> Ler(string arquivo,ProjetoEdicao medidas=null) {
             var r=await Rodar("-i \""+arquivo+"\"",null,60);

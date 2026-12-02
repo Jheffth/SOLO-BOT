@@ -464,6 +464,16 @@ namespace Bella {
                 break;
             }
         }
+        /// <summary>Depois de enviar um vídeo base: manda o último quadro dele. É por ele que a continuação vê onde o vídeo
+        /// parou e mantém a pessoa do vídeo (sem ele, o servidor usa a foto base da modelo selecionada). Falhar não impede nada.</summary>
+        async Task EnviarQuadro(int id,string video) {
+            if(id<=0) return;
+            try {
+                byte[] quadro=await Ffmpeg.UltimoQuadro(video);
+                if(quadro==null) return;
+                using(var c=Novo()) await c.Enviar("/api/bella/estudio/quadro/"+id,quadro,"image/jpeg",null,60);
+            } catch { }
+        }
         /// <summary>O editor manda o vídeo editado como vídeo base (a mesma rota do Estúdio). Devolve o id dele no servidor.
         /// Se ele continua a corrente que está no Estúdio, a história dela vai junto, para o /continuar não perder a cena.</summary>
         async Task<int> EnviarBaseDoEditor(string caminho,int continuaDe) {
@@ -473,6 +483,7 @@ namespace Bella {
             using(var c=Novo()) r=await c.Enviar("/api/bella/estudio/base",bytes,"video/mp4",new Dictionary<string,string> { {"X-Bella-Descricao",descricao} });
             if(!(Em(r,"ok") is bool) || !(bool)Em(r,"ok")) throw new InvalidOperationException(Texto(Em(r,"texto")) ?? "O servidor não aceitou o vídeo base.");
             int id=Inteiro(Em(Obj(Em(r,"pedido")),"id"));
+            await EnviarQuadro(id,caminho);
             ultimoParaOEditor=id;
             await Consultar(false,false);
             return id;
@@ -570,6 +581,7 @@ namespace Bella {
                 Dictionary<string,object> r;
                 using(var c=Novo()) r=await c.Enviar("/api/bella/estudio/base",bytes,mime,
                     new Dictionary<string,string> { {"X-Bella-Descricao",mime=="video/mp4" ? (descricao ?? "").Trim() : ""} });
+                if(mime=="video/mp4" && Em(r,"ok") is bool && (bool)Em(r,"ok")) await EnviarQuadro(Inteiro(Em(Obj(Em(r,"pedido")),"id")),caminho);
                 Responder("base",r);
             } finally { tela.Postar(new {tipo="estudio_enviando",ativo=false,video=false}); }
             await Consultar(false,false);

@@ -557,6 +557,26 @@ def quadro_final(p: Optional[RenderPedido]) -> Optional[Path]:
     return q if q.is_file() else None
 
 
+def quadro_de_upload(db: Session, conta: Conta, pedido_id: int, jpeg: bytes) -> bool:
+    """O último quadro (JPEG) de um vídeo enviado pela própria conta: o Solo Camarim tira do .mp4 e manda logo depois
+    do envio. Com ele, o /continuar vê onde o vídeo parou e a pessoa do trecho novo é a do vídeo (ver _rosto_do_envio)."""
+    p = db.get(RenderPedido, pedido_id)
+    if not p or p.conta_id != conta.id or p.workflow != "upload" or p.tipo != "video" or not caminho(p):
+        return False
+    _guardar_quadro(p, base64.b64encode(jpeg).decode("ascii"))
+    return quadro_final(p) is not None
+
+
+def _rosto_do_envio(db: Session, video: Optional[RenderPedido]) -> Optional[Path]:
+    """A corrente do vídeo começa num vídeo enviado que trouxe o último quadro? Então a referência de rosto é esse
+    quadro: quem aparece no trecho novo é a pessoa do vídeo, não a modelo selecionada. Senão, None (vale o de sempre)."""
+    p, passos = video, 0
+    while p and p.tipo == "video" and p.base_id and passos < 200:
+        p = db.get(RenderPedido, p.base_id)
+        passos += 1
+    return quadro_final(p) if p and p.tipo == "video" and p.workflow == "upload" else None
+
+
 _SELECIONADA = object()      # padrão de base_atual: a modelo selecionada agora no Solo Models
 
 
@@ -682,7 +702,7 @@ def rosto_do_video(db: Session, video: Optional[RenderPedido]) -> Optional[Rende
 def _por_rosto(db: Session, p: RenderPedido, video: RenderPedido) -> None:
     """video_ref: copia a foto do rosto da modelo como ref1 do pedido. Sem foto, volta para o video_mystic."""
     rosto = rosto_do_video(db, video)
-    alvo = caminho(rosto) if rosto else None
+    alvo = _rosto_do_envio(db, video) or (caminho(rosto) if rosto else None)
     if alvo and _guardar_ref(p, 1, alvo.read_bytes(), _MIME_EXT.get(alvo.suffix.lower(), "image/jpeg")):
         return
     log.info("Render #%s: sem a foto do rosto da modelo; vai pelo video_mystic", p.id)
@@ -1227,7 +1247,7 @@ def _cortar(db: Session, conta: Conta, canal: Optional[str], ideia: str, duracao
     db.add(etapa)
     db.flush()
     rosto = rosto_do_video(db, video)       # image 2 do corte_quadro: o rosto da modelo (sem ela, o agente repete o quadro)
-    alvo = caminho(rosto) if rosto else None
+    alvo = _rosto_do_envio(db, video) or (caminho(rosto) if rosto else None)
     if alvo:
         _guardar_ref(etapa, 1, alvo.read_bytes(), _MIME_EXT.get(alvo.suffix.lower(), "image/jpeg"))
     db.commit()
