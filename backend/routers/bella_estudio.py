@@ -244,6 +244,34 @@ def final(request: Request, conteudo: bytes = Depends(_corpo), x_bella_descricao
     return _resposta(db, conta, aviso, antes)
 
 
+@router.post("/estudio/trecho/quadro")
+def trecho_quadro(request: Request, conteudo: bytes = Depends(_corpo), conta: Conta = Depends(admin_do_app),
+                  db: Session = Depends(get_db)):
+    """O quadro do FIM de um espaço vazio do editor (o primeiro quadro do trecho que vem depois). Devolve o id dele,
+    que vai no pedido do trecho."""
+    _limitar(conta)
+    if len(conteudo) > midia.IMAGEM_MAX:
+        raise HTTPException(413, "O quadro passa do tamanho de uma imagem.")
+    p = fila_render.quadro_de_trecho(db, conta, conteudo, _mime(request))
+    return {"ok": bool(p), "id": p.id if p else 0}
+
+
+@router.post("/estudio/trecho")
+def trecho(request: Request, conteudo: bytes = Depends(_corpo), fim: int = Query(ge=1),
+           duracao: int = Query(default=6, ge=1, le=60), x_bella_descricao: str = Header(""),
+           conta: Conta = Depends(admin_do_app), db: Session = Depends(get_db)):
+    """Gerar num espaço vazio do editor: o corpo é o quadro do COMEÇO do espaço (o último do trecho que vem antes) e
+    `fim` é o id do quadro do fim. O trecho vai de um ao outro e é rascunho: só entra no projeto."""
+    _limitar(conta)
+    if len(conteudo) > midia.IMAGEM_MAX:
+        raise HTTPException(413, "O quadro passa do tamanho de uma imagem.")
+    antes = _ultimo_id(db, conta)
+    aviso = fila_render.trecho_do_editor(db, conta, conteudo, _mime(request), fim, _cabecalho(x_bella_descricao, 1500), duracao)
+    r = _resposta(db, conta, aviso, antes)
+    r["ok"] = bool(r["pedido"] and r["pedido"]["comando"] == fila_render.TRECHO)
+    return r
+
+
 class Acao(BaseModel):
     model_config = {"extra": "forbid"}
     comando: Literal["animafoto", "estender", "continuar", "corte", "fotoedit"]

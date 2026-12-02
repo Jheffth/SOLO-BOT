@@ -29,6 +29,8 @@ namespace Bella {
         public bool gerado;           // som que veio de um trecho gerado pela continuação (dá para apagar, silenciar ou baixar)
         public int trilha;            // em que linha da trilha de som o clipe aparece (todas tocam juntas)
     }
+    /// <summary>Um trecho que o ComfyUI está gerando para um espaço vazio do projeto: o pedido no servidor e de onde a onde o espaço ia.</summary>
+    public sealed class TrechoPendente { public int id, trilha; public double a, b; public string texto; }
     public sealed class FonteEdicao { public double duracao; public int kbps; public bool som; }
     public sealed class ProjetoEdicao {
         public string id, nome, origem;                  // origem: "render:123" ou "importado:arquivo.mp4"
@@ -40,6 +42,7 @@ namespace Bella {
         public int base_servidor, ultimo_incorporado;    // o vídeo base que saiu deste projeto e até onde a continuação já foi encaixada
         public double incorporado_s;
         public int finalizado; public string finalizado_em;   // o vídeo final que o projeto já entregou (Galeria e chat) e quando
+        public List<TrechoPendente> pendentes=new List<TrechoPendente>();   // trechos pedidos para espaços vazios, ainda na fila
         public List<int> servidor=new List<int>();       // todo vídeo do servidor que é deste projeto: as bases enviadas e as continuações encaixadas
         public string criado, alterado;
     }
@@ -54,6 +57,7 @@ namespace Bella {
         static double Fim(ClipeImagem c) { return c.pos+(c.fim-c.ini); }
         /// <summary>Projetos antigos guardavam a imagem como uma fila: cada trecho ganha a posição que tinha nela.</summary>
         public static ProjetoEdicao Atualizar(ProjetoEdicao p) {
+            if(p.pendentes==null) p.pendentes=new List<TrechoPendente>();
             if(p.versao>=2) return p;
             double s=0;
             foreach(var c in p.imagem) { c.pos=s; c.trilha=0; s+=c.fim-c.ini; }
@@ -234,6 +238,35 @@ namespace Bella {
             if(temSom) p.som.Add(new ClipeSom { arquivo=arquivo, ini=de, fim=ate, pos=fimDaImagem, gerado=true, mudo=continua, trilha=LinhaDeSomLivre(p,fimDaImagem,ate-de) });
             return continua;
         }
+        /// <summary>Põe no espaço vazio que começa em `a` (linha `trilha`) o trecho gerado para ele. O trecho raramente sai com o
+        /// tamanho exato do espaço: o que vem depois nessa linha (e o som que começa depois) acompanha, para a emenda do fim
+        /// continuar no quadro certo. Se o espaço não existe mais, o trecho vai para o fim da linha. Devolve true se o som
+        /// do projeto já toca ali (então o som gerado entra mudo).</summary>
+        public static bool EncaixarNoEspaco(ProjetoEdicao p,int trilha,double a,string arquivo,double ini,double fim,bool temSom) {
+            Atualizar(p);
+            double len=fim-ini;
+            if(len<Minimo) return false;
+            trilha=Math.Max(0,Math.Min(TrilhasImagem-1,trilha));
+            var e=Espacos(p,trilha).FirstOrDefault(x=>a>=x[0]-0.05 && a<x[1]-Minimo);
+            double pos;
+            if(e==null) pos=p.imagem.Where(c=>c.trilha==trilha).Select(c=>Fim(c)).DefaultIfEmpty(0).Max();
+            else {
+                pos=e[0]; double sobra=len-(e[1]-e[0]);
+                foreach(var c in p.imagem) if(c.trilha==trilha && c.pos>=e[1]-1e-6) c.pos+=sobra;
+                foreach(var s in p.som) if(s.pos>=e[1]-1e-6) s.pos=Math.Max(0,s.pos+sobra);
+            }
+            bool continua=SomDoProjetoCobre(p,pos,pos+len);
+            p.imagem.Add(new ClipeImagem { arquivo=arquivo, ini=ini, fim=fim, pos=pos, trilha=trilha });
+            if(temSom) p.som.Add(new ClipeSom { arquivo=arquivo, ini=ini, fim=fim, pos=pos, gerado=true, mudo=continua, trilha=LinhaDeSomLivre(p,pos,len) });
+            Ordenar(p);
+            return continua;
+        }
+        /// <summary>Os trechos que encostam num espaço vazio da linha: o de antes e o de depois (null se não houver).</summary>
+        public static ClipeImagem[] Pontas(ProjetoEdicao p,int trilha,double[] espaco) {
+            Atualizar(p);
+            return new[] { p.imagem.FirstOrDefault(c=>c.trilha==trilha && Math.Abs(Fim(c)-espaco[0])<0.05),
+                           p.imagem.FirstOrDefault(c=>c.trilha==trilha && Math.Abs(c.pos-espaco[1])<0.05) };
+        }
         /// <summary>O som do projeto (clipes que não vieram de continuação, audíveis) toca em pelo menos metade de [de,ate]?</summary>
         public static bool SomDoProjetoCobre(ProjetoEdicao p,double de,double ate) {
             if(ate-de<Minimo) return false;
@@ -382,6 +415,23 @@ namespace Bella {
             } catch { return null; }
             finally { try { if(File.Exists(jpg)) File.Delete(jpg); } catch { } }
         }
+        /// <summary>O quadro que está em `segundos` do vídeo, em JPEG de alta qualidade e no tamanho original. Null se não deu.</summary>
+        public static async Task<byte[]> QuadroEm(string video,double segundos) {
+            if(!Disponivel) return null;
+            string jpg=Path.Combine(Path.GetTempPath(),"camarim-quadro-"+Guid.NewGuid().ToString("N")+".jpg");
+            try {
+                foreach(double recuo in new[] { 0.0,0.1,0.3 }) {          // no fim do arquivo pode não haver quadro exatamente ali
+                    double t=Math.Max(0,segundos-recuo);
+                    var r=await Rodar("-ss "+t.ToString("0.###",CultureInfo.InvariantCulture)+" -i \""+video+"\" -an -frames:v 1 -q:v 1 -update 1 \""+jpg+"\"",null,60);
+                    if(r.Item1==0 && File.Exists(jpg)) {
+                        var b=File.ReadAllBytes(jpg);
+                        if(b.Length>3 && b[0]==0xFF && b[1]==0xD8) return b;
+                    }
+                }
+                return null;
+            } catch { return null; }
+            finally { try { if(File.Exists(jpg)) File.Delete(jpg); } catch { } }
+        }
         /// <summary>Duração, taxa, tamanho, quadros por segundo e se tem som (lidos do cabeçalho que o FFmpeg imprime).</summary>
         public static async Task<FonteEdicao> Ler(string arquivo,ProjetoEdicao medidas=null) {
             var r=await Rodar("-i \""+arquivo+"\"",null,60);
@@ -478,13 +528,15 @@ namespace Bella {
         readonly Func<string,string> reservarExportacao;      // nome sugerido → caminho livre na pasta do Camarim
         readonly Action aposExportar;
         readonly Func<string,int,string,Task<int>> enviarFinal;   // manda o vídeo final do projeto (Galeria e chat); devolve o id no servidor
+        readonly Func<byte[],byte[],string,int,Task<int>> enviarTrecho;   // pede o trecho de um espaço vazio (quadro de antes, quadro de depois, texto, segundos); devolve o id
         readonly JavaScriptSerializer json=new JavaScriptSerializer { MaxJsonLength=8*1024*1024 };
         ProjetoEdicao atual;
         readonly List<string> desfazer=new List<string>();
         bool ocupado;
 
-        public Editor(Form janela,Vista vista,Func<string,string> origem,Func<string,int,Task<int>> basePeloEstudio,Func<string,string> reservar,Action exportou,Func<string,int,string,Task<int>> finalPeloEstudio) {
+        public Editor(Form janela,Vista vista,Func<string,string> origem,Func<string,int,Task<int>> basePeloEstudio,Func<string,string> reservar,Action exportou,Func<string,int,string,Task<int>> finalPeloEstudio,Func<byte[],byte[],string,int,Task<int>> trechoPeloEstudio=null) {
             dono=janela; tela=vista; arquivoDaOrigem=origem; enviarBase=basePeloEstudio; reservarExportacao=reservar; aposExportar=exportou; enviarFinal=finalPeloEstudio;
+            enviarTrecho=trechoPeloEstudio;
         }
         /// <summary>O andamento do FFmpeg chega por outra linha de execução; a tela (WebView2) só aceita a da janela.</summary>
         Action<double> Andamento(string oque) {
@@ -536,6 +588,8 @@ namespace Bella {
                     case "editor_apagar_imagem": Mudar(p=>Edicao.ApagarImagem(p,Vista.Inteiro(d,"i") ?? -1)); break;
                     case "editor_mover_som": Mudar(p=>Edicao.MoverSom(p,Vista.Inteiro(d,"i") ?? -1,Numero(d,"pos"),Vista.Inteiro(d,"trilha") ?? -1)); break;
                     case "editor_importar": await Importar(); break;
+                    case "editor_gerar": await GerarNoEspaco(Vista.Inteiro(d,"trilha") ?? 0,Numero(d,"a"),Vista.Texto(d,"texto")); break;
+                    case "editor_esquecer": { int id=Vista.Inteiro(d,"id") ?? 0; Mudar(p=>p.pendentes.RemoveAll(x=>x.id==id)); break; }
                     case "editor_som": Mudar(p=>Edicao.AjustarSom(p,Vista.Inteiro(d,"i") ?? -1,d.ContainsKey("volume") ? (double?)Numero(d,"volume") : null,Vista.Logico(d,"mudo"),Vista.Logico(d,"apagar")==true)); break;
                     case "editor_desfazer":
                         if(atual==null || desfazer.Count==0 || ocupado) break;
@@ -620,6 +674,66 @@ namespace Bella {
                 atual=copia; Postar();
                 tela.Postar(new {tipo="editor_resposta",ok=true,texto="O vídeo entrou no fim do projeto ("+lido.duracao.ToString("0.#")+" s"+(lido.som ? ", com o som dele num clipe separado" : ", sem som")+"). Arraste para onde quiser, inclusive para a linha de cima."});
             } finally { ocupado=false; }
+        }
+        /// <summary>Gerar num espaço vazio: tira o último quadro do trecho que vem antes e o primeiro do que vem depois (na mesma
+        /// linha; as outras linhas não contam) e pede ao ComfyUI o vídeo que vai de um ao outro. O espaço fica marcado, e o
+        /// trecho entra nele sozinho quando ficar pronto. Não usa nem mexe no vídeo base do Estúdio.</summary>
+        async Task GerarNoEspaco(int trilha,double a,string texto) {
+            if(atual==null) throw new InvalidOperationException("Abra um vídeo no editor antes.");
+            if(ocupado) throw new InvalidOperationException("Espere a renderização terminar.");
+            if(enviarTrecho==null) throw new InvalidOperationException("A geração não está disponível aqui.");
+            var e=Edicao.Espacos(atual,trilha).FirstOrDefault(x=>Math.Abs(x[0]-a)<0.05);
+            if(e==null) throw new InvalidOperationException("Esse espaço vazio não existe mais.");
+            var pontas=Edicao.Pontas(atual,trilha,e);
+            if(pontas[0]==null || pontas[1]==null) throw new InvalidOperationException("Para gerar, o espaço precisa ter um trecho antes e outro depois, na mesma linha.");
+            double tamanho=e[1]-e[0];
+            if(tamanho<RegrasEstudio.DuracaoMin-0.05 || tamanho>RegrasEstudio.DuracaoMax+0.5)
+                throw new InvalidOperationException("O gerador faz trechos de "+RegrasEstudio.DuracaoMin+" a "+RegrasEstudio.DuracaoMax+" s, e este espaço tem "+tamanho.ToString("0.#")+" s. Arraste um dos trechos para ajustar o espaço.");
+            if(atual.pendentes.Any(x=>x.trilha==trilha && Math.Abs(x.a-e[0])<0.05)) throw new InvalidOperationException("Já há um trecho sendo gerado para este espaço.");
+            texto=(texto ?? "").Trim();
+            if(texto.Length>1500) throw new InvalidOperationException("O texto passa de 1500 caracteres.");
+            ocupado=true;
+            try {
+                tela.Postar(new {tipo="editor_progresso",oque="Tirando os quadros das pontas do espaço…",pct=-1.0});
+                string pasta=Projetos.Pasta(atual.id); double quadro=1/Math.Max(1,atual.fps);
+                byte[] primeiro=await Ffmpeg.QuadroEm(Path.Combine(pasta,pontas[0].arquivo),Math.Max(pontas[0].ini,pontas[0].fim-quadro));
+                byte[] ultimo=await Ffmpeg.QuadroEm(Path.Combine(pasta,pontas[1].arquivo),pontas[1].ini);
+                if(primeiro==null || ultimo==null) throw new InvalidOperationException("Não consegui tirar os quadros das pontas do espaço.");
+                tela.Postar(new {tipo="editor_progresso",oque="Pedindo o trecho ao ComfyUI…",pct=-1.0});
+                int segundos=Math.Max(RegrasEstudio.DuracaoMin,Math.Min(RegrasEstudio.DuracaoMax,(int)Math.Round(tamanho)));
+                int id=await enviarTrecho(primeiro,ultimo,texto,segundos);
+                if(id<=0) throw new InvalidOperationException("O servidor não aceitou o pedido do trecho.");
+                atual.pendentes.Add(new TrechoPendente { id=id, trilha=trilha, a=e[0], b=e[1], texto=texto });
+                Projetos.Salvar(atual); Postar();
+                tela.Postar(new {tipo="editor_resposta",ok=true,texto="Trecho #"+id+" na fila ("+segundos+" s): ele vai do último quadro do trecho de antes ao primeiro do de depois e entra sozinho neste espaço quando ficar pronto."});
+            } finally { ocupado=false; }
+        }
+        /// <summary>Um trecho pedido para um espaço vazio ficou pronto e já está neste computador: entra no projeto que o pediu.
+        /// Devolve false se o editor está ocupado agora (para tentar de novo depois).</summary>
+        public async Task<bool> AoTrechoPronto(int id,string arquivoLocal) {
+            if(arquivoLocal==null || !File.Exists(arquivoLocal)) return true;
+            if(ocupado) return false;
+            ProjetoEdicao alvo=atual!=null && atual.pendentes.Any(x=>x.id==id) ? atual
+                : (await Task.Run(()=>Projetos.Todos())).FirstOrDefault(p=>p.pendentes.Any(x=>x.id==id));
+            if(alvo==null) return true;
+            if(ocupado) return false;
+            ocupado=true;
+            try {
+                var pedido=alvo.pendentes.First(x=>x.id==id);
+                var lido=await Ffmpeg.Ler(arquivoLocal);
+                string fonte=await Task.Run(()=>Projetos.Adicionar(alvo,arquivoLocal));
+                alvo.fontes[fonte]=lido;
+                // o primeiro quadro do trecho repete o último do trecho de antes, e o último repete o primeiro do de depois: ficam de fora
+                double quadro=1/Math.Max(1,alvo.fps), ini=Math.Min(quadro,lido.duracao/4), fim=Math.Max(ini+0.1,lido.duracao-quadro);
+                bool musica=Edicao.EncaixarNoEspaco(alvo,pedido.trilha,pedido.a,fonte,ini,fim,lido.som);
+                alvo.pendentes.RemoveAll(x=>x.id==id);
+                Edicao.Ligar(alvo,id);
+                Projetos.Salvar(alvo);
+                if(atual!=null && atual.id==alvo.id) { atual=alvo; desfazer.Clear(); Postar(); }
+                tela.Postar(new {tipo="toast",texto="Editor: o trecho #"+id+" ("+(fim-ini).ToString("0.#")+" s) entrou no espaço vazio do projeto “"+alvo.nome+"”."
+                    +(musica ? " O som do projeto continua nele." : ""),erro=false});
+                return true;
+            } catch { return true; } finally { ocupado=false; }
         }
         /// <summary>Renderiza o projeto (a imagem editada com o som do projeto, até onde a imagem vai) e manda como vídeo base.</summary>
         async Task<int> RenderizarEEnviar(ProjetoEdicao p,bool comAndamento) {

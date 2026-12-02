@@ -303,7 +303,7 @@ namespace Bella {
             importados=new Importados(Midias.Raiz);
             Editor=new Editor(janela,vista,
                 origem=> { var partes=origem.Split(new[] { ':' },2); return partes[0]=="render" ? Midias.Caminho(Int32.Parse(partes[1])) : importados.Caminho(partes[1]); },
-                EnviarBaseDoEditor,nome=>importados.Reservar(nome),()=> { var _=PostarImportados(null); },EnviarFinalDoEditor);
+                EnviarBaseDoEditor,nome=>importados.Reservar(nome),()=> { var _=PostarImportados(null); },EnviarFinalDoEditor,EnviarTrechoDoEditor);
             relogio.Tick+=async(s,e)=>await Tique();
             relogioVoz.Tick+=(s,e)=>NivelDaVoz();
             tray.BalloonTipClicked+=(s,e)=>{ if(!encerrado) { Abrir(); tela.Postar(new {tipo="ir",pagina="galeria"}); } };
@@ -450,6 +450,10 @@ namespace Bella {
             foreach(string chave in new[] { "base","video_base" }) { var d=Obj(Em(estado,chave)); if(d!=null) urgentes.Add(d); }
             urgentes.AddRange(Itens(Em(estado,"resultados")));
             for(int i=urgentes.Count-1;i>=0;i--) Guardar(urgentes[i],true);
+            foreach(var r in Itens(Em(estado,"resultados"))) {
+                int id=Inteiro(Em(r,"id"));
+                if(Texto(Em(r,"comando"))=="trecho" && Texto(Em(r,"status"))=="pronto" && !trechosVistos.Contains(id) && Midias.Tem(id)) { var _=OferecerTrecho(id); }
+            }
             // Editor: se a continuação de um projeto ficou pronta, ele encaixa só o trecho novo (quando o arquivo já estiver aqui).
             var linha=new List<Dictionary<string,object>>(Itens(Em(estado,"linha_do_tempo")));
             corrente=linha.Select(t=>Inteiro(Em(t,"id"))).ToArray();
@@ -463,6 +467,27 @@ namespace Bella {
                 if(id!=ultimoParaOEditor) { ultimoParaOEditor=id; var _=Editor.AoVideoPronto(corrente,id,Midias.Caminho(id),abertos.Count==0); }
                 break;
             }
+        }
+        /// <summary>O editor pede o trecho de um espaço vazio: o quadro do fim vai primeiro (o servidor devolve o id dele) e o
+        /// do começo vai com o pedido. Devolve o id do pedido na fila.</summary>
+        async Task<int> EnviarTrechoDoEditor(byte[] primeiro,byte[] ultimo,string texto,int duracao) {
+            Dictionary<string,object> r;
+            using(var c=Novo()) r=await c.Enviar("/api/bella/estudio/trecho/quadro",ultimo,"image/jpeg",null,120);
+            int fim=Inteiro(Em(r,"id"));
+            if(fim<=0) throw new InvalidOperationException("O servidor não aceitou o quadro do fim do espaço.");
+            using(var c=Novo()) r=await c.Enviar("/api/bella/estudio/trecho?fim="+fim+"&duracao="+duracao,primeiro,"image/jpeg",new Dictionary<string,string> { {"X-Bella-Descricao",texto ?? ""} },120);
+            if(!(Em(r,"ok") is bool) || !(bool)Em(r,"ok")) throw new InvalidOperationException(Texto(Em(r,"texto")) ?? "O servidor não aceitou o pedido do trecho.");
+            int id=Inteiro(Em(Obj(Em(r,"pedido")),"id"));
+            await Consultar(false,false);
+            return id;
+        }
+        readonly HashSet<int> trechosVistos=new HashSet<int>();
+        /// <summary>Um trecho gerado para um espaço vazio do editor já está neste computador: o editor o encaixa no projeto.</summary>
+        async Task OferecerTrecho(int id) {
+            if(!trechosVistos.Add(id)) return;
+            bool feito=false;
+            try { feito=await Editor.AoTrechoPronto(id,Midias.Caminho(id)); } catch { feito=true; }
+            if(!feito) trechosVistos.Remove(id);          // o editor estava ocupado: a próxima consulta tenta de novo
         }
         /// <summary>O editor finaliza um projeto: o vídeo inteiro vai para a Galeria e para o chat. Devolve o id dele no servidor.</summary>
         async Task<int> EnviarFinalDoEditor(string caminho,int continuaDe,string nome) {
@@ -542,6 +567,7 @@ namespace Bella {
                         using(var c=Novo()) final=await c.Baixar("/api/bella/estudio/arquivo/"+id,destino);
                         Midias.Registrar(id,final);
                         if(Array.IndexOf(corrente,id)>0) AvisarEditor();
+                        if((string)item[1]=="trecho") { var _=OferecerTrecho(id); }
                         if(!encerrado) tela.Postar(new {tipo="estudio_midia",id=id,url=Midias.Url(id)});
                     } catch(EstudioNegado) { break; }
                     catch(UnauthorizedAccessException) { break; }

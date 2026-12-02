@@ -67,7 +67,8 @@ ROTAS = [("get", "/api/bella/estudio/estado", None), ("get", "/api/bella/estudio
          ("post", "/api/bella/estudio/acao", {"comando": "fotoedit", "texto": "sentada"}),
          ("post", "/api/bella/estudio/pessoa", None), ("post", "/api/bella/estudio/video-base", {"id": 1}),
          ("post", "/api/bella/estudio/cancelar", {"id": 1}), ("post", "/api/bella/estudio/autorender", {}),
-         ("post", "/api/bella/estudio/modelo", {"id": None}), ("post", "/api/bella/estudio/quadro/1", None), ("post", "/api/bella/estudio/final", None)]
+         ("post", "/api/bella/estudio/modelo", {"id": None}), ("post", "/api/bella/estudio/quadro/1", None), ("post", "/api/bella/estudio/final", None),
+         ("post", "/api/bella/estudio/trecho/quadro", None), ("post", "/api/bella/estudio/trecho?fim=1", None)]
 
 
 def _chamar(cliente, metodo, rota, corpo, headers):
@@ -430,3 +431,47 @@ def test_limite_de_pedidos_por_minuto(admin):
         assert c.post("/api/bella/estudio/autorender", json={"ligado": True}, headers=h).status_code == 200
     assert c.post("/api/bella/estudio/autorender", json={"ligado": True}, headers=h).status_code == 429
     assert c.get("/api/bella/estudio/estado", headers=h).status_code == 200      # a consulta não entra no limite
+
+
+def test_trecho_do_editor_vai_de_um_quadro_ao_outro_e_fica_so_no_projeto(admin, monkeypatch):
+    c, h, cid = admin
+    avisos = []
+    monkeypatch.setattr(fila_render, "_canal_do_aviso", lambda conta, canal: avisos.append(canal) or None)
+    monkeypatch.setattr(fila_render, "traduzir", lambda texto, comando, espera=20: "she turns to the camera")
+    base = _pronto(cid, comando="continuar", tipo="video", conteudo=MP4, mime="video/mp4", workflow="video_ref", canal="bella")
+    assert c.post("/api/bella/estudio/video-base", json={"id": base}, headers=h).json()["ok"]
+    img = {**h, "Content-Type": "image/jpeg"}
+    fim = c.post("/api/bella/estudio/trecho/quadro", content=JPEG, headers=img).json()
+    assert fim["ok"] and fim["id"] > 0
+    assert c.post("/api/bella/estudio/trecho/quadro", content=MP4, headers={**h, "Content-Type": "video/mp4"}).json() == {"ok": False, "id": 0}
+    # sem o quadro do fim (ou com o id de outra coisa), nada entra na fila
+    ruim = c.post(f"/api/bella/estudio/trecho?fim={base}&duracao=5", content=JPEG, headers=img).json()
+    assert ruim["ok"] is False and "quadro do fim" in ruim["texto"]
+    r = c.post(f"/api/bella/estudio/trecho?fim={fim['id']}&duracao=5", content=JPEG,
+               headers={**img, "X-Bella-Descricao": quote("ela vira para a câmera")}).json()
+    assert r["ok"] and r["pedido"]["comando"] == "trecho" and r["pedido"]["rascunho"] and r["pedido"]["duracao"] == 5
+    db = SessionLocal()
+    try:
+        p = db.get(RenderPedido, r["pedido"]["id"])
+        inicio = db.get(RenderPedido, p.base_id)
+        assert p.workflow == "video_quadro_final" and p.positivo == "she turns to the camera" and p.status == "pendente"
+        assert inicio.comando == "quadro" and inicio.workflow == "upload" and fila_render.caminho(inicio).read_bytes() == JPEG
+        assert fila_render.refs_do_pedido(p) == 1 and fila_render._arquivo_ref(p, 1).read_bytes() == JPEG
+        # o agente pega o pedido com a base (o quadro do começo) e a referência (o quadro do fim), e entrega
+        pego = fila_render.reservar(db)
+        assert pego.id == p.id and fila_render.arquivo_da_base(db, p.id).read_bytes() == JPEG
+        import base64 as b64
+        fila_render.concluir(db, p.id, b64.b64encode(MP4).decode(), "video/mp4")
+    finally:
+        db.close()
+    estado = c.get("/api/bella/estudio/estado", headers=h).json()
+    assert estado["video_base"]["id"] == base                      # o trecho não vira o vídeo base
+    assert avisos == []                                            # nem vai para o chat
+    assert [(x["id"], x["rascunho"]) for x in estado["resultados"]][0] == (r["pedido"]["id"], True)
+    assert [x["id"] for x in c.get("/api/bella/estudio/resultados", headers=h).json()["itens"]] == [base]   # nem para a Galeria
+    # os quadros do editor não viram foto base
+    assert estado["base"] is None
+    # sem texto, o trecho só liga um quadro ao outro
+    fim2 = c.post("/api/bella/estudio/trecho/quadro", content=JPEG, headers=img).json()["id"]
+    vazio = c.post(f"/api/bella/estudio/trecho?fim={fim2}&duracao=60", content=JPEG, headers=img).json()
+    assert vazio["ok"] and vazio["pedido"]["duracao"] == 15

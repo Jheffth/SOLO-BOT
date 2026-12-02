@@ -60,7 +60,11 @@ ESTADOS_ABERTOS = ("pendente", "rodando")
 # "Criar" do Solo Camarim (como uma galeria de geração livre): imagem pelo prompt, edição de uma imagem pelo prompt,
 # animação de uma imagem e foto enviada. Ficam fora da sessão de edição: nunca viram foto base nem vídeo base.
 LIVRES = ("imagem", "imagem_edit", "imagem_anima", "imagem_foto")
-_FORA_DO_LIVRE = or_(RenderPedido.comando.is_(None), RenderPedido.comando.notin_(LIVRES))
+# Editor do Solo Camarim: trecho gerado para um espaço vazio da linha do tempo de um projeto (do quadro antes do espaço
+# ao quadro depois dele). Só entra no projeto: nunca vira vídeo base nem conta como "vídeo a caminho" da sessão.
+TRECHO = "trecho"
+SOLTOS = (TRECHO,)
+_FORA_DO_LIVRE = or_(RenderPedido.comando.is_(None), RenderPedido.comando.notin_(LIVRES + SOLTOS))
 # Editor do Solo Camarim: o trecho pedido em cima de um projeto é um rascunho (canal RASCUNHO): não vai para o chat nem
 # para a Galeria, só entra no projeto. Quando o projeto é finalizado, o vídeo inteiro chega por `final_de_projeto`.
 RASCUNHO = "rascunho"
@@ -319,7 +323,7 @@ def concluir(db: Session, pedido_id: int, b64: str, mime: str, seed=None, segund
         conta = db.get(Conta, p.conta_id)
         if conta:
             conta.render_base_id = p.id
-    elif esperado == "video" and p.arquivo and p.comando not in LIVRES:     # o vídeo pronto vira o vídeo base
+    elif esperado == "video" and p.arquivo and p.comando not in LIVRES + SOLTOS:     # o vídeo pronto vira o vídeo base
         conta = db.get(Conta, p.conta_id)
         if conta:
             conta.render_video_id = p.id
@@ -1078,6 +1082,71 @@ def adicionar_pessoa(db: Session, conta: Conta, canal: str, conteudo: bytes, mim
     fila = f" ({na_frente} na frente)" if na_frente else ""
     extra = f" Sem foto base, usei a {usou.titulo}." if usou else ""
     return f"👥 Pessoa `#{p.id}` na fila{fila}: a foto com ela chega aqui quando o ComfyUI terminar.{extra}"
+
+
+# ── Editor do Camarim: gerar um trecho num espaço vazio da linha do tempo ──
+# O editor manda dois quadros do projeto: o último do trecho que vem antes do espaço e o primeiro do que vem depois.
+# O workflow "video_quadro_final" gera o vídeo que vai de um ao outro. O resultado é rascunho (não vai para o chat nem
+# para a Galeria) e não mexe na sessão: nem foto base, nem vídeo base.
+TRECHO_IDEIA = ("the scene continues naturally from the first frame to the last frame, smooth and coherent motion, "
+                "same person, same place, same lighting")
+
+
+def quadro_de_trecho(db: Session, conta: Conta, conteudo: bytes, mime: str) -> Optional[RenderPedido]:
+    """Um quadro que o editor tirou do projeto. Fica como imagem interna: não vira foto base nem aparece em galeria."""
+    if not conta.admin:
+        return None
+    from canais import midia as _midia
+    foto = _midia.validar({"base64": base64.b64encode(conteudo).decode("ascii"), "mime": mime})
+    if not foto or foto["tipo"] != "imagem":
+        return None
+    p = RenderPedido(conta_id=conta.id, workflow="upload", comando="quadro", tipo="imagem", prompt_solo_id="",
+                     usuario_solo_id="", titulo="quadro do editor", positivo="", status="pronto", progresso=100,
+                     concluido_em=_agora(), canal=RASCUNHO)
+    db.add(p)
+    db.flush()
+    _guardar(p, conteudo, foto["mime"])
+    if not p.arquivo:
+        db.rollback()
+        return None
+    db.commit()
+    return p
+
+
+def trecho_do_editor(db: Session, conta: Conta, primeiro: bytes, mime: str, fim_id: int, texto: str = "",
+                     duracao: Optional[int] = None) -> str:
+    """Põe na fila o trecho que preenche um espaço vazio do projeto: de `primeiro` (o quadro antes do espaço) até o
+    quadro `fim_id` (o de depois, já enviado por `quadro_de_trecho`)."""
+    if not conta.admin:
+        return "🔒 A sessão de edição do ComfyUI é só do Arquiteto, por enquanto."
+    texto = re.sub(r"\s+", " ", texto or "").strip()
+    cru = texto.startswith("!")
+    original = texto[1:].strip() if cru else texto
+    if _tem_termo_de_menor(original):
+        return "🚫 Não faço isso: o pedido tem termos que sugerem menor de idade."
+    fim = db.get(RenderPedido, fim_id) if fim_id else None
+    alvo = caminho(fim) if (fim and fim.conta_id == conta.id and fim.comando == "quadro" and fim.workflow == "upload") else None
+    if not alvo:
+        return "🖼️ Não achei o quadro do fim desse espaço. Tente de novo."
+    inicio = quadro_de_trecho(db, conta, primeiro, mime)
+    if not inicio:
+        return "🖼️ O quadro do começo do espaço precisa ser JPG, PNG ou WebP."
+    segundos = max(config.RENDER_VIDEO_MIN_S, min(config.RENDER_VIDEO_MAX_S, int(duracao or config.RENDER_VIDEO_PADRAO_S)))
+    positivo = TRECHO_IDEIA if not original else (original if cru else (traduzir(original, "animafoto") or original))
+    if _tem_termo_de_menor(positivo):
+        return "🚫 Não faço isso: o pedido tem termos que sugerem menor de idade."
+    p = RenderPedido(conta_id=conta.id, workflow="video_quadro_final", comando=TRECHO, tipo="video", prompt_solo_id="",
+                     usuario_solo_id="", titulo=(original or "trecho do editor")[:120], positivo=positivo,
+                     duracao=segundos, video_total=segundos, base_id=inicio.id, canal=RASCUNHO)
+    db.add(p)
+    db.flush()
+    if not _guardar_ref(p, 1, alvo.read_bytes(), _MIME_EXT.get(alvo.suffix.lower(), "image/jpeg")):
+        db.rollback()
+        return "⚠️ Não consegui guardar o quadro do fim no servidor."
+    db.commit()
+    na_frente = db.query(RenderPedido).filter(RenderPedido.status.in_(ESTADOS_ABERTOS), RenderPedido.id < p.id).count()
+    fila = f" ({na_frente} na frente)" if na_frente else ""
+    return f"🎬 Trecho `#{p.id}` de {segundos} s na fila{fila}: ele entra no espaço vazio do projeto quando ficar pronto."
 
 
 # ── Pessoa entrando no vídeo: /estender ou /continuar + foto ────────

@@ -77,6 +77,18 @@ namespace Bella {
             Edicao.ApagarImagem(p,0);
             Check(p.imagem.Count==1 && Edicao.Espacos(p,0).Count==1 && Perto(Edicao.Espacos(p,0)[0][1],3) && Recusa(()=>Edicao.ApagarImagem(p,0)),"espaco vazio antes do primeiro trecho; a imagem nao fica vazia");
             Edicao.MoverSom(p,0,2,1); Check(p.som[0].trilha==1 && Edicao.LinhaDeSomLivre(p,0,1)==0 && Edicao.LinhaDeSomLivre(p,4,1)==1,"clipe de som muda de linha");
+            // ── Gerar num espaco vazio: o trecho entra entre os dois vizinhos, e o resto da linha acompanha o tamanho dele ──
+            var g=Novo(); g.fontes["fonte2.mp4"]=new FonteEdicao { duracao=5, kbps=3000, som=true };
+            Edicao.Fatiar(g,4,true,false); Edicao.MoverImagem(g,1,9,0);              // [0,4] em 0 e [4,10] em 9: espaco de 5 s
+            var vao=Edicao.Espacos(g,0)[0]; var pontas=Edicao.Pontas(g,0,vao);
+            Check(Perto(vao[0],4) && Perto(vao[1],9) && Perto(pontas[0].fim,4) && Perto(pontas[1].ini,4) && Perto(pontas[1].pos,9),"as pontas do espaco sao o trecho de antes e o de depois");
+            Check(Edicao.EncaixarNoEspaco(g,0,4,"fonte2.mp4",0.04,4.7,true),"o som do projeto ja toca no espaco: o som gerado entra mudo");
+            Check(g.imagem.Count==3 && g.imagem[1].arquivo=="fonte2.mp4" && Perto(g.imagem[1].pos,4) && Perto(g.imagem[2].pos,8.66) && Edicao.Espacos(g,0).Count==0 && Perto(Edicao.DuracaoImagem(g),14.66),"trecho de 4,66 s num espaco de 5 s: o de depois encosta nele");
+            Check(g.som.Count==2 && g.som[1].gerado && g.som[1].mudo && g.som[1].trilha==1 && Perto(g.som[0].pos,0),"o som gerado vai para a outra linha de som; o som que ja tocava nao sai do lugar");
+            Edicao.EncaixarNoEspaco(g,0,99,"fonte2.mp4",0,2,false);
+            Check(Perto(g.imagem.Last().pos,14.66) && Perto(Edicao.DuracaoImagem(g),16.66),"se o espaco nao existe mais, o trecho vai para o fim da linha");
+            var comPedido=new ProjetoEdicao { id="p202612020000000002" }; comPedido.pendentes=null;
+            Check(Edicao.Atualizar(comPedido).pendentes!=null,"projeto antigo ganha a lista de trechos na fila");
             var antigo=new ProjetoEdicao { id="p202612020000000001", largura=160, altura=120 };
             antigo.imagem.Add(new ClipeImagem { arquivo="fonte1.mp4", ini=2, fim=5 }); antigo.imagem.Add(new ClipeImagem { arquivo="fonte1.mp4", ini=7, fim=8 });
             Edicao.Atualizar(antigo);
@@ -203,6 +215,8 @@ namespace Bella {
                     Check(Perto(Ffmpeg.Ler(saida).GetAwaiter().GetResult().duracao,4,0.25),"trecho na linha de cima passando do fim da de baixo: o video vai ate o fim dele");
                     var quadro=Ffmpeg.UltimoQuadro(saida).GetAwaiter().GetResult();
                     Check(quadro!=null && quadro.Length>500 && quadro[0]==0xFF && quadro[1]==0xD8,"ultimo quadro do video sai em JPEG");
+                    var doMeio=Ffmpeg.QuadroEm(saida,0.5).GetAwaiter().GetResult(); var doFim=Ffmpeg.QuadroEm(saida,99).GetAwaiter().GetResult();
+                    Check(doMeio!=null && doMeio.Length>500 && doMeio[0]==0xFF && doMeio[1]==0xD8 && doFim==null,"quadro de um ponto do video sai em JPEG; ponto fora do video: null");
                     var inicio=Ffmpeg.UltimoQuadro(saida,true).GetAwaiter().GetResult();
                     Check(inicio!=null && inicio.Length>500 && inicio[0]==0xFF && inicio[1]==0xD8,"primeiro quadro do video sai em JPEG");
                     Check(Ffmpeg.UltimoQuadro(Path.Combine(dir,"nao-existe.mp4")).GetAwaiter().GetResult()==null,"ultimo quadro de arquivo que nao existe: null, sem erro");

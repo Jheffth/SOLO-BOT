@@ -8,6 +8,7 @@
    tela → C#  {acao: "editor_abrir" (origem) | "editor_cortar" (a, b, imagem, som) | "editor_fatiar" (t, imagem, som)
                      | "editor_mover_imagem" (i, pos, trilha, ima) | "editor_mover_som" (i, pos, trilha)
                      | "editor_aparar" (trilha, i, ini, fim, pos) | "editor_fechar_espaco" (trilha, t, som) | "editor_importar"
+                     | "editor_gerar" (trilha, a, texto) | "editor_esquecer" (id)
                      | "editor_som" (i, volume, mudo, apagar) | "editor_desfazer" | "editor_base" | "editor_exportar"}
    C# → tela  {tipo: "editor_projeto" | "editor_progresso" | "editor_resposta"} */
 (function () {
@@ -44,6 +45,9 @@
     });
     return r;
   }
+  // O trecho que está sendo gerado para o espaço que começa em `a` da linha `k` (ou undefined).
+  const pedidoDe = (k, a) => (p.pendentes || []).find(x => x.trilha === k && Math.abs(x.a - a) < 0.05);
+  const vizinhos = v => ({ antes: p.imagem.some(c => (c.trilha ? 1 : 0) === v.trilha && Math.abs(c.pos + c.fim - c.ini - v.a) < 0.05), depois: p.imagem.some(c => (c.trilha ? 1 : 0) === v.trilha && Math.abs(c.pos - v.b) < 0.05) });
   function sincronizar(forcar) {
     const tempo = t >= durImagem && t - durImagem < 0.03 ? Math.max(0, durImagem - 0.02) : t;      // no fim exato, o último quadro; depois dele, preto
     for (let k = 0; k < 2; k++) {
@@ -166,8 +170,9 @@
     for (let k = 0; k < 2; k++) { faixaV(k).replaceChildren(); faixaS(k).replaceChildren(); }
     p.imagem.forEach((c, i) => faixaV(c.trilha ? 1 : 0).appendChild(bloco("imagem", c, i)));
     for (let k = 0; k < 2; k++) espacos(k).forEach(v => {
-      const e = el("div", "ed-espaco" + (espaco && espaco.trilha === k && Math.abs(espaco.a - v.a) < 0.02 ? " escolhido" : ""), (v.b - v.a).toFixed(1) + " s vazio");
-      e.style.left = pct(v.a); e.style.width = larg(v.b - v.a); e.title = "Espaço vazio · " + fmt(v.a) + " a " + fmt(v.b) + " · clique para escolher";
+      const pedido = pedidoDe(k, v.a);
+      const e = el("div", "ed-espaco" + (pedido ? " gerando" : "") + (espaco && espaco.trilha === k && Math.abs(espaco.a - v.a) < 0.02 ? " escolhido" : ""), pedido ? "gerando #" + pedido.id + "…" : (v.b - v.a).toFixed(1) + " s vazio");
+      e.style.left = pct(v.a); e.style.width = larg(v.b - v.a); e.title = "Espaço vazio · " + fmt(v.a) + " a " + fmt(v.b) + (pedido ? " · o trecho #" + pedido.id + " está sendo gerado para ele" : " · clique para escolher e gerar um trecho aqui");
       e.onclick = () => { espaco = espaco && espaco.trilha === k && Math.abs(espaco.a - v.a) < 0.02 ? null : v; imagemEscolhida = -1; somEscolhido = -1; desenhar(); };
       faixaV(k).appendChild(e);
     });
@@ -185,7 +190,16 @@
     $("ed-img-painel").hidden = !trecho;
     if (trecho) { $("ed-img-nome").textContent = "Trecho do Vídeo " + (trecho.trilha ? 2 : 1) + " · " + fmt(trecho.pos) + " a " + fmt(trecho.pos + trecho.fim - trecho.ini) + " · " + (trecho.fim - trecho.ini).toFixed(1) + " s"; $("ed-apagar-img").disabled = p.imagem.length < 2; }
     $("ed-espaco-painel").hidden = !espaco;
-    if (espaco) $("ed-espaco-nome").textContent = "Espaço vazio no Vídeo " + (espaco.trilha + 1) + " · " + fmt(espaco.a) + " a " + fmt(espaco.b) + " · " + (espaco.b - espaco.a).toFixed(1).replace(".", ",") + " s";
+    if (espaco) {
+      const tam = espaco.b - espaco.a, pedido = pedidoDe(espaco.trilha, espaco.a), v = vizinhos(espaco), cabe = tam >= 2.95 && tam <= 15.5, pode = !pedido && v.antes && v.depois && cabe;
+      $("ed-espaco-nome").textContent = "Espaço vazio no Vídeo " + (espaco.trilha + 1) + " · " + fmt(espaco.a) + " a " + fmt(espaco.b) + " · " + tam.toFixed(1).replace(".", ",") + " s";
+      $("ed-espaco-dica").textContent = pedido ? "O trecho #" + pedido.id + " está sendo gerado para este espaço e entra sozinho quando ficar pronto."
+        : !(v.antes && v.depois) ? "Para gerar aqui, o espaço precisa ter um trecho antes e outro depois, nesta linha."
+        : !cabe ? "O gerador faz trechos de 3 a 15 s: arraste um dos trechos para ajustar o espaço."
+        : "";
+      $("ed-espaco-dica").hidden = pode; $("ed-gerar-texto").hidden = !pode; $("ed-gerar").hidden = !pode; $("ed-esquecer").hidden = !pedido;
+      $("ed-gerar").textContent = "Gerar aqui (" + Math.max(3, Math.min(15, Math.round(tam))) + " s)"; $("ed-gerar").disabled = ocupado || !p._ffmpeg;
+    }
     const painel = $("ed-som-painel"), c = p.som[somEscolhido];
     painel.hidden = !c;
     if (c) {
@@ -193,7 +207,7 @@
       $("ed-volume").value = Math.round(c.volume * 100); $("ed-volume-valor").textContent = Math.round(c.volume * 100) + "%";
       $("ed-mudo").textContent = c.mudo ? "Tirar o silêncio" : "Silenciar";
     }
-    $("ed-resumo").textContent = "Imagem até " + fmt(durImagem) + " · som até " + fmt(p._durSom) + (p.na_base ? " · já foi para a base" : "") + (p.finalizado ? " · finalizado (#" + p.finalizado + ")" : "") + " · rascunho salvo neste computador";
+    $("ed-resumo").textContent = "Imagem até " + fmt(durImagem) + " · som até " + fmt(p._durSom) + ((p.pendentes || []).length ? " · " + p.pendentes.length + (p.pendentes.length === 1 ? " trecho sendo gerado" : " trechos sendo gerados") : "") + (p.na_base ? " · já foi para a base" : "") + (p.finalizado ? " · finalizado (#" + p.finalizado + ")" : "") + " · rascunho salvo neste computador";
     agulha(); marcas();
   }
 
@@ -290,6 +304,9 @@
   $("ed-desfazer").onclick = () => { if (!ocupado) { parar(); C.enviar("editor_desfazer"); } };
   $("ed-fatiar").onclick = () => { if (ocupado || !p) return; parar(); resposta(""); C.enviar("editor_fatiar", { t: t, imagem: $("ed-alvo-imagem").checked, som: $("ed-alvo-som").checked }); };
   $("ed-importar").onclick = () => { if (ocupado || !p) return; parar(); resposta(""); C.enviar("editor_importar"); };
+  $("ed-gerar").onclick = () => { if (ocupado || !p || !espaco) return; parar(); ocupado = true; botoes(); $("ed-gerar").disabled = true; resposta(""); C.enviar("editor_gerar", { trilha: espaco.trilha, a: espaco.a, texto: $("ed-gerar-texto").value }); };
+  $("ed-gerar-texto").addEventListener("keydown", e => { if (e.key === "Enter" && !$("ed-gerar").hidden) { e.preventDefault(); $("ed-gerar").click(); } });
+  $("ed-esquecer").onclick = () => { if (ocupado || !p || !espaco) return; const pedido = pedidoDe(espaco.trilha, espaco.a); if (pedido) C.enviar("editor_esquecer", { id: pedido.id }); };
   $("ed-fechar-espaco").onclick = () => { if (ocupado || !p || !espaco) return; const v = espaco; espaco = null; parar(); C.enviar("editor_fechar_espaco", { trilha: v.trilha, t: (v.a + v.b) / 2, som: $("ed-alvo-som").checked }); };
   $("ed-alvo-imagem").onchange = botoes; $("ed-alvo-som").onchange = botoes;
   $("ed-voltar").onclick = sair;
@@ -330,6 +347,7 @@
       som: [{ arquivo: "fonte1.mp4", ini: 0, fim: 18, pos: 0, volume: 1, mudo: false, gerado: false }, { arquivo: "fonte2.mp4", ini: 16, fim: 22, pos: 17, volume: 0.6, mudo: false, gerado: true, trilha: 1 }],
       fontes: { "fonte1.mp4": { duracao: 18 }, "fonte2.mp4": { duracao: 22 }, "fonte3.mp4": { duracao: 4 } } },
       urls: {}, duracao_imagem: 23, duracao: 23, pode_desfazer: true, ffmpeg: true, na_base: true });
+    p.pendentes = new URLSearchParams(location.search).get("gerando") ? [{ id: 301, trilha: 0, a: 7, b: 10 }] : [];
     marcaA = 3.2; marcaB = 5.6; t = 12.4; espaco = { trilha: 0, a: 7, b: 10 }; desenhar();
   }, 80);
 })();

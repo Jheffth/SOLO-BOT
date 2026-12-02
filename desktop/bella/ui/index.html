@@ -648,7 +648,10 @@
         </div>
         <div class="ed-som-painel" id="ed-espaco-painel" hidden>
           <b id="ed-espaco-nome"></b>
-          <span>No vídeo final, um espaço vazio na linha de baixo sai preto.</span>
+          <span id="ed-espaco-dica"></span>
+          <input type="text" id="ed-gerar-texto" maxlength="1500" placeholder="O que acontece aqui (em branco: só liga um trecho ao outro)" aria-label="O que acontece neste espaço">
+          <button class="btn mini pri" id="ed-gerar" type="button" title="O ComfyUI gera o vídeo que vai do último quadro do trecho de antes ao primeiro quadro do trecho de depois">Gerar aqui</button>
+          <button class="btn mini" id="ed-esquecer" type="button" hidden title="Desiste do trecho que está na fila para este espaço">Esquecer o pedido</button>
           <button class="btn mini" id="ed-fechar-espaco" type="button" title="O que vem depois nesta linha encosta (com “Som” marcado, o som acompanha)">Fechar espaço</button>
         </div>
         <div class="ed-som-painel" id="ed-som-painel" hidden>
