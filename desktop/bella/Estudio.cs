@@ -473,9 +473,23 @@ namespace Bella {
             using(var c=Novo()) r=await c.Enviar("/api/bella/estudio/final",bytes,"video/mp4",new Dictionary<string,string> { {"X-Bella-Descricao",titulo} });
             if(!(Em(r,"ok") is bool) || !(bool)Em(r,"ok")) throw new InvalidOperationException(Texto(Em(r,"texto")) ?? "O servidor não aceitou o vídeo final.");
             int id=Inteiro(Em(Obj(Em(r,"pedido")),"id"));
+            GuardarEnviado(Obj(Em(r,"pedido")),caminho);
             await EnviarQuadro(id,caminho);
             await Consultar(false,false);
             return id;
+        }
+        /// <summary>O vídeo que este computador acabou de enviar já está aqui: a cópia local vale como o download, e a
+        /// Galeria mostra na hora, sem esperar a rede devolver o que saiu daqui. Falhar não impede nada (o download cobre).</summary>
+        void GuardarEnviado(Dictionary<string,object> pedido,string caminho) {
+            try {
+                int id=Inteiro(Em(pedido,"id"));
+                if(id<=0 || Midias.Tem(id) || Midias.MimeDoArquivo(caminho)!="video/mp4") return;
+                string destino=Midias.DestinoSemExtensao(id,Texto(Em(pedido,"comando")) ?? "resultado",Midias.DiaDe(Texto(Em(pedido,"concluido_em")),DateTime.Now))+".mp4";
+                Directory.CreateDirectory(Path.GetDirectoryName(destino));
+                File.Copy(caminho,destino,true);
+                Midias.Registrar(id,destino);
+                if(!encerrado) tela.Postar(new {tipo="estudio_midia",id=id,url=Midias.Url(id)});
+            } catch { }
         }
         /// <summary>Depois de enviar um vídeo base: manda o último quadro dele (por onde a continuação vê onde o vídeo parou)
         /// e o primeiro (a trava de rosto: a pessoa dos trechos novos é a do vídeo, mesmo que ele termine com o rosto
@@ -499,6 +513,7 @@ namespace Bella {
             using(var c=Novo()) r=await c.Enviar("/api/bella/estudio/base",bytes,"video/mp4",new Dictionary<string,string> { {"X-Bella-Descricao",descricao} });
             if(!(Em(r,"ok") is bool) || !(bool)Em(r,"ok")) throw new InvalidOperationException(Texto(Em(r,"texto")) ?? "O servidor não aceitou o vídeo base.");
             int id=Inteiro(Em(Obj(Em(r,"pedido")),"id"));
+            GuardarEnviado(Obj(Em(r,"pedido")),caminho);
             await EnviarQuadro(id,caminho);
             ultimoParaOEditor=id;
             await Consultar(false,false);
@@ -599,6 +614,7 @@ namespace Bella {
                 Dictionary<string,object> r;
                 using(var c=Novo()) r=await c.Enviar("/api/bella/estudio/base",bytes,mime,
                     new Dictionary<string,string> { {"X-Bella-Descricao",mime=="video/mp4" ? (descricao ?? "").Trim() : ""} });
+                if(mime=="video/mp4" && Em(r,"ok") is bool && (bool)Em(r,"ok")) GuardarEnviado(Obj(Em(r,"pedido")),caminho);
                 if(mime=="video/mp4" && Em(r,"ok") is bool && (bool)Em(r,"ok")) await EnviarQuadro(Inteiro(Em(Obj(Em(r,"pedido")),"id")),caminho);
                 Responder("base",r);
             } finally { tela.Postar(new {tipo="estudio_enviando",ativo=false,video=false}); }
