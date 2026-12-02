@@ -41,6 +41,9 @@ BASE = {"estender": "video", "continuar": "video", "corte": "video"}       # par
 # Dancinha: segundos de espera = fixo + por segundo de vídeo (RENDER.md, "Custos": 5 s levam ~1110 s no PC; na nuvem,
 # ~107 s com a GPU quente e ~213 s com ela fria).
 POR_SEGUNDO = {"danca": {"local": (0, 222), "nuvem": (60, 25)}}
+# Quanto custa a nuvem (RENDER.md, "Custos", preços da Modal em 02/12/2026): a GPU cobra por segundo e ainda fica
+# ligada 120 s depois do último pedido. No PC não há custo por pedido.
+CUSTO = {"nuvem": {"por_s": 0.000942, "espera": 0.11, "moeda": "US$"}}
 
 
 def pasta() -> Path:
@@ -141,7 +144,8 @@ def listar(db: Session, conta: Conta) -> list:
                           "icone": str(bloco.get("icone") or ICONES.get(comando) or "acao")[:20],
                           "tipo": m.get("tipo") or "imagem", "pede": pede, "duracao": _duracao(m) if pede.get("duracao") else None,
                           "estimado_s": _estimativa(db, conta, comando if conhecido else "workflow", m, todos),
-                          "por_segundo": {d: {"fixo": v[0], "cada": v[1]} for d, v in POR_SEGUNDO.get(comando, {}).items()} or None})
+                          "por_segundo": {d: {"fixo": v[0], "cada": v[1]} for d, v in POR_SEGUNDO.get(comando, {}).items()} or None,
+                          "custo": CUSTO})
     return sorted(saida, key=lambda a: ORDEM.index(a["id"]) if a["id"] in ORDEM else len(ORDEM))
 
 

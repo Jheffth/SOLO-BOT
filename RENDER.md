@@ -599,6 +599,14 @@ bot / Camarim ──▶ Solo Bot (VPS): RenderPedido.destino = local | nuvem
     junto do erro da nuvem (crédito acabou, a Modal falhou).
   - `POST /estudio/danca` (corpo = o vídeo de referência .mp4; `?duracao=` até 30 s; `?destino=`) cria o mesmo pedido
     do `/danca`, com a troca para `danca_nuvem` na nuvem.
+  - **A foto de quem dança (modal do Camarim):** `?foto=<id>` é uma imagem pronta da conta (da Galeria, ou a que
+    acabou de subir) e `?modelo=<id>` é uma modelo do Solo Models (vale a capa). O formato é o mais simples para a
+    ponte do app, que manda um corpo binário por pedido: a foto que só existe no PC sobe antes por
+    `POST /estudio/danca/foto` (corpo = JPG, PNG ou WebP; devolve `{ok, id}`) e o id vai na consulta do vídeo. Não há
+    multipart. Com foto ou modelo, o pedido nasce com `base_id` (a foto) e `seguinte = {"avulso": true}`: a foto fica
+    como imagem interna (`comando = "quadro"`), **não vira a foto base**, e a dancinha pronta **não vira o vídeo
+    base**. Sem os dois, tudo segue como no chat. Cada pedido de dança traz `foto_id` em `/estado` e `/resultados`.
+    Um vídeo maior que `DANCA_MAX_S` é usado só até o limite; o Camarim recorta o trecho escolhido antes de enviar.
   - Na tela: o padrão muda no topo do Estúdio; o seletor "Gerar em PC / Nuvem" do Estúdio, do Criar e da caixinha do
     editor é um valor só, que começa no padrão. A marca ☁ aparece na fila, nos resultados, na cadeia do Criar e nos
     trechos do editor.

@@ -103,7 +103,8 @@ def _item(p: Optional[RenderPedido]) -> Optional[dict]:
             "video_total": fila_render._total(p) or None, "modelo_id": p.modelo_id or None, "erro": p.erro,
             "seed": p.seed, "segundos": p.segundos, "tem_arquivo": bool(fila_render.caminho(p)),
             "criado_em": _data(p.criado_em), "concluido_em": _data(p.concluido_em),
-            "rascunho": p.canal == fila_render.RASCUNHO, "destino": fila_render._destino(p)}
+            "rascunho": p.canal == fila_render.RASCUNHO, "destino": fila_render._destino(p),
+            "foto_id": p.base_id if p.comando == "danca" else None}        # a foto de quem dançou
 
 
 def _estimativa(db: Session, conta: Conta, p: RenderPedido) -> Optional[int]:
@@ -360,18 +361,36 @@ def refazer(p: Refazer, conta: Conta = Depends(admin_do_app), db: Session = Depe
     return {"ok": feito, "texto": _sem_marcacao(aviso), "pedido": _item(alvo) if feito else None}
 
 
+@router.post("/estudio/danca/foto")
+def danca_foto(request: Request, conteudo: bytes = Depends(_corpo), conta: Conta = Depends(admin_do_app),
+               db: Session = Depends(get_db)):
+    """A foto de "quem dança", enviada antes do vídeo (um corpo binário por pedido: é o que a ponte do app já faz).
+    Devolve o id para ir em `POST /estudio/danca?foto=<id>`. Fica como imagem interna: não vira a foto base."""
+    _limitar(conta)
+    if len(conteudo) > midia.IMAGEM_MAX:
+        raise HTTPException(413, f"A foto passa de {midia.IMAGEM_MAX // 1048576} MB.")
+    p = fila_render.foto_avulsa(db, conta, conteudo, _mime(request))
+    return {"ok": bool(p), "id": p.id if p else 0, "texto": "" if p else "A foto precisa ser JPG, PNG ou WebP."}
+
+
 @router.post("/estudio/danca")
 def danca(request: Request, conteudo: bytes = Depends(_corpo), destino: Destino = Query(None),
           duracao: Optional[int] = Query(default=None, ge=1, le=fila_render.DANCA_MAX_S),
+          foto: Optional[int] = Query(default=None, ge=1),
+          modelo: Optional[str] = Query(default=None, max_length=36, pattern=r"^[A-Za-z0-9-]+$"),
           x_bella_descricao: str = Header(""), conta: Conta = Depends(admin_do_app), db: Session = Depends(get_db)):
-    """O /danca do chat: o corpo é o vídeo de referência (.mp4) e a modelo da foto base repete o movimento. Na nuvem o
-    Solo Bot troca sozinho para a variante `danca_nuvem`."""
+    """O /danca do chat: o corpo é o vídeo de referência (.mp4) e a modelo da foto repete o movimento. Na nuvem o
+    Solo Bot troca sozinho para a variante `danca_nuvem`.
+    A foto: `foto` é o id de uma imagem pronta da conta (da Galeria, ou a enviada por /estudio/danca/foto) e `modelo` é
+    uma modelo do Solo Models (vale a capa dela). Com um dos dois, a foto vale só para esta dança: nem a foto base nem
+    o vídeo base da conta mudam. Sem nenhum, vale a foto base atual, como no chat."""
     _limitar(conta)
     texto = _cabecalho(x_bella_descricao, 1500)
     if duracao:
         texto = f"{duracao}s {texto}".strip()
     antes = _ultimo_id(db, conta)
-    aviso = fila_render.dancar(db, conta, "bella", conteudo, _mime(request), _onde(destino, texto))
+    aviso = fila_render.dancar(db, conta, "bella", conteudo, _mime(request), _onde(destino, texto),
+                               foto_id=foto, modelo=None if foto else modelo)
     r = _resposta(db, conta, aviso, antes)
     r["ok"] = bool(r["pedido"] and r["pedido"]["comando"] == "danca")
     return r

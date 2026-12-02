@@ -71,6 +71,7 @@ ROTAS = [("get", "/api/bella/estudio/estado", None), ("get", "/api/bella/estudio
          ("post", "/api/bella/estudio/trecho/quadro", None), ("post", "/api/bella/estudio/trecho?fim=1", None),
          ("post", "/api/bella/estudio/destino", {"destino": "nuvem"}), ("post", "/api/bella/estudio/refazer", {"id": 1}),
          ("post", "/api/bella/estudio/danca", None), ("get", "/api/bella/estudio/acoes", None),
+         ("post", "/api/bella/estudio/danca/foto", None),
          ("post", "/api/bella/estudio/workflow/danca", None)]
 
 
@@ -699,3 +700,116 @@ def test_workflow_que_ja_tem_comando_nao_roda_pela_rota_generica(admin):
     mp4 = {**h, "Content-Type": "video/mp4"}
     for nome in ("danca", "danca_nuvem", "edicao", "video_ref", "corte_quadro", "modelo"):
         assert c.post(f"/api/bella/estudio/workflow/{nome}", content=MP4, headers=mp4).status_code == 404
+
+
+# ── Dançar com a foto escolhida (o modal do Camarim) ────────────────
+def _bases(c, h):
+    e = c.get("/api/bella/estudio/estado", headers=h).json()
+    return (e["base"] or {}).get("id"), (e["video_base"] or {}).get("id")
+
+
+def test_danca_com_foto_e_video_nao_troca_a_foto_base_nem_o_video_base(admin, monkeypatch):
+    import base64 as b64
+    c, h, cid = admin
+    base = _pronto(cid)                                            # a foto base da conta
+    video_base = _pronto(cid, comando="animafoto", tipo="video", conteudo=MP4, mime="video/mp4", workflow="video_ref")
+    assert c.post("/api/bella/estudio/video-base", json={"id": video_base}, headers=h).json()["ok"]
+    antes = _bases(c, h)
+    assert antes == (base, video_base)
+    img, mp4 = {**h, "Content-Type": "image/png"}, {**h, "Content-Type": "video/mp4"}
+    outra = b"\x89PNG\r\n\x1a\n" + b"1" * 80
+    foto = c.post("/api/bella/estudio/danca/foto", content=outra, headers=img).json()
+    assert foto["ok"] and foto["id"] > 0 and _bases(c, h) == antes                 # enviar a foto não mexe em nada
+    r = c.post(f"/api/bella/estudio/danca?foto={foto['id']}&duracao=6", content=MP4, headers=mp4).json()
+    assert r["ok"] and r["pedido"]["comando"] == "danca" and r["pedido"]["foto_id"] == foto["id"] and r["pedido"]["destino"] == "local"
+    nuvem = c.post(f"/api/bella/estudio/danca?foto={foto['id']}&destino=nuvem", content=MP4, headers=mp4).json()
+    assert nuvem["ok"] and _destino_de(nuvem["pedido"]["id"]) == ("nuvem", "danca_nuvem") and _destino_de(r["pedido"]["id"]) == ("local", "danca")
+    db = SessionLocal()
+    try:
+        p = fila_render.reservar(db, "local")                      # o agente do PC recebe a foto escolhida, não a base
+        assert p.id == r["pedido"]["id"] and p.base_id == foto["id"] and fila_render.arquivo_da_base(db, p.id).read_bytes() == outra
+        assert fila_render._arquivo_ref(p, 1).read_bytes() == MP4
+        fila_render.concluir(db, p.id, b64.b64encode(MP4).decode(), "video/mp4")
+    finally:
+        db.close()
+    assert _bases(c, h) == antes                                   # nem a foto base nem o vídeo base mudaram
+    pronto = c.get("/api/bella/estudio/estado", headers=h).json()["resultados"][0]
+    assert pronto["id"] == r["pedido"]["id"] and pronto["foto_id"] == foto["id"]          # e o resultado diz qual foto dançou
+    # uma imagem da Galeria também serve de foto, pelo id
+    da_galeria = _pronto(cid, comando="fotoedit", titulo="de vestido")
+    g = c.post(f"/api/bella/estudio/danca?foto={da_galeria}", content=MP4, headers=mp4).json()
+    assert g["ok"] and g["pedido"]["foto_id"] == da_galeria
+
+
+def test_danca_so_com_video_usa_a_foto_base_e_segue_como_no_chat(admin):
+    import base64 as b64
+    c, h, cid = admin
+    base = _pronto(cid)
+    mp4 = {**h, "Content-Type": "video/mp4"}
+    r = c.post("/api/bella/estudio/danca", content=MP4, headers=mp4).json()
+    assert r["ok"] and r["pedido"]["foto_id"] is None             # a foto é escolhida quando o agente pega o pedido
+    db = SessionLocal()
+    try:
+        p = fila_render.reservar(db, "local")
+        assert p.id == r["pedido"]["id"] and p.base_id == base and not fila_render.avulso(p)
+        fila_render.concluir(db, p.id, b64.b64encode(MP4).decode(), "video/mp4")
+    finally:
+        db.close()
+    assert _bases(c, h) == (base, r["pedido"]["id"])               # como no chat: a dancinha vira o vídeo base
+
+
+def test_danca_recusa_o_que_falta_ou_nao_serve(admin, monkeypatch):
+    c, h, cid = admin
+    _pronto(cid)
+    img, mp4 = {**h, "Content-Type": "image/jpeg"}, {**h, "Content-Type": "video/mp4"}
+    sem_video = c.post("/api/bella/estudio/danca", headers=mp4)
+    assert sem_video.status_code == 422 and "arquivo" in sem_video.json()["detail"]
+    # foto inválida: o arquivo enviado não é imagem, o id não existe, é de outra conta ou é um vídeo
+    ruim = c.post("/api/bella/estudio/danca/foto", content=MP4, headers={**h, "Content-Type": "video/mp4"}).json()
+    assert ruim == {"ok": False, "id": 0, "texto": "A foto precisa ser JPG, PNG ou WebP."}
+    assert c.post("/api/bella/estudio/danca/foto", content=b"isto nao e imagem", headers=img).json()["ok"] is False
+    video_pronto = _pronto(cid, comando="animafoto", tipo="video", conteudo=MP4, mime="video/mp4", workflow="video_ref")
+    cid2, _ = _conta(c, "outro@solo.dev", "outro")
+    alheia = _pronto(cid2)
+    for ident in (99999, video_pronto, alheia):
+        r = c.post(f"/api/bella/estudio/danca?foto={ident}", content=MP4, headers=mp4).json()
+        assert r["ok"] is False and "foto" in r["texto"].lower(), ident
+    assert c.post("/api/bella/estudio/danca?foto=0", content=MP4, headers=mp4).status_code == 422
+    assert c.post("/api/bella/estudio/danca?modelo=../x", content=MP4, headers=mp4).status_code == 422
+    # vídeo longo demais: a duração pedida não passa do limite, e um vídeo maior que ele é usado só até o limite
+    assert c.post(f"/api/bella/estudio/danca?duracao={fila_render.DANCA_MAX_S + 1}", content=MP4, headers=mp4).status_code == 422
+    monkeypatch.setattr(fila_render, "_duracao_mp4", lambda conteudo: 75.0)
+    longo = c.post("/api/bella/estudio/danca", content=MP4, headers=mp4).json()
+    assert longo["ok"] and longo["pedido"]["video_total"] == fila_render.DANCA_MAX_S and f"até {fila_render.DANCA_MAX_S} s" in longo["texto"]
+    # o filtro de conteúdo de sempre
+    proibido = c.post("/api/bella/estudio/danca", content=MP4, headers={**mp4, "X-Bella-Descricao": quote("menina de 15 anos")}).json()
+    assert proibido["ok"] is False and "menor" in proibido["texto"]
+
+
+def test_danca_com_uma_modelo_do_catalogo_copia_a_capa_sem_virar_base(admin, monkeypatch):
+    import base64 as b64
+    from nucleo import models_galeria
+    c, h, cid = admin
+    base = _pronto(cid)
+    monkeypatch.setattr(models, "pacote", lambda conta, ident, fresco=False: {"nome": "Luna", "galeria": {"capa": "f1"}})
+    monkeypatch.setattr(models_galeria, "catalogo", lambda conta, perfil, tipo: [{"id": "f1"}])
+    monkeypatch.setattr(models_galeria, "baixar", lambda ident, tipo: {"base64": b64.b64encode(JPEG + b"luna").decode(), "mime": "image/jpeg"})
+    mp4 = {**h, "Content-Type": "video/mp4"}
+    r = c.post("/api/bella/estudio/danca?modelo=m-2", content=MP4, headers=mp4).json()
+    assert r["ok"] and r["pedido"]["foto_id"] and r["pedido"]["modelo_id"] == "m-2"
+    db = SessionLocal()
+    try:
+        foto = db.get(RenderPedido, r["pedido"]["foto_id"])
+        assert foto.comando == "quadro" and foto.workflow == "models" and fila_render.caminho(foto).read_bytes() == JPEG + b"luna"
+    finally:
+        db.close()
+    assert _bases(c, h)[0] == base                                 # a capa da modelo não virou a foto base
+    monkeypatch.setattr(models_galeria, "catalogo", lambda conta, perfil, tipo: [])
+    sem = c.post("/api/bella/estudio/danca?modelo=m-3", content=MP4, headers=mp4).json()
+    assert sem["ok"] is False and "modelo" in sem["texto"]
+
+
+def test_acao_dancar_traz_o_custo_da_nuvem(admin):
+    c, h, cid = admin
+    danca = next(a for a in c.get("/api/bella/estudio/acoes", headers=h).json()["acoes"] if a["id"] == "danca")
+    assert danca["custo"]["nuvem"]["por_s"] > 0 and danca["custo"]["nuvem"]["espera"] > 0 and danca["duracao"]["max"] == fila_render.DANCA_MAX_S

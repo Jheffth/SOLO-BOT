@@ -225,6 +225,14 @@
       "status": "pendente"
     },
     {
+      "id": 44,
+      "grupo": "Solo Camarim",
+      "titulo": "Modal do Dançar no Camarim (foto + vídeo + Gerar)",
+      "descricao": "O botão Dançar do Estúdio abre um modal com dois espaços: Quem dança (a foto base atual, uma imagem da Galeria, um importado, um arquivo do PC ou uma modelo do catálogo) e Movimento (vídeo da Galeria, dos importados, do PC ou de um link do Instagram, com prévia e duração). Vídeo acima de 30 s: o modal deixa escolher início e fim e o Camarim recorta antes de enviar. PC / Nuvem dentro do modal, com tempo e custo estimados. No servidor, POST /estudio/danca aceita ?foto=<id> ou ?modelo=<id> e POST /estudio/danca/foto sobe a foto do PC; a foto escolhida vale só para aquela dança (não troca a foto base nem o vídeo base) e o pedido guarda qual foto dançou (foto_id). Detalhes em desktop/bella/LEIA-ME.md e no RENDER.md.",
+      "responsavel": "Claude",
+      "status": "aguardando"
+    },
+    {
       "id": 17,
       "grupo": "Adiados",
       "titulo": "Várias referências no posehotex e no posemystic",

@@ -419,7 +419,7 @@ def concluir(db: Session, pedido_id: int, b64: str, mime: str, seed=None, segund
         conta = db.get(Conta, p.conta_id)
         if conta:
             conta.render_base_id = p.id
-    elif esperado == "video" and p.arquivo and p.comando not in LIVRES + SOLTOS:     # o vídeo pronto vira o vídeo base
+    elif esperado == "video" and p.arquivo and p.comando not in LIVRES + SOLTOS and not avulso(p):     # o vídeo pronto vira o vídeo base
         conta = db.get(Conta, p.conta_id)
         if conta:
             conta.render_video_id = p.id
@@ -525,7 +525,8 @@ def _avisar_pronto(db: Session, p: RenderPedido, midia: dict) -> bool:
         texto = (f"📸 A foto de *{titulo}* ficou pronta e já é a capa do prompt no Solo Prompts. "
                  "Ela é a foto base: edite com `/fotoedit` ou anime com `/animafoto`.")
     if p.comando == "danca":
-        texto = f"💃 Dancinha pronta: *{titulo}*. Ela é o vídeo base: siga com `/continuar` ou `/estender ...`."
+        texto = (f"💃 Dancinha pronta: *{titulo}*." if avulso(p) else
+                 f"💃 Dancinha pronta: *{titulo}*. Ela é o vídeo base: siga com `/continuar` ou `/estender ...`.")
     if p.comando == WORKFLOW_LIVRE:
         texto = (f"🎬 Vídeo pronto: *{titulo}*. Ele é o vídeo base." if (p.tipo or "imagem") == "video"
                  else f"📸 Imagem pronta: *{titulo}*. Ela é a foto base.")
@@ -793,9 +794,11 @@ def base_atual(db: Session, conta: Optional[Conta], modelo=_SELECIONADA) -> Opti
     return None
 
 
-def base_da_modelo(db: Session, conta: Conta, modelo: Optional[str]) -> Optional[RenderPedido]:
+def base_da_modelo(db: Session, conta: Conta, modelo: Optional[str], virar_base: bool = True) -> Optional[RenderPedido]:
     """Sem base: copia a capa da modelo (ou, sem capa, outra foto de nível 0 da galeria dela) e faz dela a base.
-    None se não há modelo selecionada ou o Solo Models não entregou foto."""
+    None se não há modelo selecionada ou o Solo Models não entregou foto.
+    Com `virar_base=False` a foto é só copiada, como imagem interna (não vira a foto base nem aparece em galeria):
+    é a foto de uma modelo escolhida para uma dança só."""
     if not modelo:
         return None
     try:
@@ -820,15 +823,18 @@ def base_da_modelo(db: Session, conta: Conta, modelo: Optional[str]) -> Optional
     except Exception:  # noqa: BLE001 — sem o Models, só fica sem a foto
         log.exception("Render: não consegui pegar a foto da modelo %s no Solo Models", modelo)
         return None
-    p = RenderPedido(conta_id=conta.id, workflow="models", comando="base", tipo="imagem", prompt_solo_id="",
-                     usuario_solo_id="", titulo=f"foto de {nome}"[:120], positivo="", status="pronto", progresso=100,
-                     concluido_em=_agora(), modelo_id=modelo)
+    p = RenderPedido(conta_id=conta.id, workflow="models", comando="base" if virar_base else "quadro", tipo="imagem",
+                     prompt_solo_id="", usuario_solo_id="", titulo=f"foto de {nome}"[:120], positivo="", status="pronto",
+                     progresso=100, concluido_em=_agora(), modelo_id=modelo)
     db.add(p)
     db.flush()
     _guardar(p, base64.b64decode(midia["base64"]), midia["mime"])
     if not p.arquivo:
         db.rollback()
         return None
+    if not virar_base:
+        db.commit()
+        return p
     conta.render_base_id = p.id
     db.commit()
     log.info("Render: a foto de %s (Solo Models) virou a base da conta %s (#%s)", nome, conta.id, p.id)
@@ -1416,12 +1422,47 @@ def entrar_no_video(db: Session, conta: Conta, canal: str, comando: str, conteud
         return _com_destino(db, conta, destino, _entrar_no_video(db, conta, canal, comando, conteudo, mime, texto))
 
 
-def dancar(db: Session, conta: Conta, canal: Optional[str], conteudo: bytes, mime: str, texto: str = "") -> str:
+def dancar(db: Session, conta: Conta, canal: Optional[str], conteudo: bytes, mime: str, texto: str = "",
+           foto_id: Optional[int] = None, modelo: Optional[str] = None) -> str:
     """Vídeo enviado com a legenda /danca [nuvem] [8s]: a modelo da foto base repete o movimento do vídeo (workflow
-    `danca`). O vídeo vai como a referência 1 do pedido; a foto é escolhida quando o agente pega o pedido."""
+    `danca`). O vídeo vai como a referência 1 do pedido; a foto é escolhida quando o agente pega o pedido.
+    Pelo Solo Camarim a dança pode trazer a própria foto: `foto_id` (uma imagem pronta da conta) ou `modelo` (a capa de
+    uma modelo do Solo Models). Aí a foto vale só para esta dança: a foto base e o vídeo base da conta não mudam."""
     destino, texto = separar_destino(texto)
     with usando_destino(destino):
-        return _com_destino(db, conta, destino, _dancar(db, conta, canal, conteudo, mime, texto))
+        return _com_destino(db, conta, destino, _dancar(db, conta, canal, conteudo, mime, texto, foto_id, modelo))
+
+
+AVULSO = '{"avulso": true}'       # em RenderPedido.seguinte: o resultado não vira o vídeo base da conta
+
+
+def avulso(p: Optional[RenderPedido]) -> bool:
+    try:
+        return bool(p and p.seguinte and json.loads(p.seguinte).get("avulso"))
+    except (ValueError, AttributeError):
+        return False
+
+
+def foto_avulsa(db: Session, conta: Conta, conteudo: bytes, mime: str, titulo: str = "foto da dança") -> Optional[RenderPedido]:
+    """Uma foto enviada para um pedido só (a de "quem dança"). Fica como imagem interna: não vira a foto base nem
+    aparece em galeria. None se não é uma imagem válida."""
+    if not conta.admin:
+        return None
+    from canais import midia as _midia
+    foto = _midia.validar({"base64": base64.b64encode(conteudo or b"").decode("ascii"), "mime": (mime or "").split(";")[0].strip()})
+    if not foto or foto["tipo"] != "imagem":
+        return None
+    p = RenderPedido(conta_id=conta.id, workflow="upload", comando="quadro", tipo="imagem", prompt_solo_id="",
+                     usuario_solo_id="", titulo=titulo[:120], positivo="", status="pronto", progresso=100,
+                     concluido_em=_agora(), canal=RASCUNHO)
+    db.add(p)
+    db.flush()
+    _guardar(p, base64.b64decode(foto["base64"]), foto["mime"])
+    if not p.arquivo:
+        db.rollback()
+        return None
+    db.commit()
+    return p
 
 
 DANCA_MAX_S = 30
@@ -1471,7 +1512,8 @@ def pedir_workflow(db: Session, conta: Conta, canal: Optional[str], workflow: st
     return f"🎨 Pedido `#{p.id}` ({workflow}) na fila{fila}."
 
 
-def _dancar(db: Session, conta: Conta, canal: Optional[str], conteudo: bytes, mime: str, texto: str) -> str:
+def _dancar(db: Session, conta: Conta, canal: Optional[str], conteudo: bytes, mime: str, texto: str,
+            foto_id: Optional[int] = None, modelo_da_foto: Optional[str] = None) -> str:
     if not conta.admin:
         return "🔒 A sessão de edição do ComfyUI é só do Arquiteto, por enquanto."
     from canais import midia as _midia
@@ -1487,20 +1529,32 @@ def _dancar(db: Session, conta: Conta, canal: Optional[str], conteudo: bytes, mi
     if _tem_termo_de_menor(texto):
         return "🚫 Não faço isso: o pedido tem termos que sugerem menor de idade."
     modelo = _selecionado(conta)
-    usou = None
-    if not _ha_base_ou_foto_a_caminho(db, conta, modelo):
+    usou = escolhida = None
+    if foto_id:                                       # a foto de quem dança, só para este pedido
+        escolhida = db.get(RenderPedido, foto_id)
+        if not (escolhida and escolhida.conta_id == conta.id and escolhida.status == "pronto"
+                and (escolhida.tipo or "imagem") == "imagem" and caminho(escolhida)):
+            return "🖼️ Não achei essa foto (ou o arquivo dela já saiu do servidor). Escolha outra."
+    elif modelo_da_foto:
+        escolhida = base_da_modelo(db, conta, modelo_da_foto, virar_base=False)
+        if not escolhida:
+            return "🖼️ Não consegui pegar a foto dessa modelo no Solo Models. Escolha outra foto."
+    if escolhida:
+        modelo = escolhida.modelo_id or None
+    elif not _ha_base_ou_foto_a_caminho(db, conta, modelo):
         usou = base_da_modelo(db, conta, modelo)
         if not usou:
             return ("🖼️ Não há foto da modelo para dançar. Gere uma com `/promptmodelo` (com `/autorender` ligado), "
                     "mande uma foto com a legenda `/base` ou escolha uma modelo no Solo Models.")
     segundos = _duracao_mp4(conteudo)
-    total = max(1, round(segundos)) if segundos else None
+    total = min(DANCA_MAX_S, max(1, round(segundos))) if segundos else None
     if duracao and total:
         total = min(total, duracao)
     workflow, tipo = EDICOES["danca"]
     p = RenderPedido(conta_id=conta.id, workflow=workflow, comando="danca", tipo=tipo, prompt_solo_id="",
                      usuario_solo_id="", titulo=(texto or "dancinha")[:120], positivo=texto[:_CAMPOS_HISTORIA],
-                     duracao=duracao, video_total=total or duracao, canal=(canal or None) and canal[:16], modelo_id=modelo)
+                     duracao=duracao, video_total=total or duracao, canal=(canal or None) and canal[:16], modelo_id=modelo,
+                     base_id=escolhida.id if escolhida else None, seguinte=AVULSO if escolhida else None)
     db.add(p)
     db.flush()
     if not _guardar_ref(p, 1, base64.b64decode(video["base64"]), "video/mp4"):
