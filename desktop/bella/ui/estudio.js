@@ -145,6 +145,11 @@
       $("est-video-vazio").hidden = !!urlV;
       $("est-video-vazio").textContent = v ? (v.tem_arquivo ? "Baixando o vídeo…" : "O arquivo saiu do servidor; o PC continua pela cópia dele.") : "Nenhum vídeo base";
       $("est-video-id").textContent = v ? "#" + v.id + (v.video_total ? " · " + v.video_total + " s" : "") : "";
+      // o vídeo base atual também abre no editor (a mesma janela do visualizador)
+      const editar = $("est-video-editar");
+      editar.disabled = !urlV;
+      editar.title = !v ? "Não há vídeo base" : urlV ? "Abre o vídeo base no editor de duas trilhas (imagem e som)" : "O vídeo base ainda não está neste computador";
+      editar.onclick = () => { if (!urlV) return; video.pause(); abrirVisor(v, urlV); if (C.abrirEditor) C.abrirEditor("render:" + v.id); };
     }
   }
   function desenharFila() {

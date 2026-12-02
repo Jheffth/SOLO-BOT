@@ -97,7 +97,8 @@ Telegram e no WhatsApp continua igual.
 ### Editor de vídeo (duas trilhas)
 
 Mora **dentro do visualizador**: ao abrir um vídeo (nos Resultados ou na Galeria), o botão **Editar**, ao lado de
-“Continuar este vídeo”, transforma a mesma janela no editor; **Voltar** retorna à visualização.
+“Continuar este vídeo”, transforma a mesma janela no editor; **Voltar** retorna à visualização. O **vídeo base atual**
+do Estúdio também tem o seu botão **Editar**, ao lado do título “Vídeo base”.
 
 - **Projeto local e reabrível:** abrir um vídeo cria um projeto em `%LOCALAPPDATA%\Solo\Bella\editor`, com uma cópia
   do vídeo e duas trilhas, **imagem** e **som**. Cortar não altera arquivos: só a lista de trechos do projeto.

@@ -259,3 +259,5 @@
 .ed-alca.esq { border-radius: 6px 0 0 6px; } .ed-alca.dir { border-radius: 0 6px 6px 0; }
 .ed-clipe.imagem.escolhido { box-shadow: 0 0 0 2px var(--tinta); }
 .ed-som-painel span { color: var(--suave); font-size: 12px; flex: 1; min-width: 0; }
+.est-base-titulo { margin-top: 4px; }
+.est-base-titulo h4 { margin: 0; min-width: 0; }
