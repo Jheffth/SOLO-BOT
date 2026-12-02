@@ -344,7 +344,7 @@
   }
   const gerar = modo => {
     if (ocupado || !p || !espaco) return; parar(); ocupado = true; botoes(); resposta("");
-    C.enviar("editor_gerar", { trilha: espaco.trilha, a: espaco.a, texto: $("ed-gerar-texto").value, modo: modo, duracao: Number($("ed-gerar-dur").value), destino: C.onde ? C.onde.valor() : null });
+    C.enviar("editor_gerar", { trilha: espaco.trilha, a: espaco.a, texto: $("ed-gerar-texto").value, modo: modo, duracao: Number($("ed-gerar-dur").value), destino: C.onde ? C.onde.paraEnviar() : null, lugar: C.onde ? C.onde.valor() : null });
     $("ed-gerar-texto").value = ""; painelDoEspaco();
   };
   $("ed-gerar").onclick = () => gerar("ligar");

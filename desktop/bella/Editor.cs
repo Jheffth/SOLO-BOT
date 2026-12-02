@@ -640,7 +640,7 @@ namespace Bella {
                     case "editor_mover_som": Mudar(p=>Edicao.MoverSom(p,Vista.Inteiro(d,"i") ?? -1,Numero(d,"pos"),Vista.Inteiro(d,"trilha") ?? -1)); break;
                     case "editor_importar": await Importar(Numero(d,"t")); break;
                     case "editor_misturar": Mudar(p=>Edicao.Misturar(p,Vista.Inteiro(d,"i") ?? -1,Numero(d,"opacidade"))); break;
-                    case "editor_gerar": await GerarNoEspaco(Vista.Inteiro(d,"trilha") ?? 0,Numero(d,"a"),Vista.Texto(d,"texto"),Vista.Texto(d,"modo"),Vista.Inteiro(d,"duracao") ?? 0,Vista.Texto(d,"destino")); break;
+                    case "editor_gerar": await GerarNoEspaco(Vista.Inteiro(d,"trilha") ?? 0,Numero(d,"a"),Vista.Texto(d,"texto"),Vista.Texto(d,"modo"),Vista.Inteiro(d,"duracao") ?? 0,Vista.Texto(d,"destino"),Vista.Texto(d,"lugar")); break;
                     case "editor_imagem_espaco": await ImagemNoEspaco(Vista.Inteiro(d,"trilha") ?? 0,Numero(d,"a")); break;
                     case "editor_imagem_tirar": { int k=Vista.Inteiro(d,"trilha") ?? 0; double a=Numero(d,"a"); Mudar(p=>p.imagens.RemoveAll(x=>x.trilha==k && Math.Abs(x.a-a)<0.05)); break; }
                     case "editor_esquecer": { int id=Vista.Inteiro(d,"id") ?? 0; Mudar(p=>p.pendentes.RemoveAll(x=>x.id==id)); break; }
@@ -756,8 +756,9 @@ namespace Bella {
         /// usado nem trocado. Modos: ligar (do último quadro do trecho de antes ao primeiro do de depois), continuar (parte do
         /// último quadro do trecho de antes e a IA decide), estender (parte dele e faz o que o texto diz) e animar (anima a
         /// imagem carregada no espaço). O espaço fica marcado, e o trecho entra nele sozinho quando ficar pronto.</summary>
-        async Task GerarNoEspaco(int trilha,double a,string texto,string modo,int duracaoPedida,string destino=null) {
-            if(destino!="local" && destino!="nuvem") destino=null;       // vazio: o padrão da conta
+        async Task GerarNoEspaco(int trilha,double a,string texto,string modo,int duracaoPedida,string destino=null,string lugar=null) {
+            if(destino!="local" && destino!="nuvem") destino=null;       // vazio: o padrão da conta (a tela só manda quando difere dele)
+            if(lugar!="local" && lugar!="nuvem") lugar=destino;          // onde o trecho roda de fato, para a marca de nuvem
             if(atual==null) throw new InvalidOperationException("Abra um vídeo no editor antes.");
             if(ocupado) throw new InvalidOperationException("Espere a renderização terminar.");
             if(enviarTrecho==null) throw new InvalidOperationException("A geração não está disponível aqui.");
@@ -797,11 +798,11 @@ namespace Bella {
                 tela.Postar(new {tipo="editor_progresso",oque="Pedindo o trecho ao ComfyUI…",pct=-1.0});
                 int id=await enviarTrecho(primeiro,ultimo,texto,segundos,modo,destino);
                 if(id<=0) throw new InvalidOperationException("O servidor não aceitou o pedido do trecho.");
-                atual.pendentes.Add(new TrechoPendente { id=id, trilha=trilha, a=inicio, b=noFim ? inicio+segundos : e[1], texto=texto, modo=modo, destino=destino });
+                atual.pendentes.Add(new TrechoPendente { id=id, trilha=trilha, a=inicio, b=noFim ? inicio+segundos : e[1], texto=texto, modo=modo, destino=lugar });
                 Projetos.Salvar(atual); Postar();
                 string oque=modo=="ligar" ? "ele vai do último quadro do trecho de antes ao primeiro do de depois"
                     : modo=="animar" ? "ele anima a imagem carregada" : "ele parte do último quadro do trecho de antes";
-                tela.Postar(new {tipo="editor_resposta",ok=true,texto="Trecho #"+id+" na fila ("+segundos+" s"+(destino=="nuvem" ? ", na nuvem" : "")+"): "+oque+" e entra sozinho "+(noFim ? "no fim da linha" : "neste espaço")+" quando ficar pronto."});
+                tela.Postar(new {tipo="editor_resposta",ok=true,texto="Trecho #"+id+" na fila ("+segundos+" s"+(lugar=="nuvem" ? ", na nuvem" : "")+"): "+oque+" e entra sozinho "+(noFim ? "no fim da linha" : "neste espaço")+" quando ficar pronto."});
             } finally { ocupado=false; }
         }
         /// <summary>Carrega uma imagem do computador num espaço vazio: ela fica guardada no projeto para ser animada ali.</summary>

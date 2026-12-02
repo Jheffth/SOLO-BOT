@@ -39,7 +39,8 @@
     };
     const ouvintes = [];
     todos().forEach(seg => seg.querySelectorAll("button").forEach(b => b.onclick = () => { escolhido = b.dataset.destino; pintar(); }));
-    return { valor: valor, padrao: () => padrao, aoMudar: f => ouvintes.push(f),
+    // o que vai no pedido: nada quando é o padrão da conta (o servidor já sabe; e um servidor antigo recusa o campo)
+    return { valor: valor, padrao: () => padrao, paraEnviar: () => valor() === padrao ? null : valor(), aoMudar: f => ouvintes.push(f),
              doServidor: novo => { if (novo !== "local" && novo !== "nuvem") return; if (novo !== padrao) escolhido = null; padrao = novo; pintar(); } };
   })();
   C.onde = onde;
@@ -414,7 +415,7 @@
     $("est-pessoa-enviar").onclick = () => {
       if (!temPessoa || esperando) return;
       esperando = "pessoa"; atualizarBotoes(); resposta("Preparando a pessoa… a IA descreve a foto antes de entrar na fila.", "espera");
-      C.enviar("estudio_pessoa", { texto: $("est-pessoa-texto").value.trim(), destino: onde.valor() });
+      C.enviar("estudio_pessoa", { texto: $("est-pessoa-texto").value.trim(), destino: onde.paraEnviar() });
     };
     $("est-texto").addEventListener("input", atualizarBotoes);
     $("est-dur").addEventListener("input", duracao);
@@ -425,7 +426,7 @@
     $("est-form-origem").onchange = atualizarForm; $("est-form-dur").addEventListener("input", atualizarForm);
     $("est-form-enviar").onclick = () => {
       const a = formAcao; if (!a || esperando || bloqueado) return;
-      const msg = { origem: $("est-form-origem").value, texto: a.pede.texto === "nao" ? "" : $("est-texto").value.trim(), duracao: a.duracao ? Number($("est-form-dur").value) : null, destino: onde.valor() };
+      const msg = { origem: $("est-form-origem").value, texto: a.pede.texto === "nao" ? "" : $("est-texto").value.trim(), duracao: a.duracao ? Number($("est-form-dur").value) : null, destino: onde.paraEnviar() };
       esperando = a.id; atualizarBotoes(); resposta("Enviando o arquivo… pode levar um minuto.", "espera");
       if (a.como === "danca") C.enviar("estudio_danca", msg); else C.enviar("estudio_workflow", Object.assign(msg, { workflow: a.workflow }));
     };
@@ -438,7 +439,7 @@
       if (EXIGE_TEXTO[comando] && !texto) { $("est-texto").focus(); return resposta("Escreva o que deve acontecer. Ex.: " + (comando === "fotoedit" ? "sentada no balcão da cozinha" : "ela vira de costas, a câmera não se move"), "erro"); }
       esperando = comando; atualizarBotoes();
       resposta(comando === "continuar" || comando === "corte" ? "A IA está escrevendo o próximo trecho… pode levar até um minuto." : "Enviando para a fila…", "espera");
-      C.enviar("estudio_acao", { comando: comando, texto: texto, duracao: SEM_DURACAO[comando] ? null : Number($("est-dur").value), destino: onde.valor() });
+      C.enviar("estudio_acao", { comando: comando, texto: texto, duracao: SEM_DURACAO[comando] ? null : Number($("est-dur").value), destino: onde.paraEnviar() });
     });
     $("est-pasta").onclick = () => C.enviar("midia_pasta", {});
     document.querySelectorAll("[data-est-aba]").forEach(b => b.onclick = () => {

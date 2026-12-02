@@ -254,7 +254,7 @@
     const animar = modos[de.id] === "animar";
     enviando = true; ajustarCaixa();
     resposta(animar ? "Preparando a animação…" : "Preparando a edição… a IA lê o prompt antes de entrar na fila.", "espera");
-    C.enviar("criar_gerar", { texto: t, origem: de.id, animar: animar, duracao: Number($("fio-dur").value), reenviar: !de.tem_arquivo, destino: C.onde ? C.onde.valor() : null });
+    C.enviar("criar_gerar", { texto: t, origem: de.id, animar: animar, duracao: Number($("fio-dur").value), reenviar: !de.tem_arquivo, destino: C.onde ? C.onde.paraEnviar() : null });
   };
   function atualizarNovo() { $("criar-enviar").disabled = enviando || !$("criar-texto").value.trim(); }
   function mostrarAba(nome) {
@@ -269,7 +269,7 @@
     e.preventDefault();
     const t = $("criar-texto").value.trim(); if (!t || enviando) return;
     enviando = true; atualizarNovo(); resposta("Enviando para a fila…", "espera");
-    C.enviar("criar_gerar", { texto: t, origem: 0, animar: false, destino: C.onde ? C.onde.valor() : null });
+    C.enviar("criar_gerar", { texto: t, origem: 0, animar: false, destino: C.onde ? C.onde.paraEnviar() : null });
   };
   $("criar-anexar").onclick = () => C.enviar("criar_escolher");
   $("criar-mais").onclick = () => listar(true);
