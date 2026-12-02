@@ -214,7 +214,7 @@
       "titulo": "Editor de vídeo com 2 trilhas (imagem e som) dentro do visualizador",
       "descricao": "Ordem sugerida: depois da 41 e antes da 40 (o lipsync depende da instalação do MuseTalk). O editor mora DENTRO do visualizador que já existe (a janela que abre ao clicar num vídeo dos Resultados ou da Galeria): botão Editar ao lado de Continuar este vídeo transforma a mesma janela no editor (player em cima, trilhas de imagem e de som embaixo, botões Cortar, Mandar para a base e Exportar) e Voltar retorna à visualização; fotos não mudam. Projeto de edição local, salvo no PC e reabrível. Cortar trechos da imagem, do som ou dos dois de forma independente (marcar início/fim e remover; aparar início e fim); mover o clipe de som; prévia com as duas trilhas. Mandar para a base: renderiza só a imagem editada e envia como vídeo base pela rota que já existe; o som do projeto fica guardado. Quando a continuação voltar (vídeo anterior + trecho novo), o editor pega só o trecho novo pela diferença do video_total e o encaixa no fim da trilha de imagem; o som gerado desse trecho entra como clipe separado (apagar, silenciar ou baixar o volume). Exportar: junta imagem e som num .mp4 (recodificando só o necessário) e salva na pasta do Camarim/Galeria. FFmpeg empacotado com o app (build LGPL, registrar no TERCEIROS.md); tudo local, sem GPU e sem servidor. Nenhuma página, aba ou seção nova.",
       "responsavel": "Claude",
-      "status": "pendente"
+      "status": "feito"
     },
     {
       "id": 17,

@@ -84,6 +84,37 @@ Tudo o que chega é copiado para `%USERPROFILE%\Pictures\Solo Camarim\AAAA-MM-DD
 resultados antigos. Com o app em segundo plano, o Windows avisa quando um resultado fica pronto. A entrega no
 Telegram e no WhatsApp continua igual.
 
+### Importar mídia de fora
+
+- **Importar vídeo/foto** (no topo dos Resultados do Estúdio e na barra da Galeria): copia o original (arquivo do
+  Higgsfield, do celular etc.) para `%USERPROFILE%\Pictures\Solo Camarim\Importados` e o mostra na Galeria e no topo
+  dos Resultados, com o selo IMPORTADO. Dali dá para **Usar como base** (foto, ou vídeo `.mp4` de até 50 MB),
+  **Modificar no Criar** (foto) e **Editar** (vídeo `.mp4`). Nada sobe ao servidor até você pedir.
+- **Colar link do Instagram:** abre o saveclip.app numa janela do Camarim (perfil separado do aplicativo). O link vai
+  para a área de transferência; você baixa no site como sempre, e o que chegar de foto ou vídeo entra sozinho na
+  Galeria. O Camarim não lê o Instagram: só recebe o arquivo que o site entrega.
+
+### Editor de vídeo (duas trilhas)
+
+Mora **dentro do visualizador**: ao abrir um vídeo (nos Resultados ou na Galeria), o botão **Editar**, ao lado de
+“Continuar este vídeo”, transforma a mesma janela no editor; **Voltar** retorna à visualização.
+
+- **Projeto local e reabrível:** abrir um vídeo cria um projeto em `%LOCALAPPDATA%\Solo\Bella\editor`, com uma cópia
+  do vídeo e duas trilhas, **imagem** e **som**. Cortar não altera arquivos: só a lista de trechos do projeto.
+- **Cortar:** pare no ponto, **Marcar início** e **Marcar fim** (teclas I e O), escolha Imagem, Som ou os dois e
+  **Cortar**. **Aparar início** e **Aparar fim** removem o que vem antes ou depois do ponto atual. **Desfazer** volta.
+- **Som:** arraste um clipe de som para movê-lo na linha do tempo; clique nele para mudar o volume, silenciar ou apagar.
+- **Prévia:** Tocar (Espaço) toca as duas trilhas juntas; as setas andam quadro a quadro (com Shift, 1 s).
+- **Mandar para a base:** renderiza só a imagem editada e a envia como vídeo base do Estúdio. O som do projeto fica
+  guardado, intocado.
+- **Continuação:** quando o `/continuar` (ou o `/estender`) ficar pronto, o vídeo que volta é o anterior mais o trecho
+  novo; o editor encaixa só o trecho novo no fim da imagem, e o som gerado dele vira um clipe separado, que dá para
+  apagar, silenciar ou baixar.
+- **Exportar:** junta a imagem e o som do projeto num `.mp4` na pasta `Importados` (aparece na Galeria). Se a imagem
+  não foi cortada, ela é copiada sem recodificar; se foi, é recodificada em H.264 com taxa bem acima da original.
+- Usa o **FFmpeg** que vai no pacote (`ffmpegfmpeg.exe`, build LGPL; ver `TERCEIROS.md`). Tudo local, sem GPU e sem
+  servidor: o servidor só recebe a base. Por enquanto abre vídeos `.mp4`.
+
 ### Vozes
 
 Lista as vozes do VoiceStudio e mostra a que está em uso. **Usar** troca a voz, **Testar** toca uma frase (sem
