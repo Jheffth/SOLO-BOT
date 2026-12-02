@@ -30,6 +30,9 @@ namespace Bella {
                 try {ProgramasTestes.WordReal(); File.WriteAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"word-self-test.txt"),"OK"); return 0;}
                 catch(Exception e) {File.WriteAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"word-self-test.txt"),e.ToString()); return 1;}
             }
+            if(args.Contains("--icone")) {      // o Compilar.ps1 pede o ícone do .exe (o espelho de camarim) e recompila com ele
+                try { Visual.SalvarIco(args[Array.IndexOf(args,"--icone")+1]); return 0; } catch { return 1; }
+            }
             if(args.Contains("--self-test")) {
                 try { SelfTest.Run(); File.WriteAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"self-test.txt"),"OK"); return 0; }
                 catch(Exception e) { File.WriteAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"self-test.txt"),e.ToString()); return 1; }
@@ -38,30 +41,30 @@ namespace Bella {
             try { SetProcessDPIAware(); } catch { }
             bool created;
             using(var instance=new Mutex(true,@"Local\SoloBellaDesktop",out created)) {
-                if(!created) { MessageBox.Show("A Bella já está perto do relógio. Abra pelo ícone.","Bella"); return 0; }
+                if(!created) { MessageBox.Show("O Solo Camarim já está aberto, perto do relógio. Abra pelo ícone.","Solo Camarim"); return 0; }
                 Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
                 if(!TemWebView2()) return 1;
                 try {
                     Application.Run(new Janela(args.Contains("--minimized")));
-                } catch(Exception e) { MessageBox.Show("Não consegui abrir a Bella: "+e.Message,"Bella"); return 1; }
+                } catch(Exception e) { MessageBox.Show("Não consegui abrir o Solo Camarim: "+e.Message,"Solo Camarim"); return 1; }
             }
             return 0;
         }
 
-        // A tela da Bella é desenhada pelo Microsoft Edge WebView2. Ele já vem no Windows 11 e
+        // A tela do Camarim é desenhada pelo Microsoft Edge WebView2. Ele já vem no Windows 11 e
         // na maioria dos Windows 10; se faltar, mostramos de onde baixar (página oficial da Microsoft).
         static bool TemWebView2() {
             string versao=null;
             try { versao=CoreWebView2Environment.GetAvailableBrowserVersionString(); }
             catch(WebView2RuntimeNotFoundException) { versao=null; }
             catch(DllNotFoundException) {
-                MessageBox.Show("Faltam arquivos da Bella (WebView2Loader.dll). Extraia o ZIP inteiro numa pasta e abra o Bella.exe de lá.","Bella",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+                MessageBox.Show("Faltam arquivos do Solo Camarim (WebView2Loader.dll). Extraia o ZIP inteiro numa pasta e abra o Camarim.exe de lá.","Solo Camarim",MessageBoxButtons.OK,MessageBoxIcon.Warning);
                 return false;
             }
             catch(Exception) { versao=null; }
             if(!String.IsNullOrEmpty(versao)) return true;
-            var r=MessageBox.Show("A Bella usa o Microsoft Edge WebView2 para desenhar a tela, e ele não está instalado neste computador.\n\n"
-                +"É gratuito e da própria Microsoft. Abrir a página de download agora?","Bella",MessageBoxButtons.YesNo,MessageBoxIcon.Information);
+            var r=MessageBox.Show("O Solo Camarim usa o Microsoft Edge WebView2 para desenhar a tela, e ele não está instalado neste computador.\n\n"
+                +"É gratuito e da própria Microsoft. Abrir a página de download agora?","Solo Camarim",MessageBoxButtons.YesNo,MessageBoxIcon.Information);
             if(r==DialogResult.Yes) { try { System.Diagnostics.Process.Start(BaixarWebView2); } catch { } }
             return false;
         }
@@ -71,6 +74,7 @@ namespace Bella {
         static void Check(bool condition,string name) { if(!condition) throw new Exception(name); }
         public static void Run() {
             PerfilModelsTestes.Run();
+            CamarimTestes.Run(AppDomain.CurrentDomain.BaseDirectory);
             AnexoTestes.Run();
             PastasTestes.Run(AppDomain.CurrentDomain.BaseDirectory); ArquivosLivresTestes.Run(AppDomain.CurrentDomain.BaseDirectory);
             ImagensTestes.Run(AppDomain.CurrentDomain.BaseDirectory);

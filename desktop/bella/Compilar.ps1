@@ -2,7 +2,8 @@ param([switch]$SemDownload, [switch]$PrepararAtualizacao)
 $ErrorActionPreference = 'Stop'
 $raizBella = $PSScriptRoot
 $cacheBella = Join-Path $raizBella '.cache'
-$saidaBella = Join-Path $raizBella $(if ($PrepararAtualizacao) { 'dist\atualizacao\Bella' } else { 'dist\Bella' })
+# O app se chama Solo Camarim (Camarim.exe). A pasta do código (desktop/bella) e a pasta de dados não mudaram.
+$saidaBella = Join-Path $raizBella $(if ($PrepararAtualizacao) { 'dist\atualizacao\Camarim' } else { 'dist\Camarim' })
 New-Item -ItemType Directory -Force -Path $cacheBella, $saidaBella | Out-Null
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
@@ -25,7 +26,7 @@ Get-ChildItem -LiteralPath (Join-Path $cacheBella 'motor\vosk-win64-0.3.45') -Fi
 New-Item -ItemType Directory -Force -Path (Join-Path $saidaBella 'modelo') | Out-Null
 Get-ChildItem -LiteralPath (Join-Path $cacheBella 'modelo\vosk-model-small-pt-0.3') | Copy-Item -Destination (Join-Path $saidaBella 'modelo') -Recurse -Force
 
-# WebView2 (desenha a tela da Bella). Pacote oficial da Microsoft no NuGet. Em vez de fixar
+# WebView2 (desenha a tela do Camarim). Pacote oficial da Microsoft no NuGet. Em vez de fixar
 # o SHA256, cada DLL precisa ter assinatura digital válida da própria Microsoft.
 $versaoWebView2 = '1.0.2903.40'
 $pacoteWebView2 = Join-Path $cacheBella "webview2-$versaoWebView2.zip"
@@ -50,7 +51,7 @@ $formsWebView2 = Obter-DllWebView2 '*\lib\net4*' 'Microsoft.Web.WebView2.WinForm
 $loaderWebView2 = Obter-DllWebView2 '*\runtimes\win-x64\native\*' 'WebView2Loader.dll'
 Copy-Item -LiteralPath $coreWebView2, $formsWebView2, $loaderWebView2 -Destination $saidaBella -Force
 
-# A tela (HTML/CSS/JS) vai inteira, ao lado do Bella.exe.
+# A tela (HTML/CSS/JS) vai inteira, ao lado do Camarim.exe.
 $uiSaida = Join-Path $saidaBella 'ui'
 if (Test-Path -LiteralPath $uiSaida) {
     $uiEsperada = [IO.Path]::GetFullPath((Join-Path $saidaBella 'ui'))
@@ -62,12 +63,23 @@ Copy-Item -LiteralPath (Join-Path $raizBella 'ui') -Destination $uiSaida -Recurs
 Copy-Item -LiteralPath (Join-Path $raizBella 'avatar') -Destination $saidaBella -Recurse -Force
 
 $compiladorBella = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-if (-not (Test-Path -LiteralPath $compiladorBella)) { throw 'A Bella precisa de Windows 64 bits com .NET Framework 4.8.' }
+if (-not (Test-Path -LiteralPath $compiladorBella)) { throw 'O Solo Camarim precisa de Windows 64 bits com .NET Framework 4.8.' }
 $fontesBella = (Get-ChildItem -LiteralPath $raizBella -Filter '*.cs').FullName
 $falaBella = Get-ChildItem -LiteralPath (Join-Path $env:WINDIR 'Microsoft.NET\assembly\GAC_MSIL\System.Speech') -Recurse -Filter System.Speech.dll | Select-Object -First 1
 if ($null -eq $falaBella) { throw 'O componente de voz do .NET Framework não está disponível.' }
-& $compiladorBella /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Net.Http.dll /r:System.Web.Extensions.dll /r:System.Security.dll /r:Microsoft.CSharp.dll /r:Microsoft.VisualBasic.dll "/r:$($falaBella.FullName)" "/r:$coreWebView2" "/r:$formsWebView2" "/out:$saidaBella\Bella.exe" $fontesBella
-if ($LASTEXITCODE -ne 0) { throw 'Erro ao compilar a Bella.' }
+$exeCamarim = Join-Path $saidaBella 'Camarim.exe'
+function Compilar-Camarim($icone) {
+    $opcoes = @('/nologo','/target:winexe','/platform:x64','/optimize+','/codepage:65001','/r:System.Windows.Forms.dll','/r:System.Drawing.dll','/r:System.Net.Http.dll','/r:System.Web.Extensions.dll','/r:System.Security.dll','/r:Microsoft.CSharp.dll','/r:Microsoft.VisualBasic.dll',"/r:$($falaBella.FullName)","/r:$coreWebView2","/r:$formsWebView2","/out:$exeCamarim")
+    if ($icone) { $opcoes += "/win32icon:$icone" }
+    & $compiladorBella @opcoes $fontesBella
+    if ($LASTEXITCODE -ne 0) { throw 'Erro ao compilar o Solo Camarim.' }
+}
+# Duas passadas: a primeira desenha o ícone (o espelho de camarim, feito em código); a segunda põe o ícone no .exe.
+Compilar-Camarim $null
+$iconeCamarim = Join-Path $cacheBella 'camarim.ico'
+$desenhoCamarim = Start-Process -FilePath $exeCamarim -ArgumentList '--icone',"`"$iconeCamarim`"" -WorkingDirectory $saidaBella -WindowStyle Hidden -Wait -PassThru
+if ($desenhoCamarim.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $iconeCamarim)) { throw 'Não consegui desenhar o ícone do Solo Camarim.' }
+Compilar-Camarim $iconeCamarim
 Copy-Item -LiteralPath (Join-Path $raizBella 'LEIA-ME.md'), (Join-Path $raizBella 'TERCEIROS.md') -Destination $saidaBella -Force
 $licencasBella = Join-Path $saidaBella 'licencas'
 New-Item -ItemType Directory -Force -Path $licencasBella | Out-Null
@@ -79,8 +91,8 @@ foreach ($licencaBella in @(
     $arquivoLicenca = Join-Path $licencasBella $licencaBella[0]
     if (-not (Test-Path -LiteralPath $arquivoLicenca)) { Invoke-WebRequest -Uri $licencaBella[1] -OutFile $arquivoLicenca -UseBasicParsing }
 }
-$testeBella = Start-Process -FilePath (Join-Path $saidaBella 'Bella.exe') -ArgumentList '--self-test' -WorkingDirectory $saidaBella -WindowStyle Hidden -Wait -PassThru
-if ($testeBella.ExitCode -ne 0) { Get-Content -LiteralPath (Join-Path $saidaBella 'self-test.txt'); throw 'O teste interno da Bella falhou.' }
+$testeBella = Start-Process -FilePath $exeCamarim -ArgumentList '--self-test' -WorkingDirectory $saidaBella -WindowStyle Hidden -Wait -PassThru
+if ($testeBella.ExitCode -ne 0) { Get-Content -LiteralPath (Join-Path $saidaBella 'self-test.txt'); throw 'O teste interno do Solo Camarim falhou.' }
 Remove-Item -LiteralPath (Join-Path $saidaBella 'self-test.txt')
-Compress-Archive -Path $saidaBella -DestinationPath (Join-Path $raizBella 'dist\Bella-Windows.zip') -Force
-Write-Output "Bella compilada e testada: $saidaBella\Bella.exe"
+Compress-Archive -Path $saidaBella -DestinationPath (Join-Path $raizBella 'dist\Camarim-Windows.zip') -Force
+Write-Output "Solo Camarim compilado e testado: $exeCamarim"

@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self'; script-src 'self'; connect-src 'none'; media-src 'self' data: blob:">
-<title>Bella</title>
+<title>Solo Camarim</title>
 <link rel="stylesheet" href="bella.css">
 </head>
 <body>
 
-<!-- ═════════════ MINI-BELLA (janela flutuante) ═════════════ -->
+<!-- ═════════════ MINI JANELA (flutuante) ═════════════ -->
 <section id="mini" class="mini" hidden>
   <div class="mini-av" data-avatar="pequeno"></div>
   <div class="mini-tx">
@@ -20,24 +20,31 @@
 
 <!-- ═════════════ JANELA PRINCIPAL ═════════════ -->
 <main id="app" class="app" hidden>
+  <nav class="nav" id="nav" aria-label="Seções do Camarim">
+    <div class="nav-marca" title="Solo Camarim"><svg viewBox="0 0 24 24"><rect x="6.5" y="4.5" width="11" height="12.5" rx="2"/><path d="M9 21h6M12 17v4"/><circle cx="3.6" cy="6" r=".9"/><circle cx="3.6" cy="10.8" r=".9"/><circle cx="3.6" cy="15.6" r=".9"/><circle cx="20.4" cy="6" r=".9"/><circle cx="20.4" cy="10.8" r=".9"/><circle cx="20.4" cy="15.6" r=".9"/></svg><b>Camarim</b></div>
+    <button class="nav-item" type="button" data-pagina="conversa" aria-controls="pg-conversa" title="Conversa"><svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/></svg><span>Conversa</span></button>
+    <button class="nav-item" type="button" data-pagina="estudio" aria-controls="pg-estudio" title="Estúdio"><svg viewBox="0 0 24 24"><rect x="3" y="9" width="18" height="11" rx="2"/><path d="M3 9l1.2-4 16.3 2.2L21 9M8 5.6l1.6 3.4M13 6.3l1.6 2.7"/></svg><span>Estúdio</span></button>
+    <button class="nav-item" type="button" data-pagina="prompts" aria-controls="pg-prompts" title="Prompts"><svg viewBox="0 0 24 24"><path d="M5 19 16 8M14 6l4 4M18 2.5v3M16.5 4h3M7 4v2M6 5h2M19 14v2M18 15h2"/></svg><span>Prompts</span></button>
+    <button class="nav-item" type="button" data-pagina="galeria" aria-controls="pg-galeria" title="Galeria"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8" cy="8" r="1.5"/><path d="m3 17 6-6 4 4 3-3 5 5"/></svg><span>Galeria</span></button>
+    <button class="nav-item" type="button" data-pagina="vozes" aria-controls="pg-vozes" title="Vozes"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg><span>Vozes</span></button>
+    <button class="nav-item" type="button" data-pagina="comandos" aria-controls="pg-comandos" title="Comandos"><svg viewBox="0 0 24 24"><path d="M13 3 5 13h6l-1 8 8-10h-6l1-8Z"/></svg><span>Comandos</span></button>
+    <button class="nav-item" type="button" data-pagina="config" aria-controls="pg-config" title="Configurações"><svg viewBox="0 0 24 24"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg><span>Configurações</span></button>
+  </nav>
+  <div class="paginas" id="paginas">
 
+  <section class="pagina pg-conversa" id="pg-conversa" data-pagina="conversa" aria-label="Conversa">
   <header class="topo">
     <button class="chip-estado" id="chip-escuta" type="button" title="Ligar ou pausar a escuta">
       <i></i><span id="chip-texto">Escuta pausada</span>
     </button>
     <div class="topo-acoes">
       <span class="modo-conversa" id="modo-conversa" hidden>Safada · Grok</span>
-      <button class="icobtn" id="btn-imagens" type="button" title="Imagens" aria-label="Abrir painel de imagens" aria-controls="galeria-imagens" aria-expanded="false"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8" cy="8" r="1.5"/><path d="m3 17 6-6 4 4 3-3 5 5"/></svg></button>
-      <button class="btn" id="btn-comandos" type="button" title="Cadastrar comandos para abrir pastas">Comandos</button>
       <button class="icobtn" id="btn-parar" type="button" title="Interromper voz" hidden>
         <svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2.5"/></svg>
       </button>
-      <button class="icobtn" id="btn-config" type="button" title="Configurações">
-        <svg viewBox="0 0 24 24"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>
-      </button>
     </div>
   </header>
-
+  <div class="conversa-grade">
   <section class="palco" id="palco">
     <div class="presenca" id="presenca" data-modo="pausada">
       <div class="halo"></div>
@@ -52,7 +59,7 @@
     <div class="onda" id="onda" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
     <p class="estado" id="estado"><b>Escuta pausada</b> · Ctrl + Alt + B para falar</p>
   </section>
-
+  <div class="conversa-coluna">
   <section class="conversa" id="conversa" aria-live="polite"></section>
 
   <form class="compositor" id="compositor" autocomplete="off">
@@ -76,15 +83,18 @@
       <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>
     </button>
   </form>
-  <!-- Ferramentas laterais: recolhível, fica na borda direita da janela -->
-  <button class="lateral-aba" id="lateral-aba" type="button" aria-controls="lateral" aria-expanded="false" title="Ferramentas">
-    <svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg><span>Ferramentas</span>
-  </button>
-  <aside class="lateral" id="lateral" aria-label="Ferramentas" aria-hidden="true">
-    <header class="lateral-topo">
-      <b>Ferramentas</b>
-      <button class="icobtn" id="lateral-fechar" type="button" title="Recolher" aria-label="Recolher as ferramentas"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
-    </header>
+  <p class="rodape"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>A escuta de espera fica no seu computador</p>
+  </div>
+  </div>
+  </section>
+
+  <section class="pagina pg-estudio" id="pg-estudio" data-pagina="estudio" aria-label="Estúdio" hidden>
+    <header class="pagina-topo"><div><h2>Estúdio</h2><p>Fotos e vídeos das modelos pelo Solo Render.</p></div></header>
+    <div class="pagina-corpo" id="estudio-corpo"><p class="em-breve">O Estúdio está sendo montado.</p></div>
+  </section>
+
+  <section class="pagina pg-prompts lateral" id="lateral" data-pagina="prompts" aria-label="Prompts" hidden>
+    <header class="pagina-topo"><div><h2>Prompts</h2><p>Referência, frames de vídeo, criativo, atalhos e a montagem do pedido. Tudo vai para a Conversa.</p></div></header>
     <div class="lateral-corpo" id="lateral-corpo">
     <section class="ferramenta" id="ferr-ref">
       <h3>Imagem de referência</h3>
@@ -210,12 +220,13 @@
         <button class="btn" id="montar-limpar" type="button">Limpar</button>
       </div>
     </footer>
-  </aside>
-  <p class="rodape"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>A escuta de espera fica no seu computador</p>
+  </section>
 
-  <!-- ─── Configurações ─── -->
-  <aside class="galeria-imagens" id="galeria-imagens" hidden aria-labelledby="imagens-titulo">
-    <header class="galeria-topo"><h2 id="imagens-titulo">Imagens <small>Grok Imagine</small></h2><button class="btn" id="imagens-fechar" type="button" aria-label="Recolher painel de imagens">Recolher</button></header>
+  <section class="pagina pg-galeria" id="pg-galeria" data-pagina="galeria" aria-label="Galeria" hidden>
+    <header class="pagina-topo"><div><h2>Galeria</h2><p>Tudo que foi criado: as imagens do Grok Imagine e os resultados do Solo Render.</p></div></header>
+    <div class="pagina-corpo">
+    <div class="galeria-imagens" id="galeria-imagens" aria-labelledby="imagens-titulo">
+    <h3 class="bloco-titulo" id="imagens-titulo">Imagens <small>Grok Imagine</small></h3>
     <form id="imagens-form" class="imagens-form">
       <label for="imagem-prompt">O que vamos criar?</label>
       <textarea id="imagem-prompt" maxlength="1800" rows="3" placeholder="Uma cidade futurista ao pôr do sol…" required></textarea>
@@ -224,22 +235,69 @@
     </form>
     <p id="imagens-status" class="imagens-status" role="status">As últimas seis imagens ficam aqui, fora da conversa.</p>
     <div id="imagens-lista" class="imagens-lista"><p class="ajuda">Sua galeria ainda está vazia.</p></div>
-  </aside>
+    </div>
+    <div id="galeria-render"></div>
+    </div>
+  </section>
 
-  <div class="veu" id="veu" hidden></div>
-  <aside class="gaveta" id="gaveta" aria-hidden="true">
-    <header class="gaveta-topo">
-      <h2 id="gaveta-titulo">Configurações</h2>
-      <button class="icobtn" id="btn-fechar-config" type="button" title="Fechar">
-        <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
-      </button>
-    </header>
-    <nav class="abas-config" role="tablist" aria-label="Preferências da Bella">
-      <button id="aba-geral" type="button" role="tab" aria-selected="true" aria-controls="cfg-geral" data-aba="geral">Configurações</button>
-      <button id="aba-comandos" type="button" role="tab" aria-selected="false" aria-controls="cfg-comandos" data-aba="comandos">Comandos</button>
-    </nav>
-    <div class="gaveta-corpo">
-      <div id="cfg-geral" role="tabpanel" aria-labelledby="aba-geral">
+  <section class="pagina pg-vozes" id="pg-vozes" data-pagina="vozes" aria-label="Vozes" hidden>
+    <header class="pagina-topo"><div><h2>Vozes</h2><p>As vozes do VoiceStudio: usar, testar, apagar e clonar uma voz nova.</p></div></header>
+    <div class="pagina-corpo" id="vozes-corpo"><p class="em-breve">As Vozes estão sendo montadas.</p></div>
+  </section>
+
+  <section class="pagina pg-comandos" id="pg-comandos" data-pagina="comandos" aria-label="Comandos" hidden>
+    <header class="pagina-topo"><div><h2>Comandos</h2><p>Suas automações: frases que abrem pastas, sites, pesquisas e programas.</p></div></header>
+    <div class="pagina-corpo colunas">
+      <div id="cfg-comandos">
+        <section class="grupo">
+          <h3>Minhas automações</h3>
+          <p class="ajuda">Escolha uma ação e o que você quer dizer. Funciona por voz ou texto e fica salvo neste computador.</p>
+          <form id="form-comando" autocomplete="off">
+            <label class="campo"><span>Tipo de ação</span>
+              <select id="comando-tipo">
+                <option value="pasta">Abrir pasta</option><option value="site">Abrir site</option>
+                <option value="google">Pesquisar no Google</option><option value="youtube">Buscar vídeos no YouTube</option>
+                <option value="maps">Buscar lugares no Maps</option>
+                <option value="word">Microsoft Word — abrir, ditar ou criar texto</option>
+                <option value="programa">Abrir outro programa instalado</option>
+              </select>
+            </label>
+            <label class="campo"><span>Frase do comando</span>
+              <input id="comando-frase" maxlength="200" required placeholder="Abrir minha pasta de Projetos">
+            </label>
+            <label class="campo" id="campo-comando-caminho"><span id="rotulo-comando-caminho">Caminho da pasta</span>
+              <input id="comando-caminho" required placeholder="C:\JEFFERSON\PROJETOS" spellcheck="false">
+            </label>
+            <div class="botoes" id="campo-comando-pasta"><button class="btn" id="btn-comando-pasta" type="button">Escolher pasta</button></div>
+            <div class="botoes" id="campo-comando-programa" hidden><button class="btn" id="btn-comando-programa" type="button">Escolher programa</button></div>
+            <div id="campo-comando-pesquisa" hidden>
+              <label class="linha"><span>Usar o assunto que eu disser</span><input id="comando-variavel" class="sw" type="checkbox" checked></label>
+              <label class="campo" id="campo-comando-termo" hidden><span>Assunto fixo</span><input id="comando-termo" maxlength="500" placeholder="Escrita criativa"></label>
+            </div>
+            <p class="ajuda" id="ajuda-comando">O comando abre somente a pasta cadastrada. Para buscar ou alterar arquivos nela, adicione também o acesso nas Configurações.</p>
+            <div class="botoes">
+              <button class="btn pri" id="btn-comando-salvar" type="submit">Salvar comando</button>
+              <button class="btn" id="btn-comando-cancelar" type="button" hidden>Cancelar edição</button>
+            </div>
+          </form>
+        </section>
+        <section class="grupo">
+          <h3>Modelos prontos</h3>
+          <p class="ajuda">Escolha um exemplo, ajuste os campos e salve. As pesquisas básicas já funcionam: “Pesquisar sobre escrita criativa”, “Pesquisar no YouTube sobre escrita” e “Pesquisar no Maps sobre cafeterias”.</p>
+          <div id="modelos-comandos" class="modelos-comandos"></div>
+        </section>
+        <section class="grupo">
+          <h3>Comandos salvos</h3>
+          <div id="lista-comandos" class="lista-comandos"></div>
+        </section>
+      </div>
+    </div>
+  </section>
+
+  <section class="pagina pg-config" id="pg-config" data-pagina="config" aria-label="Configurações" hidden>
+    <header class="pagina-topo"><div><h2>Configurações</h2><p>Aparência, conversa, escuta, conexão e os arquivos deste computador.</p></div></header>
+    <div class="pagina-corpo colunas">
+      <div id="cfg-geral">
       <section class="grupo">
         <h3>Aparência</h3>
         <label class="linha"><span>Avatar animado<small>Sincroniza a foto com a voz. Gera localmente antes de falar e pode levar cerca de um minuto. Falas de até 30 segundos.</small></span><input type="checkbox" class="sw" id="cfg-avatar"></label>
@@ -333,54 +391,13 @@
           <dt id="atalho-fala-tecla">Ctrl + Alt + B</dt><dd id="atalho-fala-dica">fala sem dizer o nome</dd>
           <dt>“dois”, “sim”</dt><dd>responde a uma lista ou confirmação</dd>
         </dl>
-        <button class="btn perigo" id="btn-sair" type="button">Encerrar a Bella</button>
+        <button class="btn perigo" id="btn-sair" type="button">Encerrar o Camarim</button>
       </section>
       </div>
-      <div id="cfg-comandos" role="tabpanel" aria-labelledby="aba-comandos" hidden>
-        <section class="grupo">
-          <h3>Minhas automações</h3>
-          <p class="ajuda">Escolha uma ação e o que você quer dizer. Funciona por voz ou texto e fica salvo neste computador.</p>
-          <form id="form-comando" autocomplete="off">
-            <label class="campo"><span>Tipo de ação</span>
-              <select id="comando-tipo">
-                <option value="pasta">Abrir pasta</option><option value="site">Abrir site</option>
-                <option value="google">Pesquisar no Google</option><option value="youtube">Buscar vídeos no YouTube</option>
-                <option value="maps">Buscar lugares no Maps</option>
-                <option value="word">Microsoft Word — abrir, ditar ou criar texto</option>
-                <option value="programa">Abrir outro programa instalado</option>
-              </select>
-            </label>
-            <label class="campo"><span>Frase do comando</span>
-              <input id="comando-frase" maxlength="200" required placeholder="Abrir minha pasta de Projetos">
-            </label>
-            <label class="campo" id="campo-comando-caminho"><span id="rotulo-comando-caminho">Caminho da pasta</span>
-              <input id="comando-caminho" required placeholder="C:\JEFFERSON\PROJETOS" spellcheck="false">
-            </label>
-            <div class="botoes" id="campo-comando-pasta"><button class="btn" id="btn-comando-pasta" type="button">Escolher pasta</button></div>
-            <div class="botoes" id="campo-comando-programa" hidden><button class="btn" id="btn-comando-programa" type="button">Escolher programa</button></div>
-            <div id="campo-comando-pesquisa" hidden>
-              <label class="linha"><span>Usar o assunto que eu disser</span><input id="comando-variavel" class="sw" type="checkbox" checked></label>
-              <label class="campo" id="campo-comando-termo" hidden><span>Assunto fixo</span><input id="comando-termo" maxlength="500" placeholder="Escrita criativa"></label>
-            </div>
-            <p class="ajuda" id="ajuda-comando">O comando abre somente a pasta cadastrada. Para buscar ou alterar arquivos nela, adicione também o acesso nas Configurações.</p>
-            <div class="botoes">
-              <button class="btn pri" id="btn-comando-salvar" type="submit">Salvar comando</button>
-              <button class="btn" id="btn-comando-cancelar" type="button" hidden>Cancelar edição</button>
-            </div>
-          </form>
-        </section>
-        <section class="grupo">
-          <h3>Modelos prontos</h3>
-          <p class="ajuda">Escolha um exemplo, ajuste os campos e salve. As pesquisas básicas já funcionam: “Pesquisar sobre escrita criativa”, “Pesquisar no YouTube sobre escrita” e “Pesquisar no Maps sobre cafeterias”.</p>
-          <div id="modelos-comandos" class="modelos-comandos"></div>
-        </section>
-        <section class="grupo">
-          <h3>Comandos salvos</h3>
-          <div id="lista-comandos" class="lista-comandos"></div>
-        </section>
-      </div>
     </div>
-  </aside>
+  </section>
+
+  </div>
 
   <!-- ─── Recorte da tela (Ctrl + Alt + S): a prévia e o que fazer com ela ─── -->
   <div class="modal" id="modal-captura" hidden>
@@ -423,8 +440,8 @@
 <!-- ═════════════ PRIMEIRO ACESSO ═════════════ -->
 <section id="boas-vindas" class="boas-vindas" hidden>
   <div class="presenca grande-intro" data-modo="espera"><div class="halo"></div><div class="anel"></div><div class="rosto" data-avatar="grande"></div></div>
-  <h1>Olá, eu sou a Bella.</h1>
-  <p class="sub">Falo com o Finances e o Rotinas por você. Três passos e eu começo a ouvir.</p>
+  <h1>Bem-vindo ao Solo Camarim.</h1>
+  <p class="sub">O estúdio das modelos do Solo, com a Bella na conversa. Três passos e ela começa a ouvir.</p>
   <ol class="passos">
     <li><b>1</b><div><strong>Gere a chave no painel</strong><span>Seção “Bella no computador”.</span>
       <button class="btn" id="bv-painel" type="button">Abrir o painel</button></div></li>

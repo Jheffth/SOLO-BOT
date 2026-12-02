@@ -61,7 +61,7 @@ namespace Bella {
             int iaAntes=ia;
             simples.Atender("Escreva o amor é lindo",interpretar).GetAwaiter().GetResult();
             Check(editor.Texto=="o amor é lindo" && ia==iaAntes,"um cadastro Word já permite ditado claro sem gastar IA");
-            string executavel=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Bella.exe"), aberto=null;
+            string executavel=System.Reflection.Assembly.GetExecutingAssembly().Location, aberto=null;   // o próprio app (Camarim.exe)
             var outro=new ComandoPasta {Tipo="programa",Frase="Abrir programa de teste",Caminho=executavel};
             var lancador=new Programas(()=>new[] {outro},editor,p=>aberto=p);
             lancador.Atender(outro.Frase,interpretar).GetAwaiter().GetResult();

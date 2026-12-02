@@ -23,7 +23,7 @@ namespace Bella {
             FormBorderStyle=FormBorderStyle.None; ShowInTaskbar=false; TopMost=true;
             StartPosition=FormStartPosition.Manual; BackColor=Visual.Fundo;
             AutoScaleMode=AutoScaleMode.None; Size=Visual.Medida(380,84);
-            web.Dock=DockStyle.Fill; web.DefaultBackgroundColor=Color.FromArgb(23,24,49); Controls.Add(web);
+            web.Dock=DockStyle.Fill; web.DefaultBackgroundColor=Color.FromArgb(33,29,25); Controls.Add(web);
             tela=new Vista(web);
             tela.Recebeu+=d=>{
                 var acao=Vista.Texto(d,"acao");

@@ -1,4 +1,4 @@
-﻿/* Bella — a tela. Quem ouve, fala e guarda a chave é o C# (BellaApp.cs);
+﻿/* Solo Camarim — a tela (a Bella é a personagem da Conversa). Quem ouve, fala e guarda a chave é o C#;
    aqui só se desenha e se pedem ações pela ponte do WebView2.
 
    C# → tela  {tipo: "config" | "estado" | "nivel" | "msg" | "aviso" | "foto_original" | "erro_salvar" | "salvo"}
@@ -45,26 +45,48 @@
       case "comando_salvo": if (!m.removido) limparComando(); toast(m.removido ? "Comando removido." : "Comando salvo. Já pode falar a frase cadastrada."); break;
       case "captura": if (!MINI) abrirCaptura(m); break;
       case "foto_original": if (m.dataUrl) abrirRecorte(m.dataUrl); else toast("A foto original não está mais aqui. Escolha a foto de novo.", true); break;
+      default: { const r = window.camarim && window.camarim.receptores[m.tipo]; if (r && !MINI) r(m); }
     }
   }
   if (ponteReal) window.chrome.webview.addEventListener("message", e => receber(e.data));
 
-  function abrirImagens(consultar) {
-    $("galeria-imagens").hidden = false;
-    $("btn-imagens").setAttribute("aria-expanded", "true");
-    if (consultar) enviar("imagens_abrir");
+  // ── Navegação lateral: Conversa · Estúdio · Prompts · Galeria · Vozes · Comandos · Configurações ──
+  const PAGINAS = ["conversa", "estudio", "prompts", "galeria", "vozes", "comandos", "config"];
+  let paginaAtual = "conversa";
+  const aoTrocarPagina = [];
+  function irPara(nome, silencioso) {
+    if (MINI || !PAGINAS.includes(nome)) return;
+    const anterior = paginaAtual; paginaAtual = nome;
+    document.querySelectorAll(".pagina").forEach(s => { s.hidden = s.dataset.pagina !== nome; });
+    document.querySelectorAll(".nav-item").forEach(b => {
+      const ativa = b.dataset.pagina === nome;
+      b.classList.toggle("ativa", ativa); if (ativa) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+    });
+    document.body.dataset.pagina = nome;
+    try { localStorage.setItem("camarim.pagina", nome); } catch (e) { }
+    if (escolhendoTecla && nome !== "config") cancelarEscolhaDeTecla();
+    enviar("medidor", { ligado: nome === "config" });          // o medidor do microfone só anda com as Configurações à vista
+    if (nome === "galeria" && !silencioso) enviar("imagens_abrir");
+    if (nome === "conversa") { rolar(); }
+    aoTrocarPagina.forEach(f => { try { f(nome, anterior); } catch (e) { } });
   }
-  function fecharImagens() {
-    $("galeria-imagens").hidden = true;
-    $("btn-imagens").setAttribute("aria-expanded", "false");
-    $("btn-imagens").focus();
+  let cancelarEscolhaDeTecla = () => { };
+  // as outras telas (estudio.js) usam esta ponte em vez de mexer no bella.js
+  window.camarim = {
+    irPara: irPara, pagina: () => paginaAtual, aoTrocar: f => aoTrocarPagina.push(f),
+    enviar: (acao, dados) => enviar(acao, dados), toast: (texto, erro) => toast(texto, erro),
+    ponteReal: ponteReal, mini: MINI, receptores: {}
+  };
+  function abrirImagens(consultar) {
+    irPara("galeria", true);
+    if (consultar) enviar("imagens_abrir");
   }
   function estadoImagem(m) {
     gerandoImagem = !!m.gerando;
     const status = $("imagens-status");
     status.classList.toggle("gerando", gerandoImagem);
     status.classList.toggle("erro", !!m.erro);
-    status.textContent = gerandoImagem ? "Gerando no Grok… você pode recolher este painel enquanto aguarda." : m.erro || "Geração encerrada. As imagens recebidas aparecem abaixo.";
+    status.textContent = gerandoImagem ? "Gerando no Grok… pode ir para outra página enquanto aguarda." : m.erro || "Geração encerrada. As imagens recebidas aparecem abaixo.";
     $("imagem-gerar").disabled = gerandoImagem || !!estado.ocupada;
     if (gerandoImagem) abrirImagens(false);
   }
@@ -127,7 +149,7 @@
   }
   function aplicarConfig(c) {
     aplicarPerfil(c);
-    const vazio = document.querySelector(".vazio");
+    const vazio = document.querySelector("#conversa > .vazio");
     if (vazio) vazio.textContent = config.apertarParaFalar ? "Segure a tecla configurada para falar, ou escreva aqui embaixo." : "Diga “" + config.frasesAtivacao[0] + "”" + (config.ativacaoRapida ? ", faça uma pausa e depois o pedido." : " e aguarde a saudação.") + " Também dá para escrever aqui embaixo.";
     if (MINI) { aplicarEstado({}); return; }
     document.querySelectorAll("[data-aparencia]").forEach(b => b.setAttribute("aria-checked", String(b.dataset.aparencia === config.aparencia)));
@@ -214,7 +236,7 @@
       const caminho = document.createElement("p"); caminho.textContent = (nomes[c.Tipo || "pasta"] || "Ação") + " · " + (c.Caminho || c.Termo || (c.Tipo === "word" ? "Usa o documento aberto" : "Assunto informado por voz ou texto"));
       const acoes = document.createElement("div"); acoes.className = "botoes";
       const botao = (rotulo, acao) => { const b = document.createElement("button"); b.type = "button"; b.className = "btn"; b.textContent = rotulo; b.onclick = acao; acoes.appendChild(b); };
-      botao("Testar", () => { if (estado.ocupada) return toast("Espere o pedido atual terminar.", true); $("btn-fechar-config").click(); enviar("enviar", { texto: "/arquivos comando " + c.Id, exibir: c.Frase.replace("{assunto}", "…") }); });
+      botao("Testar", () => { if (estado.ocupada) return toast("Espere o pedido atual terminar.", true); irPara("conversa"); enviar("enviar", { texto: "/arquivos comando " + c.Id, exibir: c.Frase.replace("{assunto}", "…") }); });
       botao("Editar", () => preencherComando(c, true));
       botao("Remover", () => enviar("comando_pasta", { id: c.Id, remover: true }));
       card.appendChild(frase); card.appendChild(caminho); card.appendChild(acoes); lista.appendChild(card);
@@ -297,7 +319,7 @@
   let ultimaOnda = 0;
   function aplicarNivel(v, limiar) {
     const lim = limiar || config.sensibilidade || 220;
-    if (!MINI && $("gaveta").classList.contains("aberta")) $("medidor-nivel").style.width = paraPct(v) + "%";
+    if (!MINI && paginaAtual === "config") $("medidor-nivel").style.width = paraPct(v) + "%";
     if (estado.modo !== "ouvindo") return;
     // 0 = bem abaixo do limiar, 1 = voz forte
     const n = Math.max(0, Math.min(1, (Math.log(Math.max(v, 1)) - Math.log(lim * .5)) / (Math.log(lim * 6) - Math.log(lim * .5))));
@@ -336,7 +358,7 @@
       prepararConversa();
       el = document.createElement("div"); el.className = "digitando";
       el.innerHTML = '<div class="rosto av" data-avatar="pequeno"></div><div class="pontos"><i></i><i></i><i></i></div>';
-      el.querySelector(".av").style.cssText = "width:28px;height:28px;border-radius:50%;border:1.5px solid rgba(167,139,250,.55)";
+      el.querySelector(".av").style.cssText = "width:28px;height:28px;border-radius:50%;border:1.5px solid rgba(232,194,122,.55)";
       c.appendChild(el); aplicarAvatar(); rolar();
     } else if (!sim && el) el.remove();
   }
@@ -501,14 +523,8 @@
       $("entrada").value = ""; enviar("enviar", { texto: t });
     };
     // Ferramentas laterais: recolhível; a primeira é o "Criativo" (prompt fora da biblioteca)
-    const lateral = (abrir) => {
-      $("lateral").classList.toggle("aberta", abrir); $("lateral").setAttribute("aria-hidden", String(!abrir));
-      $("lateral-aba").setAttribute("aria-expanded", String(abrir)); document.body.classList.toggle("lateral-aberta", abrir);
-      try { localStorage.setItem("bella.lateral", abrir ? "1" : "0"); } catch (e) { }
-    };
-    $("lateral-aba").onclick = () => { lateral(true); $("criativo-tema").focus(); };
-    $("lateral-fechar").onclick = () => lateral(false);
-    document.addEventListener("keydown", e => { if (e.key === "Escape" && $("lateral").classList.contains("aberta")) lateral(false); });
+    const lateral = (abrir) => irPara(abrir ? "prompts" : "conversa");      // Prompts é página; "fechar" volta à Conversa
+    document.querySelectorAll(".nav-item").forEach(b => b.onclick = () => irPara(b.dataset.pagina));
     const criarCriativo = () => {
       if (estado.ocupada) return toast("Espere eu terminar o pedido anterior.");
       const tema = $("criativo-tema").value.trim(); $("criativo-tema").value = "";
@@ -528,7 +544,6 @@
       inserir: t => { $("entrada").value = t; $("entrada").focus(); }
     };
     $("criativo-tema").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); criarCriativo(); } });
-    try { if (localStorage.getItem("bella.lateral") === "1") lateral(true); } catch (e) { }
     // Referência de roupa para o prompt: botão, Ctrl+V ou arrastar a imagem para a janela
     // Recorte de tela: quem recorta é o Windows (CapturaTela.cs); a prévia volta como "captura"
     $("btn-recortar-tela").onclick = () => enviar("recortar_tela");
@@ -574,37 +589,24 @@
     ["dragover", "dragleave", "drop"].forEach(n => $("ref-area").addEventListener(n, e => { e.preventDefault(); $("ref-area").classList.toggle("sobre", n === "dragover"); }));
     document.addEventListener("drop", e => {
       if (e.target.closest && e.target.closest("#soltar")) return;
-      if (!$("gaveta") || $("gaveta").classList.contains("aberta")) return;
+      if (paginaAtual !== "conversa" && paginaAtual !== "prompts") return;      // nas outras páginas, soltar tem outro destino
       const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
       if (f && /^image\//.test(f.type)) anexar(f);
     });
     // Configurações
-    const aba = nome => {
-      $("cfg-geral").hidden = nome !== "geral"; $("cfg-comandos").hidden = nome !== "comandos";
-      $("gaveta-titulo").textContent = nome === "comandos" ? "Comandos" : "Configurações";
-      document.querySelectorAll("[data-aba]").forEach(b => b.setAttribute("aria-selected", String(b.dataset.aba === nome)));
-      enviar("medidor", { ligado: nome === "geral" });
-    };
-    const abrir = (nome = "geral") => { aba(nome); $("veu").hidden = false; $("gaveta").classList.add("aberta"); $("gaveta").setAttribute("aria-hidden", "false"); };
-    const fechar = () => { $("gaveta").classList.remove("aberta"); $("gaveta").setAttribute("aria-hidden", "true"); setTimeout(() => $("veu").hidden = true, 250); enviar("medidor", { ligado: false }); };
-    $("btn-imagens").onclick = () => abrirImagens(true);
-    $("imagens-fechar").onclick = fecharImagens;
+    const abrir = (nome = "geral") => irPara(nome === "comandos" ? "comandos" : "config");
+    const fechar = () => irPara("conversa");
     $("imagens-form").onsubmit = e => {
       e.preventDefault();
       const prompt = $("imagem-prompt").value.trim();
       if (!prompt || estado.ocupada || gerandoImagem) return;
       if (ponteReal) enviar("imagem_gerar", { prompt }); else toast("A geração de imagens funciona no aplicativo conectado ao Solo Bot.");
     };
-    document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("galeria-imagens").hidden) fecharImagens(); });
-    $("btn-config").onclick = () => abrir();
-    $("btn-comandos").onclick = () => abrir("comandos");
-    document.querySelectorAll("[data-aba]").forEach(b => b.onclick = () => { cancelarTecla(); aba(b.dataset.aba); });
-    $("btn-fechar-config").onclick = fechar; $("veu").onclick = fechar;
     $("btn-trocar-foto").onclick = () => { abrir(); if (!config.fotoModels) setTimeout(() => $("arquivo").click(), 320); };
     document.addEventListener("keydown", e => {
       if (e.key !== "Escape") return;
       if (!$("modal-captura").hidden) fecharCaptura();
-      else if (!$("modal-recorte").hidden) fecharRecorte(); else if ($("gaveta").classList.contains("aberta")) fechar();
+      else if (!$("modal-recorte").hidden) fecharRecorte();
     });
     document.querySelectorAll("[data-aparencia]").forEach(b => b.onclick = () => {
       aplicarConfig({ aparencia: b.dataset.aparencia }); enviar("preferencias", { aparencia: b.dataset.aparencia });
@@ -648,8 +650,7 @@
       cancelarTecla();
       enviar("preferencias", { teclaFalar: tecla, modificadoresFalar: (e.altKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.shiftKey ? 4 : 0) });
     }, true);
-    $("btn-fechar-config").addEventListener("click", cancelarTecla);
-    $("veu").addEventListener("click", cancelarTecla);
+    cancelarEscolhaDeTecla = cancelarTecla;
     let espera;
     $("cfg-sens").oninput = e => {
       const p = +e.target.value; e.target.style.setProperty("--p", p + "%"); $("medidor-marca").style.left = p + "%";
@@ -852,7 +853,8 @@
         if (modo === "pensando") receber({ tipo: "estado", modo: "pensando" });
       }
       if (cena === "imagens") abrirImagens(false);
-      if (cena === "config") { $("btn-config").click(); let k = 0; setInterval(() => receber({ tipo: "nivel", v: 180 + 900 * Math.abs(Math.sin(k++ / 4)) }), 80); }
+      if (PAGINAS.includes(cena)) irPara(cena);
+      if (cena === "config") { irPara("config"); let k = 0; setInterval(() => receber({ tipo: "nivel", v: 180 + 900 * Math.abs(Math.sin(k++ / 4)) }), 80); }
       if (cena === "ouvindo") { receber({ tipo: "msg", de: "bella", texto: "Oi, Jefferson. Pode falar." }); let k = 0; setInterval(() => receber({ tipo: "nivel", v: 300 + 1600 * Math.abs(Math.sin(k++ / 3)) }), 80); }
       if (cena === "recorte" && foto) abrirRecorte(foto);
       if (cena === "captura" && foto) receber({ tipo: "captura", url: foto, largura: 1840, altura: 1035 });
@@ -867,6 +869,9 @@
     $("mini").onclick = () => enviar("abrir");
   } else {
     ligarJanela(); ligarRecorte();
+    let inicial = "conversa";
+    try { inicial = localStorage.getItem("camarim.pagina") || "conversa"; } catch (e) { }
+    irPara(PAGINAS.includes(inicial) ? inicial : "conversa");
     const v = document.createElement("div"); v.className = "vazio";
     v.textContent = "Diga “" + config.frasesAtivacao[0] + "” e aguarde a saudação. Também dá para escrever aqui embaixo.";
     $("conversa").appendChild(v);

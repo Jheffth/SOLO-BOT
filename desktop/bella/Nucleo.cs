@@ -146,7 +146,31 @@ namespace Bella {
                                   PushToTalk=Config.PushToTalk, TalkKey=Config.TalkKey, TalkModifiers=Config.TalkModifiers, TalkSeconds=Config.TalkSeconds,
                                   WakePhrases=(string[])Config.WakePhrases.Clone(),
                                   FastWake=Config.FastWake, ModoSafada=Config.ModoSafada, AvatarAnimado=Config.AvatarAnimado, AvatarMotor=Config.AvatarMotor,
-                                  ComandosPastas=(ComandoPasta[])Config.ComandosPastas.Clone() };
+                                  ComandosPastas=(ComandoPasta[])Config.ComandosPastas.Clone(),
+                                  JanelaX=Config.JanelaX, JanelaY=Config.JanelaY, JanelaLargura=Config.JanelaLargura, JanelaAltura=Config.JanelaAltura,
+                                  JanelaMaximizada=Config.JanelaMaximizada, PerguntouBellaAntiga=Config.PerguntouBellaAntiga };
+        }
+
+        /// <summary>Guarda onde a janela ficou. Falha ao gravar não atrapalha nada: só não lembra da próxima vez.</summary>
+        public void GuardarJanela(int x,int y,int largura,int altura,bool maximizada) {
+            if(Config.JanelaX==x && Config.JanelaY==y && Config.JanelaLargura==largura && Config.JanelaAltura==altura && Config.JanelaMaximizada==maximizada) return;
+            var novo=Copia(); novo.JanelaX=x; novo.JanelaY=y; novo.JanelaLargura=largura; novo.JanelaAltura=altura; novo.JanelaMaximizada=maximizada;
+            try { novo.SaveLocal(); Config=novo; } catch { }
+        }
+        public void MarcarPerguntaBellaAntiga() {
+            var novo=Copia(); novo.PerguntouBellaAntiga=true;
+            try { novo.SaveLocal(); } catch { }
+            Config=novo;
+        }
+        /// <summary>O "iniciar com o Windows" guardava o caminho do Bella.exe: no primeiro início do Camarim.exe passa a apontar para ele.</summary>
+        public void CorrigirInicioComWindows() {
+            if(!Config.Startup) return;
+            try {
+                string esperado="\""+Application.ExecutablePath+"\" --minimized";
+                using(var reg=Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run")) {
+                    if(!String.Equals(reg.GetValue("SoloBella") as string,esperado,StringComparison.OrdinalIgnoreCase)) reg.SetValue("SoloBella",esperado);
+                }
+            } catch { }
         }
 
         public async Task SalvarChamadas(string[] frases) {

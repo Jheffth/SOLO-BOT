@@ -29,6 +29,10 @@ namespace Bella {
         public string Aparencia="foto";      // "foto" (foto com o anel) ou "orbe"
         public string[] PastasArquivos=Arquivos.PastasPadrao();
         public ComandoPasta[] ComandosPastas=new ComandoPasta[0];
+        // Solo Camarim: onde a janela estava (0 = ainda não guardado: abre centralizada no tamanho padrão).
+        public int JanelaX, JanelaY, JanelaLargura, JanelaAltura;
+        public bool JanelaMaximizada;
+        public bool PerguntouBellaAntiga;    // a pergunta "Remover a versão antiga Bella.exe?" só aparece uma vez
         static readonly string FilePath=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Solo","Bella","acesso.dat");
         public static Settings Load() {
             if(!File.Exists(FilePath)) return new Settings();
@@ -41,6 +45,12 @@ namespace Bella {
             Validate(Server,Key);
             ApertarParaFalar.Validar(TalkKey,TalkModifiers,TalkSeconds);
             WakePhrases=Chamadas.Validar(WakePhrases);
+            Gravar();
+        }
+        /// <summary>Preferências só deste computador (janela, avisos já dados): gravam mesmo antes de haver chave.
+        /// Uma chave preenchida nunca é gravada sem passar pelo Save, que a valida.</summary>
+        public void SaveLocal() { if(String.IsNullOrEmpty(Key)) Gravar(); else Save(); }
+        void Gravar() {
             var bytes=Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(this));
             Directory.CreateDirectory(Path.GetDirectoryName(FilePath));
             File.WriteAllBytes(FilePath,ProtectedData.Protect(bytes,null,DataProtectionScope.CurrentUser));

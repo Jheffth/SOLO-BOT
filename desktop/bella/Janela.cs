@@ -11,8 +11,8 @@ using Microsoft.Web.WebView2.WinForms;
 using Modo = Bella.Capture.Mode;
 
 namespace Bella {
-    // A JANELA DA BELLA: a tela em HTML (ui/index.html) + o ícone perto do relógio
-    // + o atalho Ctrl+Alt+B + a Mini-Bella. A lógica toda está no Nucleo.
+    // A JANELA DO SOLO CAMARIM: a tela em HTML (ui/index.html) + o ícone perto do relógio
+    // + o atalho Ctrl+Alt+B + a mini janela. A lógica toda está no Nucleo. A Bella é a personagem da Conversa.
     public sealed class Janela : Form {
         [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr h,int id,uint modifiers,uint key);
         [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr h,int id);
@@ -45,11 +45,11 @@ namespace Bella {
         // Recorte de tela (CapturaTela): a imagem em pixels reais fica só na memória até copiar, salvar ou descartar.
         Bitmap recorte;
         bool recortando, recorteLivre=true;
+        bool conferirAntiga=true, janelaPronta;
 
         public Janela(bool startMinimized) {
             minimized=startMinimized;
-            Text="Bella"; BackColor=Visual.Fundo; ForeColor=Color.White;
-            Size=Visual.Medida(480,820); MinimumSize=Visual.Medida(380,560);
+            Text="Solo Camarim"; BackColor=Visual.Fundo; ForeColor=Color.White;
             StartPosition=FormStartPosition.CenterScreen; AutoScaleMode=AutoScaleMode.None;
             Icon=Visual.Icone(null);
             if(minimized) Opacity=0;
@@ -58,6 +58,7 @@ namespace Bella {
             tela.Recebeu+=Receber;
 
             bella=new Nucleo(this,Settings.Load());
+            PosicionarJanela();
             if(!bella.TemChave) retrato.Aplicar(new PerfilDesktop {origem="legado"});
             foto=retrato.Remoto ? null : Foto.Recorte();
             bella.RetratoAtual=()=>retrato.Remoto ? retrato.Foto : Foto.Original() ?? Foto.Recorte();
@@ -93,7 +94,7 @@ namespace Bella {
 
             // Ícone perto do relógio
             var menu=new ContextMenuStrip { Renderer=Visual.MenuEscuro(), ShowImageMargin=false, Font=new Font("Segoe UI",9.5f) };
-            menu.Items.Add("Abrir Bella",null,(s,e)=>Reveal());
+            menu.Items.Add("Abrir Camarim",null,(s,e)=>Reveal());
             menu.Items.Add("Falar agora",null,async(s,e)=>await Seguro(bella.Begin));
             itemEscuta=new ToolStripMenuItem("Pausar escuta",null,async(s,e)=>await Seguro(bella.AlternarEscuta));
             menu.Items.Add(itemEscuta);
@@ -102,7 +103,7 @@ namespace Bella {
             menu.Items.Add("Sair",null,(s,e)=>Sair());
             tray.ContextMenuStrip=menu; tray.DoubleClick+=(s,e)=>Reveal();
             tray.Icon=Visual.Icone(Modo.Paused,SystemInformation.SmallIconSize.Width*2);
-            tray.Text="Bella · escuta pausada"; tray.Visible=true;
+            tray.Text="Camarim · escuta pausada"; tray.Visible=true;
 
             esconderMini.Tick+=(s,e)=>{ esconderMini.Stop(); if(mini!=null) mini.Hide(); };
             teclaFalar.Tick+=(s,e)=>ObservarTecla();
@@ -110,14 +111,55 @@ namespace Bella {
             if(IsHandleCreated) AtualizarAtalho();
             FormClosing+=(s,e)=>{
                 if(quitting) return;
-                e.Cancel=true; Hide();
-                if(!avisouBandeja) { avisouBandeja=true; tray.ShowBalloonTip(1500,"Bella",bella.Config.PushToTalk
+                e.Cancel=true; GuardarJanela(); Hide();
+                if(!avisouBandeja) { avisouBandeja=true; tray.ShowBalloonTip(1500,"Solo Camarim",bella.Config.PushToTalk
                     ? "Continuo perto do relógio. Segure "+ApertarParaFalar.Nome(bella.Config.TalkKey,bella.Config.TalkModifiers)+" para falar."
                     : "Continuo aqui perto do relógio. Diga “"+bella.Config.WakePhrases[0]+"” quando precisar.",ToolTipIcon.None); }
             };
             VisibleChanged+=(s,e)=>AtualizarMini();
             Resize+=(s,e)=>AtualizarMini();
+            ResizeEnd+=(s,e)=>GuardarJanela();        // dispara ao soltar a janela depois de mover ou redimensionar
             Shown+=async(s,e)=>await Abrir();
+        }
+
+        // ── Tamanho e posição: 1280×800 (mínimo 1000×680), lembrados entre uma abertura e outra ──
+        void PosicionarJanela() {
+            var c=bella.Config;
+            var area=Screen.PrimaryScreen.WorkingArea;
+            var minimo=Visual.Medida(1000,680);
+            MinimumSize=new Size(Math.Min(minimo.Width,area.Width),Math.Min(minimo.Height,area.Height));
+            var padrao=Visual.Medida(1280,800);
+            Size=new Size(Math.Min(padrao.Width,area.Width),Math.Min(padrao.Height,area.Height));
+            var guardada=new Rectangle(c.JanelaX,c.JanelaY,c.JanelaLargura,c.JanelaAltura);
+            if(Visual.JanelaCabe(guardada,MinimumSize,Array.ConvertAll(Screen.AllScreens,s=>s.WorkingArea))) {
+                StartPosition=FormStartPosition.Manual; Bounds=guardada;
+            }
+            if(c.JanelaMaximizada && !minimized) WindowState=FormWindowState.Maximized;
+            janelaPronta=true;
+        }
+        void GuardarJanela() {
+            if(!janelaPronta || quitting || WindowState==FormWindowState.Minimized) return;
+            bool max=WindowState==FormWindowState.Maximized;
+            var r=max ? RestoreBounds : Bounds;
+            if(r.Width<=0 || r.Height<=0) return;
+            bella.GuardarJanela(r.X,r.Y,r.Width,r.Height,max);
+        }
+
+        // ── O Bella.exe antigo: pergunta UMA vez e só apaga com o Sim. Configurações e dados nunca são apagados. ──
+        void ConferirVersaoAntiga() {
+            if(!conferirAntiga || quitting || !Visible) return;
+            conferirAntiga=false;
+            bella.CorrigirInicioComWindows();
+            if(bella.Config.PerguntouBellaAntiga) return;
+            string antigo=Visual.ExeAntigo(AppDomain.CurrentDomain.BaseDirectory,Application.ExecutablePath);
+            if(antigo==null) return;
+            var resposta=MessageBox.Show(this,"Remover a versão antiga Bella.exe?\n\nO aplicativo agora se chama Solo Camarim (Camarim.exe). "
+                +"Suas configurações, a chave e os seus dados continuam os mesmos, qualquer que seja a resposta.","Solo Camarim",
+                MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2);
+            bella.MarcarPerguntaBellaAntiga();
+            if(resposta!=DialogResult.Yes) return;
+            try { File.Delete(antigo); tela.Postar(new {tipo="toast",texto="Bella.exe removido. O Camarim continua com tudo o que você já tinha.",erro=false}); }
+            catch(Exception e) { tela.Postar(new {tipo="toast",texto="Não consegui remover o Bella.exe ("+e.Message+"). Feche-o e apague o arquivo à mão.",erro=true}); }
         }
 
         protected override void OnHandleCreated(EventArgs e) {
@@ -190,13 +232,14 @@ namespace Bella {
                 ambiente=await CoreWebView2Environment.CreateAsync(null,Path.Combine(Foto.Pasta,"WebView2"),new CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required"));
                 await tela.Iniciar(ambiente,pastaUi,"index.html");
             } catch(Exception e) {
-                MessageBox.Show("Não consegui abrir a tela da Bella: "+e.Message+"\n\nConfira se a pasta “ui” está ao lado do Bella.exe e se o Microsoft Edge WebView2 está instalado.",
-                    "Bella",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+                MessageBox.Show("Não consegui abrir a tela do Solo Camarim: "+e.Message+"\n\nConfira se a pasta “ui” está ao lado do Camarim.exe e se o Microsoft Edge WebView2 está instalado.",
+                    "Solo Camarim",MessageBoxButtons.OK,MessageBoxIcon.Warning);
                 Sair(); return;
             }
             if(!atalhoLivre) tela.Postar(new { tipo="aviso", texto="Ctrl + Alt + B está em uso por outro aplicativo. Use o botão do microfone.", erro=false });
             if(!recorteLivre) tela.Postar(new { tipo="aviso", texto="Ctrl + Alt + S está em uso por outro aplicativo. Para recortar a tela, use o botão ✂️ ou o menu do ícone.", erro=false });
             SolicitarPerfil(); perfilTimer.Start();
+            ConferirVersaoAntiga();
             if(bella.TemChave) await Seguro(bella.StartListening);   // com a chave salva, ela já abre ouvindo
         }
 
@@ -425,7 +468,7 @@ namespace Bella {
                         segurando=esperaTecla.Contando, restante=esperaTecla.Restantes, tempos=bella.Tempos, tempoChamada=bella.TempoChamada };
             tela.Postar(m); if(mini!=null) mini.Postar(m);
             tray.Icon=Visual.Icone(modo,SystemInformation.SmallIconSize.Width*2);
-            var dica="Bella · "+(bella.Escutando && modo==Modo.Listening ? (bella.Config.PushToTalk ? "segure "+ApertarParaFalar.Nome(bella.Config.TalkKey,bella.Config.TalkModifiers) : "diga “"+bella.Config.WakePhrases[0]+"”") : Dica[modo]); tray.Text=dica.Length>63?dica.Substring(0,63):dica;
+            var dica="Camarim · "+(bella.Escutando && modo==Modo.Listening ? (bella.Config.PushToTalk ? "segure "+ApertarParaFalar.Nome(bella.Config.TalkKey,bella.Config.TalkModifiers) : "diga “"+bella.Config.WakePhrases[0]+"”") : Dica[modo]); tray.Text=dica.Length>63?dica.Substring(0,63):dica;
             itemEscuta.Text=bella.Escutando?"Pausar escuta":"Ligar escuta";
             AtualizarMini();
         }
@@ -452,7 +495,7 @@ namespace Bella {
         public void Reveal() {
             Show(); if(WindowState==FormWindowState.Minimized) WindowState=FormWindowState.Normal;
             Activate(); if(mini!=null) mini.Hide();
-            SolicitarPerfil();
+            SolicitarPerfil(); ConferirVersaoAntiga();
         }
 
         void AbrirPainel(string servidor) {
@@ -465,6 +508,7 @@ namespace Bella {
 
         public void Sair() {
             if(quitting) return;
+            GuardarJanela();
             quitting=true; teclaFalar.Stop(); perfilTimer.Stop(); bella.Encerrar(); tray.Visible=false;
             if(mini!=null) mini.Close();
             Close();
