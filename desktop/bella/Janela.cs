@@ -235,7 +235,8 @@ namespace Bella {
             try {
                 ambiente=await CoreWebView2Environment.CreateAsync(null,Path.Combine(Foto.Pasta,"WebView2"),new CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required"));
                 Directory.CreateDirectory(estudio.Midias.Raiz);      // a pasta visível dos resultados (Imagens\Solo Camarim)
-                await tela.Iniciar(ambiente,pastaUi,"index.html",estudio.Midias.Raiz);
+                Directory.CreateDirectory(AvatarBase.Raiz);          // vídeos base das modelos (loop do palco; ver LIPSYNC.md)
+                await tela.Iniciar(ambiente,pastaUi,"index.html",estudio.Midias.Raiz,AvatarBase.Raiz);
             } catch(Exception e) {
                 MessageBox.Show("Não consegui abrir a tela do Solo Camarim: "+e.Message+"\n\nConfira se a pasta “ui” está ao lado do Camarim.exe e se o Microsoft Edge WebView2 está instalado.",
                     "Solo Camarim",MessageBoxButtons.OK,MessageBoxIcon.Warning);
@@ -270,7 +271,7 @@ namespace Bella {
                         await bella.SendText("/imagem "+prompt,"Gerar imagem: "+prompt); break;
                     case "imagem_salvar":
                         string origemImagem=galeria.Caminho(Vista.Texto(d,"id"));
-                        using(var salvar=new SaveFileDialog {Filter="Imagem|*"+Path.GetExtension(origemImagem),FileName="Bella-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+Path.GetExtension(origemImagem),OverwritePrompt=true}) {
+                        using(var salvar=new SaveFileDialog {Filter="Imagem|*"+Path.GetExtension(origemImagem),FileName="Camarim-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+Path.GetExtension(origemImagem),OverwritePrompt=true}) {
                             if(salvar.ShowDialog(this)==DialogResult.OK) {
                                 File.Copy(origemImagem,salvar.FileName,true);
                                 tela.Postar(new {tipo="toast",texto="Imagem salva.",erro=false});
@@ -317,7 +318,7 @@ namespace Bella {
                         if(bella.Ocupada) throw new InvalidOperationException("Espere o pedido atual terminar.");
                         var remover=Vista.Inteiro(d,"remover");
                         if(remover.HasValue) bella.Pastas(null,remover);
-                        else using(var escolha=new FolderBrowserDialog { Description="Escolha uma pasta que a Bella pode usar.", ShowNewFolderButton=true }) {
+                        else using(var escolha=new FolderBrowserDialog { Description="Escolha uma pasta que o Camarim pode usar.", ShowNewFolderButton=true }) {
                             if(escolha.ShowDialog(this)==DialogResult.OK) bella.Pastas(escolha.SelectedPath,null);
                         }
                         PostarConfig(); break;
@@ -375,6 +376,11 @@ namespace Bella {
                     case "foto_original":
                         if(!retrato.Remoto) tela.Postar(new { tipo="foto_original", dataUrl=Foto.Original() ?? foto });
                         break;
+                    case "avatar_base_pasta":
+                        string pastaBase=Path.GetDirectoryName(AvatarBase.Arquivo(ModeloDoAvatar()) ?? Path.Combine(AvatarBase.Raiz,"x"));
+                        Directory.CreateDirectory(pastaBase);
+                        Process.Start("explorer.exe","\""+pastaBase+"\"");
+                        break;
                     default: await estudio.Receber(d); break;      // Estúdio, Galeria e Vozes (Estudio.cs)
                 }
             } catch(Exception e) { tela.Postar(new { tipo="aviso", texto=e.Message, erro=true }); }
@@ -395,8 +401,10 @@ namespace Bella {
                          nomeTeclaFalar=ApertarParaFalar.Nome(c.TalkKey,c.TalkModifiers),
                          mini=c.MiniBella, sensibilidade=c.Threshold, aparencia=c.Aparencia ?? "foto", foto=foto,
                          fotoModels=retrato.Remoto, modeloNome=retrato.Nome, perfilPendente=retrato.Origem=="pendente", pastasArquivos=c.PastasArquivos,
-                         comandosPastas=c.ComandosPastas, modelosComandos=Navegador.Modelos() };
+                         comandosPastas=c.ComandosPastas, modelosComandos=Navegador.Modelos(), avatarBase=AvatarBase.Url(ModeloDoAvatar()) };
         }
+        /// <summary>De quem é o vídeo base do palco: a modelo selecionada no Solo Models, ou a Bella Legado.</summary>
+        string ModeloDoAvatar() { return retrato.Origem=="pendente" ? null : retrato.Remoto ? retrato.ModeloId : "legado"; }
         async Task ReproduzirAvatar(string caminho,System.Threading.CancellationToken token) {
             if(!tela.Pronta) throw new InvalidOperationException("A tela ainda nao esta pronta para o video.");
             avatarId=Guid.NewGuid().ToString("N");
@@ -426,7 +434,7 @@ namespace Bella {
         void PostarConfig() { var c=Config(); tela.Postar(c); if(mini!=null) mini.Postar(c); }
 
         void PostarPerfil() {
-            var p=new {tipo="perfil",foto=foto,fotoModels=retrato.Remoto,modeloNome=retrato.Nome,perfilPendente=retrato.Origem=="pendente"};
+            var p=new {tipo="perfil",foto=foto,fotoModels=retrato.Remoto,modeloNome=retrato.Nome,perfilPendente=retrato.Origem=="pendente",avatarBase=AvatarBase.Url(ModeloDoAvatar())};
             tela.Postar(p); if(mini!=null) mini.Postar(p);
         }
 

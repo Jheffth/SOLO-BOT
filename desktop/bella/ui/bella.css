@@ -515,3 +515,23 @@ body.lateral-aberta .lateral-aba { opacity: 0; pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .presenca .anel, .presenca .halo { animation: none; } }
 /* a mini janela usa o mesmo index.html: sem navegação */
 body.modo-mini .nav, body.modo-mini .paginas { display: none; }
+
+/* ── Palco pronto para o Solo Lipsync: vídeo da modelo em loop entre as falas e, por cima, o vídeo da fala ── */
+.avatar-loop { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; z-index: 1; }
+.avatar-loop[hidden] { display: none; }
+.avatar-video { z-index: 2; }
+body.avatar-com-loop .conversa-grade .presenca { width: min(270px, 84%); height: auto; aspect-ratio: 3 / 4; }
+body.avatar-com-loop .conversa-grade .presenca .rosto { border-radius: 26px; animation: none; background-image: none !important; background: #0c0b0a; }
+body.avatar-com-loop .conversa-grade .presenca .halo { border-radius: 60px; }
+body.avatar-com-loop .conversa-grade .presenca .anel, body.avatar-com-loop .conversa-grade .presenca .onda-anel {
+  inset: -7px; border-radius: 32px; background: none; -webkit-mask: none; mask: none; animation: none; filter: none; transform: none;
+  border: 2px solid rgba(232,194,122,.55); transition: border-color .3s, box-shadow .3s, opacity .3s; }
+body.avatar-com-loop .conversa-grade .presenca .onda-anel { display: none; }
+body.avatar-com-loop .conversa-grade .presenca[data-modo="pausada"] .anel { opacity: .3; }
+body.avatar-com-loop .conversa-grade .presenca[data-modo="pausada"] .rosto { filter: saturate(.6) brightness(.8); }
+body.avatar-com-loop .conversa-grade .presenca[data-modo="ouvindo"] .anel { border-color: var(--rosa-suave); box-shadow: 0 0 calc(14px + var(--nivel) * 26px) rgba(229,143,165,.65); }
+body.avatar-com-loop .conversa-grade .presenca[data-modo="pensando"] .anel { border-color: var(--ambar); box-shadow: 0 0 18px rgba(242,184,75,.45); }
+body.avatar-com-loop .conversa-grade .presenca[data-modo="falando"] .anel, body.avatar-com-loop .conversa-grade .presenca[data-modo="saudando"] .anel { border-color: var(--dourado); box-shadow: 0 0 26px rgba(232,194,122,.7); }
+.seg button:disabled { opacity: .45; cursor: default; }
+.pagina-corpo.colunas .linha > .seg { flex: none; flex-wrap: nowrap; gap: 0; }
+.pagina-corpo.colunas .linha > .seg button { white-space: nowrap; }

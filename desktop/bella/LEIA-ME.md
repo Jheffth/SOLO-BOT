@@ -5,7 +5,7 @@ O computador precisa de um microfone padrão e conexão ao Solo Bot para executa
 
 O app se chamava **Bella.exe**. Como ele passou a servir várias modelos (Solo Models), virou o **Solo Camarim**
 (`Camarim.exe`). A **Bella continua sendo a personagem** da Conversa: o nome, a voz, o “Olá Bella” e o modo Safada
-não mudaram. Onde este documento diz “a Bella”, é dela que se fala; o aplicativo é o Camarim.
+não mudaram. Neste documento, “Bella” é sempre a personagem; o aplicativo é o Camarim.
 
 ## Solo Camarim
 
@@ -113,7 +113,7 @@ O documento fica aberto, sem salvar ou fechar automaticamente. Confira o documen
 antes de repetir uma ação que apresentou erro. O conteúdo existente nunca é enviado à IA.
 
 Para outros aplicativos, escolha **Abrir outro programa instalado** e **Escolher programa**.
-São aceitos executáveis `.exe` locais, sem argumentos, atalhos ou scripts. A Bella tenta
+São aceitos executáveis `.exe` locais, sem argumentos, atalhos ou scripts. O Camarim tenta
 trazer a janela existente para a frente antes de iniciar outra instância. O tipo genérico
 apenas abre o aplicativo; escrita automática está disponível no tipo Word.
 
@@ -134,7 +134,7 @@ Os padrões são **Olá Bella**, **Oi Bella** e **E aí Bella**. Mantenha pelo m
 deixe os outros campos vazios se quiser menos opções. A mudança vale na hora e fica
 salva neste usuário do Windows. Acentos, caixa e pontuação não mudam a chamada.
 
-Diga a frase completa, faça uma pausa e aguarde a saudação antes do pedido. A Bella
+Diga a frase completa, faça uma pausa e aguarde a saudação antes do pedido. O Camarim
 ignora resultados parciais, palavras extras e falas com baixa confiança. O detector
 usa as frases cadastradas junto de uma saída para falas desconhecidas.
 O modelo local verifica as palavras ao salvar e avisa se alguma não é reconhecida.
@@ -169,10 +169,10 @@ As pesquisas básicas já funcionam sem cadastro:
 Para **abrir uma pasta**, basta dizer "Abra a pasta Solo Bot" ou informar seu caminho completo.
 Não é preciso cadastrar cada diretório. Se quiser um atalho com uma frase personalizada, preencha **Frase do comando** (por exemplo, `Abrir minha pasta de Projetos`) e **Caminho
 da pasta** (`C:\JEFFERSON\PROJETOS`), ou use **Escolher pasta**, e clique em **Salvar comando**.
-Diga a frase ou escreva na conversa: a Bella abre o caminho cadastrado diretamente.
+Diga a frase ou escreva na conversa: o Camarim abre o caminho cadastrado diretamente.
 “Abra” e “abrir”, letras maiúsculas, acentos e pontuação são equivalentes.
 Também pode dizer “Quero que abra a minha pasta de projetos” ou “Gostaria de abrir…”.
-Para frases mais livres, a Bella consulta o Gemini para escolher entre os comandos
+Para frases mais livres, o Camarim consulta o Gemini para escolher entre os comandos
 cadastrados. A interpretação recebe somente o pedido, as frases e seus identificadores;
 os caminhos cadastrados continuam no computador. Só abre automaticamente uma pasta
 quando há uma correspondência segura. Na dúvida ou sem interpretação disponível,
@@ -201,11 +201,11 @@ Comandos de pastas das versões anteriores continuam disponíveis como tipo Past
 
 ### Buscar e cuidar dos arquivos
 
-Além da busca automática de pastas, a Bella busca, lista e abre arquivos, cria pastas e pode mover, renomear ou excluir
+Além da busca automática de pastas, o Camarim busca, lista e abre arquivos, cria pastas e pode mover, renomear ou excluir
 itens **depois de você confirmar**. Em **Configurações → Arquivos deste computador**, escolha
 as pastas de acesso. Documentos, Downloads e Área de Trabalho são as escolhas iniciais.
 **Remover acesso** tira a pasta da lista, sem apagar nada. Adicione suas pastas de projetos
-quando quiser trabalhar nelas. Não é necessário executar a Bella como administrador.
+quando quiser trabalhar nelas. Não é necessário executar o Camarim como administrador.
 
 Exemplos por voz ou texto:
 
@@ -228,7 +228,7 @@ Excluir usa a Lixeira e pode abrir a confirmação nativa do Windows. A pasta pr
 acesso não pode ser movida, renomeada ou excluída por esses comandos.
 
 Downloads, Documentos e Área de Trabalho e caminhos completos são abertos diretamente.
-Para outros nomes, a Bella consulta um índice local de diretórios do perfil do usuário e
+Para outros nomes, o Camarim consulta um índice local de diretórios do perfil do usuário e
 dos discos locais fixos, respeitando as permissões do Windows. Ao pedir para abrir, um único resultado abre diretamente, inclusive com a busca ainda
 parcial ou um nome aproximado. Vários resultados mostram caminhos para escolher; as
 escolhas expiram em cinco minutos. Pedidos de pesquisa apenas mostram os resultados.
@@ -248,8 +248,8 @@ segundo plano, com prioridade reduzida, pausas entre lotes e no máximo 60 mil d
 ou 90 segundos por varredura. Não lê conteúdo de arquivos, não instala serviços, não
 cria observadores por pasta e não varre continuamente. Novos pedidos reutilizam o índice
 em memória; depois de 15 minutos, uma nova consulta inicia a atualização. Não há gravação
-do índice em disco. Fechar a Bella cancela as próximas etapas da varredura.
-O pedido fica ativo enquanto a busca necessária está em andamento. A conversa e a Mini-Bella
+do índice em disco. Fechar o Camarim cancela as próximas etapas da varredura.
+O pedido fica ativo enquanto a busca necessária está em andamento. A conversa e a mini janela
 mostram uma contagem real das pastas consultadas, sem porcentagem estimada. O botão
 **Cancelar busca** interrompe a solicitação sem esperar uma leitura de disco bloqueada.
 Os resultados aparecem automaticamente; não é preciso repetir o pedido. Ao encontrar
@@ -268,7 +268,7 @@ transcrição no servidor. O tempo em Arquivos locais aparece nas medições já
 Nomes e resultados ficam no computador. O pedido ativado por voz é transcrito no servidor
 antes de escolher entre arquivos e os sistemas Solo; o servidor não executa operações locais.
 Para responder com a voz atual, recebe somente um código de uma frase fixa, cujo áudio é
-salvo e reutilizado por voz. Sem conexão para a síntese, a Bella usa a voz do Windows.
+salvo e reutilizado por voz. Sem conexão para a síntese, o Camarim usa a voz do Windows.
 Pedidos locais por texto funcionam sem conexão; pedidos por voz precisam da transcrição.
 
 A busca de arquivos usa nomes (sem ler o conteúdo), nas pastas escolhidas e subpastas, até 10 mil itens
@@ -281,7 +281,7 @@ Para nomes com “para” ou “em”, use aspas por texto, como `abrir arquivo 
 ## Usar
 
 1. Extraia **todo** o `Camarim-Windows.zip` numa pasta permanente. Abra `Camarim/Camarim.exe`.
-2. Na primeira vez, o Camarim mostra três passos. No painel da Conta Solo, seção **Bella no computador**,
+2. Na primeira vez, o Camarim mostra três passos. No painel da Conta Solo, seção **Solo Camarim no computador**,
    gere uma chave, cole no campo e clique em **Começar**. Ela já começa a ouvir.
 3. Diga **Olá Bella** (ou outra frase cadastrada) e aguarde a saudação falada com seu login. Quando ela terminar, fale o pedido.
    A pausa no fim da frase envia o pedido.
@@ -292,14 +292,14 @@ Para nomes com “para” ou “em”, use aspas por texto, como `abrir arquivo 
 
 ### A tela
 
-- **No centro, a Bella**: a foto dela (ou o orbe colorido) com um **anel vivo** que mostra o estado:
+- **No centro, a modelo**: a foto dela (ou o orbe colorido) com um **anel vivo** que mostra o estado:
   apagado com a escuta pausada, girando devagar esperando o nome, **ciano e reagindo à sua voz**
   enquanto ouve, girando rápido enquanto pensa, pulsando enquanto fala.
 - **O selo no alto** (“Esperando chamada”) liga e pausa a escuta. Pausada, o microfone fica livre.
 - **A conversa** vem em balões, com o sistema que respondeu (💰 Finances, ⚔️ Rotinas) e, em cinza,
   o que a Bella entendeu (“🧭 Entendi: …”).
 - **🎤** (ou **Ctrl + Alt + B**) chama a Bella sem dizer o nome. **■** interrompe a voz.
-- **⚙ Configurações** (na navegação lateral): foto da Bella, iniciar com o Windows, Mini-Bella, sensibilidade do
+- **⚙ Configurações** (na navegação lateral): foto da Bella, iniciar com o Windows, mini janela, sensibilidade do
   microfone (com um medidor ao vivo: fale normalmente, a barra deve passar da marca amarela) e a chave.
 - Fechar a janela mantém o Camarim perto do relógio. O ícone muda de cor com o estado; o menu dele
   oferece abrir, falar, pausar e sair.
@@ -308,11 +308,11 @@ Para nomes com “para” ou “em”, use aspas por texto, como `abrir arquivo 
 
 Em **⚙ → Aparência**, clique em **Escolher foto** ou arraste uma imagem (JPG, PNG ou WEBP) para a
 área tracejada. Ajuste o recorte arrastando e aproximando, e clique em **Usar esta foto**.
-A foto aparece no centro, ao lado de cada resposta e na Mini-Bella. **Recortar** reabre o ajuste
+A foto aparece no centro, ao lado de cada resposta e na mini janela. **Recortar** reabre o ajuste
 com a imagem original; **Remover** volta ao orbe; **Só orbe** esconde a foto sem apagá-la.
 A foto fica **só neste computador** (`%LOCALAPPDATA%\Solo\Bella\foto.jpg`) e nunca vai ao servidor.
 
-### Mini-Bella
+### Mini janela
 
 Com a janela fechada, quando você chama a Bella aparece uma pílula pequena acima da barra de
 tarefas, com a foto, o que ela ouviu e a resposta. Ela não rouba o foco de quem está digitando e
@@ -330,7 +330,7 @@ Windows 10 atualizados. Se faltar, o Camarim avisa e abre a página oficial de d
 - Durante processamento e resposta falada, o detector ignora o áudio para não ouvir a própria resposta. Não há envio automático de um segundo pedido.
 - ElevenLabs gera a resposta na voz configurada no Solo Bot. Se o servidor não enviar áudio, o aplicativo informa a falha na tela, sem substituir pela voz do Windows.
 - A chamada tem **20 saudações diferentes**, com o login da Conta Solo (nome cadastrado para contas antigas sem login). As frases são fixas e não usam Gemini. São sorteadas sem repetição até completar o ciclo.
-- Na ativação, Bella prepara os áudios que faltam em segundo plano. A ElevenLabs cobra a **primeira geração** de cada frase/login/voz/modelo; as reutilizações leem arquivos, sem pedir nova síntese. Chamadas simultâneas à mesma frase compartilham a geração.
+- Na ativação, o Camarim prepara os áudios que faltam em segundo plano. A ElevenLabs cobra a **primeira geração** de cada frase/login/voz/modelo; as reutilizações leem arquivos, sem pedir nova síntese. Chamadas simultâneas à mesma frase compartilham a geração.
 - Os MP3 ficam no volume persistente do servidor e em `%LOCALAPPDATA%\Solo\Bella\saudacoes` no computador. O aplicativo consulta a voz atual em cada chamada. Trocar voz, modelo ou login seleciona outro conjunto; voltar a uma voz anterior reaproveita seus arquivos. A troca automática para a conta secundária acompanha a voz que realmente respondeu. Sem conexão, usa o último catálogo conhecido deste acesso; chave recusada bloqueia o cache.
 - Durante a saudação, o microfone ignora o áudio. Só depois começa a gravação, inclusive pelo atalho. Pausar durante a saudação mantém o microfone desligado.
 - A chave fica cifrada para o usuário atual do Windows usando DPAPI. O aplicativo não guarda a senha Solo nem as chaves de Gemini ou ElevenLabs.
@@ -375,7 +375,7 @@ Fontes: [API Vosk](https://github.com/alphacep/vosk-api),
 [proteção DPAPI](https://learn.microsoft.com/en-us/dotnet/standard/security/how-to-use-data-protection).
 ## Respostas sem esperar o áudio
 
-A resposta aparece na conversa assim que a operação termina. A Bella busca a voz
+A resposta aparece na conversa assim que a operação termina. O Camarim busca a voz
 em seguida, sem repetir a ação. Se o serviço de voz demorar ou falhar, ela avisa na tela, sem voz do Windows; as pesquisas e os resultados dos sistemas continuam disponíveis.
 
 Pedidos como “Abra o Word e escreva uma mensagem sua para mim” geram texto criativo
@@ -394,7 +394,7 @@ sexuais explícitas. Com `BELLA_CONTEUDO_ADULTO=1` no servidor, o modo passa a p
 sensual e explícita entre adultos que consentem, como fantasia. Os limites nunca mudam: nada com
 menores de 18 anos, sem consentimento, com pessoas reais identificáveis ou que incentive violência
 ou crime, e a Bella não pressiona nem alega exclusividade. O modo começa desligado e fica salvo
-nas preferências cifradas da Bella.
+nas preferências cifradas do Camarim.
 A voz continua na ElevenLabs; não há reserva de voz Windows nem troca de provedor
 quando o Grok falha. Ditado literal e aberturas diretas continuam locais.
 Com o modo ativo, use /fin e /rot para os sistemas ou desligue o modo para usar suas
@@ -402,7 +402,7 @@ frases livres. Pastas e comandos locais mantêm prioridade. A conversa tem memó
 A chave GROK_API_KEY fica no servidor. Para ver o saldo pré-pago do Grok em Administração → Saldo do Grok, defina XAI_MANAGEMENT_KEY (chave de gerenciamento, criada em console.x.ai → Settings → Management Keys; não é a chave normal) e XAI_TEAM_ID. GROK_TEXT_MODEL configura o modelo de texto
 (padrão grok-4.7). A geração usa a Responses API oficial, com store=false e timeout.
 A rota autenticada /api/bella/conversa separa a geração da síntese existente por voz_id.
-O backend atualizado precisa estar publicado antes de usar esse modo na Bella.
+O backend atualizado precisa estar publicado antes de usar esse modo no Camarim.
 
 ## Imagens pelo Grok
 
@@ -426,7 +426,7 @@ O backend precisa ser atualizado antes de usar a função no aplicativo.
 ## Voz ElevenLabs e VoiceStudio
 
 A escolha é feita no painel do Solo Bot, em Administração > Voz do bot > Motor de voz.
-A Bella recebe o MP3 do motor selecionado. Texto e comandos locais continuam aparecendo
+O Camarim recebe o MP3 do motor selecionado. Texto e comandos locais continuam aparecendo
 antes da síntese; áudio pronto é reproduzido imediatamente. Somente o limite máximo de
 espera pela voz passa a 145 segundos para acomodar a geração local e a reserva.
 Interromper voz cancela também a espera pelo áudio, sem repetir o comando e sem tocar
@@ -445,9 +445,9 @@ Necessita SadTalker local, modelos 256, FFmpeg e Python com CUDA, instalado
 num ambiente sadtalker-env ao lado da pasta do motor. A instalacao de teste
 em .cache/sadtalker-test e descoberta automaticamente neste computador;
 Selecione instalacao permite apontar outro caminho. A pasta avatar deve ficar
-ao lado de Bella.exe. Modelos e ambiente Python nao sao incluidos no ZIP.
+ao lado de Camarim.exe. Modelos e ambiente Python nao sao incluidos no ZIP.
 Nao inicia Python ou CUDA quando desmarcado, nem mantem motor residente.
-O MP4 toca uma unica trilha; a Mini-Bella mostra uma copia muda.
+O MP4 toca uma unica trilha; a mini janela mostra uma copia muda.
 
 --avatar-self-test testa padrao desligado, compatibilidade de preferencias,
 cache, limites, cancelamento e argumentos. A compilacao normal tambem inclui
@@ -468,15 +468,15 @@ roteamento, serialização acima de 2 MB, descarte e falha de rede sem usar prov
 
 ## Recorte de tela (Ctrl + Alt + S)
 
-A “Ferramenta de Captura” da Bella, pensada para virar prompt. Chame por **Ctrl + Alt + S**, pelo
+A “Ferramenta de Captura” do Camarim, pensada para virar prompt. Chame por **Ctrl + Alt + S**, pelo
 botão ✂️ no campo de mensagem, por **✂️ Recortar tela** em Ferramentas → Imagem de referência, pelo
 menu do ícone perto do relógio ou pedindo: “Bella, recorta a tela”, “tira um print”.
 
-- A Bella e a Mini-Bella somem, todos os monitores são **congelados** e escurecidos.
+- A janela e a mini janela somem, todos os monitores são **congelados** e escurecidos.
 - **Arraste** para recortar (a seleção pode atravessar monitores; o tamanho em pixels acompanha o mouse).
   **Clique** numa janela para pegar só ela; na área de trabalho, o clique pega o monitor.
   **Enter** pega o monitor do mouse, **Shift + Enter** todos. **Esc** ou o botão direito cancela.
-- A Bella volta com a prévia: **✨ Criar prompt** (com um pedido opcional, como “só a roupa” ou
+- O Camarim volta com a prévia: **✨ Criar prompt** (com um pedido opcional, como “só a roupa” ou
   “estilo anime”), **Anexar ao chat**, **Copiar** e **Salvar…** (em tamanho real, PNG ou JPEG) e **Novo recorte**.
 
 **Monitores com escalas diferentes.** O recorte roda numa linha de execução própria em modo “DPI por
@@ -489,7 +489,7 @@ Copiar e Salvar usam a imagem em tamanho real e não passam pelo servidor. Fecha
 
 Limites: conteúdo protegido (vídeos com DRM, alguns apps de banco) aparece preto, como na ferramenta
 do Windows. Em monitores HDR as cores podem sair mais claras. Se outro programa já usa Ctrl + Alt + S,
-a Bella avisa e os demais caminhos continuam funcionando.
+o Camarim avisa e os demais caminhos continuam funcionando.
 
 
 ## Foto da modelo selecionada no Models
@@ -497,7 +497,7 @@ a Bella avisa e os demais caminhos continuam funcionando.
 O nome abaixo da foto acompanha o cadastro da modelo selecionada no Models. Ao voltar para o Legado, o título passa a ser “Bella Legado”.
 
 Com uma modelo Models selecionada no Solo Bot, a foto de perfil dela aparece no
-centro do Bella.exe, nos avatares da conversa e na Mini-Bella. A atualização ocorre
+centro do Camarim.exe, nos avatares da conversa e na mini janela. A atualização ocorre
 ao abrir a janela, após mensagens e a cada 15 segundos. Trocar a capa no Models
 também atualiza o aplicativo. O enquadramento das fotos do Models prioriza o topo da imagem para manter o rosto visível nos avatares circulares. A opção “Só orbe” continua sendo respeitada.
 
@@ -505,10 +505,10 @@ Troque a foto no perfil da modelo no Solo Models. Modelos sem foto usam o orbe;
 elas não herdam a foto de outra personagem. Ao voltar para Bella Legado, o aplicativo
 restaura a foto local, preservada neste computador. O avatar animado, se habilitado,
 usa a foto da personagem selecionada. Esta integração exige o backend atualizado
-e esta nova versão do Bella.exe; não altera a seleção da conta.
+e esta nova versão do Camarim.exe; não altera a seleção da conta.
 
 ## Prints de corrida do Strava
 
-Anexe ou cole o print no chat e envie. A Bella identifica o Strava e registra automaticamente a corrida na conta conectada do Rotinas, com as métricas do dia. Você recebe a confirmação com data, distância e tempo. Use `/rot treino DD/MM/AAAA` na legenda para informar outra data ou acrescente caminhada/ciclismo para mudar a modalidade. Corrida é o padrão.
+Anexe ou cole o print no chat e envie. O Camarim identifica o Strava e registra automaticamente a corrida na conta conectada do Rotinas, com as métricas do dia. Você recebe a confirmação com data, distância e tempo. Use `/rot treino DD/MM/AAAA` na legenda para informar outra data ou acrescente caminhada/ciclismo para mudar a modalidade. Corrida é o padrão.
 
 O botão Criar prompt e pedidos como `/prompt roupa azul` continuam no fluxo de prompts. Prints reconhecidos do Strava não são usados como referências nem enviados ao acervo de prompts. Essa integração exige os backends Solo Bot e Solo Rotinas atualizados; a imagem do Rotinas precisa incluir o OCR.

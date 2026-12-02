@@ -45,7 +45,7 @@ namespace Bella {
             if(set==null || !Regex.IsMatch(set.perfil ?? "","^[a-f0-9]{64}$") || set.saudacoes==null
                 || set.saudacoes.Length<20 || set.saudacoes.Length>50 || set.saudacoes.Select(x=>x.id).Distinct().Count()!=set.saudacoes.Length
                 || set.saudacoes.Any(x=>x.id<0 || x.id>=50 || String.IsNullOrEmpty(x.texto)))
-                throw new InvalidOperationException("O catálogo de saudações da Bella não é válido.");
+                throw new InvalidOperationException("O catálogo de saudações não é válido.");
         }
         void Set(GreetingSet set) {
             Validate(set); current=set;

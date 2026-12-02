@@ -192,6 +192,14 @@
       "status": "feito"
     },
     {
+      "id": 40,
+      "grupo": "Solo Camarim",
+      "titulo": "Solo Lipsync (MuseTalk 1.5) no Camarim",
+      "descricao": "Próxima depois da tarefa 16. Trocar o avatar animado do SadTalker pela sincronização labial quase em tempo real com o MuseTalk 1.5. Plano: LIPSYNC.md (o doc do projeto claude/plano-lipsync.md). O Camarim já está pronto para ele: palco da Conversa com o vídeo base da modelo em loop entre as falas e o vídeo da fala por cima, vídeo base por modelo (AvatarBase.cs; sem ele, foto parada) e a escolha de motor nas Configurações com o MuseTalk desativado. Falta o serviço solo-lipsync, o Lipsync.cs, o clipe por URL e a sincronia com o áudio.",
+      "responsavel": "Claude",
+      "status": "pendente"
+    },
+    {
       "id": 17,
       "grupo": "Adiados",
       "titulo": "Várias referências no posehotex e no posemystic",

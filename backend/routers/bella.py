@@ -42,10 +42,10 @@ def _hash(chave):
 
 def _autenticar(db, chave):
     if not re.fullmatch(r"bella_[A-Za-z0-9_-]{40,80}", chave):
-        raise HTTPException(401, "Chave da Bella inválida. Gere outra no painel.")
+        raise HTTPException(401, "Chave do Camarim inválida. Gere outra no painel.")
     conta = db.query(Conta).filter(Conta.bella_hash == _hash(chave)).first()
     if not conta or not conta.ativo:
-        raise HTTPException(401, "Chave da Bella inválida. Gere outra no painel.")
+        raise HTTPException(401, "Chave do Camarim inválida. Gere outra no painel.")
     return conta
 
 
@@ -61,7 +61,7 @@ def gerar(conta: Conta = Depends(conta_atual), db: Session = Depends(get_db)):
     chave = "bella_" + secrets.token_urlsafe(32)
     conta.bella_hash, conta.bella_criado_em, conta.bella_usado_em = _hash(chave), datetime.utcnow(), None
     db.commit()
-    roteador._registrar(db, conta, None, None, "conta", "Chave da Bella gerada")
+    roteador._registrar(db, conta, None, None, "conta", "Chave do Camarim gerada")
     return {"chave": chave, "servidor": config.URL_PUBLICA}
 
 

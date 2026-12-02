@@ -23,7 +23,7 @@ namespace Bella {
 
         public Vista(WebView2 controle) { web=controle; }
 
-        public async Task Iniciar(CoreWebView2Environment ambiente,string pastaUi,string pagina,string pastaMidia=null) {
+        public async Task Iniciar(CoreWebView2Environment ambiente,string pastaUi,string pagina,string pastaMidia=null,string pastaAvatar=null) {
             await web.EnsureCoreWebView2Async(ambiente);
             var core=web.CoreWebView2;
             core.Settings.AreDevToolsEnabled=false;
@@ -35,6 +35,7 @@ namespace Bella {
             core.Settings.IsGeneralAutofillEnabled=false;
             core.SetVirtualHostNameToFolderMapping("bella.local",pastaUi,CoreWebView2HostResourceAccessKind.Deny);
             if(pastaMidia!=null) core.SetVirtualHostNameToFolderMapping(Midias.Host,pastaMidia,CoreWebView2HostResourceAccessKind.DenyCors);
+            if(pastaAvatar!=null) core.SetVirtualHostNameToFolderMapping(AvatarBase.Host,pastaAvatar,CoreWebView2HostResourceAccessKind.DenyCors);
             core.NavigationStarting+=(s,e)=>{ if(!(e.Uri ?? "").StartsWith(Origem,StringComparison.Ordinal)) e.Cancel=true; };
             core.NewWindowRequested+=(s,e)=>{ e.Handled=true; };
             core.PermissionRequested+=(s,e)=>{ e.State=CoreWebView2PermissionState.Deny; };

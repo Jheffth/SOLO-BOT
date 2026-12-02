@@ -23,7 +23,7 @@ namespace Bella {
             frases=Chamadas.Validar(chamadas ?? Chamadas.Padrao());
             vosk_set_log_level(-1);
             model=vosk_model_new(Utf8(directory));
-            if(model==IntPtr.Zero) throw new InvalidOperationException("O modelo português da Bella não carregou. Extraia o ZIP inteiro.");
+            if(model==IntPtr.Zero) throw new InvalidOperationException("O modelo de voz em português não carregou. Extraia o ZIP inteiro.");
             foreach(var frase in frases) foreach(var palavra in Chamadas.Fonetica(frase).Split(' '))
                 if(vosk_model_find_word(model,Utf8(palavra))<0 && vosk_model_find_word(model,Utf8(Chamadas.Normalizar(palavra)))<0) {
                     Dispose(); throw new InvalidOperationException("O modelo local não reconhece a palavra “"+palavra+"”. Escolha outra frase.");

@@ -1,6 +1,21 @@
 # Plano — Solo Lipsync: sincronização labial rápida na Bella.exe (MuseTalk 1.5)
 
-Status: planejamento (25/11/2026). Primeiro projeto a ser feito, antes do Estúdio (`ESTUDIO.md`).
+Status: planejamento (25/11/2026). O MuseTalk ainda não foi implementado.
+
+> **Atualização de 01/12/2026.** A Bella.exe virou o **Solo Camarim** (`Camarim.exe`); onde este plano diz Bella.exe,
+> leia Camarim. O Estúdio já existe (pelo Solo Render, não como estava no `ESTUDIO.md`). O Camarim já ficou pronto
+> para o lipsync, sem o motor:
+> - **Palco:** na página Conversa, o vídeo base da modelo toca em loop entre as falas (`.avatar-loop`), por baixo do
+>   vídeo da fala (`.avatar-video`); o palco muda de círculo para um quadro 3:4 quando há vídeo base.
+> - **Por modelo:** `%LOCALAPPDATA%\Solo\Bella\lipsync\avatares\<id da modelo ou legado>\base.mp4` (`AvatarBase.cs`),
+>   exibido pela pasta virtual `https://avatar.camarim.local/`. O palco acompanha a modelo selecionada; sem
+>   `base.mp4`, mostra a foto parada.
+> - **Configurações → Aparência:** escolha do motor (SadTalker ativo; MuseTalk 1.5 desativado, “em breve”) e o botão
+>   que abre a pasta do vídeo base da modelo.
+> - O SadTalker continua igual (`AvatarAnimado.cs`, `avatar/gerar.py`).
+>
+> Falta o que está nas fases abaixo: o serviço `solo-lipsync`, o `Lipsync.cs`, o clipe da fala por URL (hoje vai em
+> base64) e a sincronia com o áudio. Tarefa 40 no `PENDENCIAS.json`.
 
 ## Objetivo
 

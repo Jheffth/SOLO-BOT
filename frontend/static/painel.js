@@ -186,12 +186,12 @@
     catch (e) { el.textContent = e.message; return; }
     el.innerHTML = `
       <div class="linha entre" style="flex-wrap:wrap;gap:12px">
-        <p class="muted pequeno">${bella.ativo ? "Acesso da Bella ativo." : "Gere uma chave para conectar o aplicativo à sua Conta Solo."}</p>
+        <p class="muted pequeno">${bella.ativo ? "Acesso do Camarim ativo." : "Gere uma chave para conectar o aplicativo à sua Conta Solo."}</p>
         <div class="linha"><button class="btn pequeno primario" id="bella-gerar">${bella.ativo ? "Trocar chave" : "Gerar chave"}</button>
         ${bella.ativo ? '<button class="btn pequeno fantasma" id="bella-revogar">Revogar</button>' : ""}</div>
       </div>
-      ${chaveBella ? `<div class="codigo-grande"><span style="overflow-wrap:anywhere">${esc(chaveBella)}</span><button class="btn pequeno" id="bella-copiar">Copiar</button></div><p class="faint pequeno">A chave aparece só agora. Cole no aplicativo Bella e clique em Salvar.</p>` : ""}
-      <p class="muted pequeno">No aplicativo, use o servidor <b>${esc(bella.servidor)}</b>. Ative a escuta e diga “Bella”, faça uma breve pausa e fale o pedido. Você também pode usar Ctrl + Alt + B ou digitar.</p>
+      ${chaveBella ? `<div class="codigo-grande"><span style="overflow-wrap:anywhere">${esc(chaveBella)}</span><button class="btn pequeno" id="bella-copiar">Copiar</button></div><p class="faint pequeno">A chave aparece só agora. Cole no Solo Camarim (Configurações → Conexão) e clique em Salvar.</p>` : ""}
+      <p class="muted pequeno">No aplicativo, use o servidor <b>${esc(bella.servidor)}</b>. Ative a escuta e diga “Olá Bella”, faça uma breve pausa e fale o pedido. Você também pode usar Ctrl + Alt + B ou digitar.</p>
       <a class="btn pequeno" href="https://github.com/Jheffth/SOLO-BOT/tree/main/desktop/bella" target="_blank" rel="noopener">Aplicativo e instruções</a>`;
     el.querySelector("#bella-gerar").onclick = async () => {
       if (bella.ativo && !confirm("Trocar a chave? O aplicativo precisará da nova chave para continuar.")) return;

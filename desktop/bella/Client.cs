@@ -62,7 +62,7 @@ namespace Bella {
                 || (uri.Scheme!="https" && !(uri.Scheme=="http" && uri.IsLoopback)))
                 throw new InvalidOperationException("Use o endereço HTTPS do Solo Bot.");
             if(!System.Text.RegularExpressions.Regex.IsMatch(key,"^bella_[A-Za-z0-9_-]{40,80}$"))
-                throw new InvalidOperationException("Cole a chave gerada na seção Bella do painel.");
+                throw new InvalidOperationException("Cole a chave gerada na seção Solo Camarim do painel.");
         }
     }
     public class Reply {

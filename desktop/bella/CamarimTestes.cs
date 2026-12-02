@@ -41,6 +41,21 @@ namespace Bella {
                 Check(desenho.GetPixel(0,0).A==0,"o canto do icone e transparente");
             }
 
+            // Vídeo base do palco: uma pasta por modelo; sem arquivo válido, o palco fica com a foto parada.
+            var avatares=Path.Combine(raiz,"self-test-avatares");
+            try {
+                string modelo="3F2504E0-4F89-41D3-9A0C-0305E82C3301", pastaModelo=Path.Combine(avatares,modelo.ToLowerInvariant());
+                Check(AvatarBase.Pasta("legado")=="legado" && AvatarBase.Pasta(modelo)==modelo.ToLowerInvariant(),"pasta do video base por modelo");
+                Check(AvatarBase.Pasta(@"..\..\Windows")==null && AvatarBase.Pasta(null)==null && AvatarBase.Url(@"..\x",avatares)==null,"id invalido nao vira caminho");
+                Check(AvatarBase.Url(modelo,avatares)==null && AvatarBase.Url(null,avatares)==null,"sem video base: foto parada");
+                Directory.CreateDirectory(pastaModelo);
+                File.WriteAllText(Path.Combine(pastaModelo,"base.mp4"),"isto nao e um video");
+                Check(AvatarBase.Url(modelo,avatares)==null,"arquivo que nao e MP4 e ignorado");
+                File.WriteAllBytes(Path.Combine(pastaModelo,"base.mp4"),new byte[] { 0,0,0,0x18,(byte)'f',(byte)'t',(byte)'y',(byte)'p',(byte)'m',(byte)'p',(byte)'4',(byte)'2',0,0 });
+                string url=AvatarBase.Url(modelo,avatares);
+                Check(url!=null && url.StartsWith("https://avatar.camarim.local/"+modelo.ToLowerInvariant()+"/base.mp4?v=") && AvatarBase.Url("legado",avatares)==null,"video base so da modelo que tem");
+            } finally { if(Directory.Exists(avatares)) Directory.Delete(avatares,true); }
+
             // Preferências novas: o arquivo antigo (sem os campos) abre normal, e a janela é guardada sem perder o resto.
             var json=new System.Web.Script.Serialization.JavaScriptSerializer();
             var antiga=json.Deserialize<Settings>("{\"Server\":\"https://solobot.duckdns.org\",\"Key\":\"\",\"Startup\":true,\"Threshold\":300}");

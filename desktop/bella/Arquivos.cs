@@ -471,7 +471,7 @@ namespace Bella {
             path=Validar(path);
             if(!Directory.Exists(path) && !File.Exists(path)) throw new IOException();
             if(!Directory.Exists(path) && !TiposAbriveis.Contains(Path.GetExtension(path).ToLowerInvariant()))
-                throw new InvalidOperationException("Este tipo de arquivo não abre pela Bella. Posso abrir a pasta para você escolher como usá-lo.");
+                throw new InvalidOperationException("Este tipo de arquivo não abre pelo Camarim. Posso abrir a pasta para você escolher como usá-lo.");
             abrir(path); return Resposta("aberto","Abri:\n"+path);
         }
         Reply Preparar(string origem,string novo,string operacao) {

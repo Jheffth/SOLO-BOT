@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob: https://midia.camarim.local; style-src 'self'; script-src 'self'; connect-src 'none'; media-src 'self' data: blob: https://midia.camarim.local">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob: https://midia.camarim.local; style-src 'self'; script-src 'self'; connect-src 'none'; media-src 'self' data: blob: https://midia.camarim.local https://avatar.camarim.local">
 <title>Solo Camarim</title>
 <link rel="stylesheet" href="bella.css">
 <link rel="stylesheet" href="estudio.css">
@@ -52,7 +52,7 @@
       <div class="onda-anel"></div>
       <div class="anel"></div>
       <div class="rosto" data-avatar="grande"></div>
-      <button class="trocar-foto" id="btn-trocar-foto" type="button" title="Trocar a foto da Bella">
+      <button class="trocar-foto" id="btn-trocar-foto" type="button" title="Trocar a foto">
         <svg viewBox="0 0 24 24"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6H8l1.3-1.7A1.5 1.5 0 0 1 10.5 4h3a1.5 1.5 0 0 1 1.2.6L16 6h1.5A2.5 2.5 0 0 1 20 8.5v8a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5v-8Z"/><circle cx="12" cy="12.5" r="3.2"/></svg>
       </button>
     </div>
@@ -65,7 +65,7 @@
 
   <form class="compositor" id="compositor" autocomplete="off">
     <span class="anexo" id="anexo" hidden><img id="anexo-img" alt="Imagem anexada"><button type="button" id="anexo-x" title="Tirar a referência" aria-label="Tirar a referência">×</button></span>
-    <input id="entrada" maxlength="2000" placeholder="Escreva ou diga “Olá Bella”…" aria-label="Mensagem para a Bella">
+    <input id="entrada" maxlength="2000" placeholder="Escreva ou diga “Olá Bella”…" aria-label="Mensagem para a modelo">
     <input type="file" id="anexo-arquivo" accept="image/png,image/jpeg,image/webp" hidden>
     <button class="enviar" id="btn-recortar-tela" type="button" title="Recortar a tela (Ctrl + Alt + S)" aria-label="Recortar a tela">
       <svg viewBox="0 0 24 24"><circle cx="6" cy="7" r="2.6"/><circle cx="6" cy="17" r="2.6"/><path d="M8.3 8.5 20 17M8.3 15.5 20 7"/></svg>
@@ -210,7 +210,7 @@
       <input type="file" id="ref-arquivo" accept="image/png,image/jpeg,image/webp" hidden>
       <label class="marcar"><input type="checkbox" id="extrair-tudo"> Extrair tudo da imagem (no /promptmodelo e /posehot)</label>
       <div class="extrair-itens" id="extrair-itens" role="group" aria-label="Extrair só estes itens da imagem"><label class="marcar"><input type="checkbox" class="extrair-item" data-el="modelo"> Modelo</label><label class="marcar"><input type="checkbox" class="extrair-item" data-el="roupas"> Roupas</label><label class="marcar"><input type="checkbox" class="extrair-item" data-el="pose"> Pose</label><label class="marcar"><input type="checkbox" class="extrair-item" data-el="camera"> Posição da câmera</label><label class="marcar"><input type="checkbox" class="extrair-item" data-el="cenario"> Cenário</label><label class="marcar"><input type="checkbox" class="extrair-item" data-el="penteado"> Penteado (só o formato)</label><label class="marcar"><input type="checkbox" class="extrair-item" data-el="cor"> Peruca / cor do cabelo</label><label class="marcar"><input type="checkbox" class="extrair-item" data-el="olhos"> Cor dos olhos / lentes</label><label class="marcar"><input type="checkbox" class="extrair-item" data-el="maquiagem"> Maquiagem</label><label class="marcar"><input type="checkbox" class="extrair-item" data-el="pintura"> Pintura corporal (se houver)</label><label class="marcar"><input type="checkbox" class="extrair-item" data-el="efeitos"> Efeitos especiais (se houver)</label><label class="marcar"><input type="checkbox" class="extrair-item" data-el="acessorios"> Acessórios (se houver)</label><label class="marcar"><input type="checkbox" class="extrair-item" data-el="aderecos"> Armas e adereços (só no /cosplay)</label><label class="marcar"><input type="checkbox" class="extrair-item" data-el="tatuagens"> Tatuagens (se houver)</label><label class="marcar"><input type="checkbox" class="extrair-item" data-el="expressao"> Expressão da face</label></div>
-      <small class="montar-dica">Ou marque só o que quer copiar da imagem (o resto a Bella cria novo). Vale para /promptmodelo, /prompt, /posehot e /cosplay com imagem anexa (no /cosplay, Modelo, Posição da câmera e Tatuagens são ignorados). Em foto com casal, a extração pode capturar o cenário, roupas de ambos, a modelo, o homem, acessórios e pose conforme marcado.</small>
+      <small class="montar-dica">Ou marque só o que quer copiar da imagem (o resto é criado novo). Vale para /promptmodelo, /prompt, /posehot e /cosplay com imagem anexa (no /cosplay, Modelo, Posição da câmera e Tatuagens são ignorados). Em foto com casal, a extração pode capturar o cenário, roupas de ambos, a modelo, o homem, acessórios e pose conforme marcado.</small>
       <label class="marcar"><input type="checkbox" id="posehot-parceiro-foto"> Copiar parceiro da imagem de referência (no /posehot)</label>
       <label class="parceiro-campo">Parceiro do /posehot (opcional)
         <input type="text" id="posehot-parceiro" maxlength="250" placeholder="Ex.: moreno, barba cheia, braços tatuados, alto e forte" autocomplete="off">
@@ -289,7 +289,7 @@
     </section>
     <section class="ferramenta" id="ferr-criativo">
       <h3>Criativo</h3>
-      <p>A Bella inventa um prompt novo, fora da biblioteca, sem repetir os que já saíram.</p>
+      <p>O Camarim inventa um prompt novo, fora da biblioteca, sem repetir os que já saíram.</p>
       <input id="criativo-tema" maxlength="300" placeholder="Tema (opcional): praia, cosplay, festa…" aria-label="Tema do prompt criativo" autocomplete="off">
       <button class="btn criativo-ir" id="criativo-ir" type="button">Criar prompt criativo</button>
     </section>
@@ -450,7 +450,19 @@
         <label class="linha"><span>Avatar animado<small>Sincroniza a foto com a voz. Gera localmente antes de falar e pode levar cerca de um minuto. Falas de até 30 segundos.</small></span><input type="checkbox" class="sw" id="cfg-avatar"></label>
         <p class="ajuda" id="avatar-motor-status">Verificando motor local…</p>
         <button type="button" class="btn" id="avatar-motor">Selecionar instalação</button>
-        <p class="ajuda" id="foto-origem">A foto aparece no centro, nas respostas e na Mini-Bella. No Models, ela acompanha o perfil selecionado; no Legado, usa a foto deste computador.</p>
+        <div class="linha">
+          <span>Motor da animação<small>O SadTalker anima a foto e leva cerca de um minuto por fala. O MuseTalk 1.5 (Solo Lipsync) vai mexer a boca num vídeo da modelo quase em tempo real.</small></span>
+          <span class="seg" role="radiogroup" aria-label="Motor da animação">
+            <button type="button" role="radio" id="motor-sadtalker" aria-checked="true">SadTalker</button>
+            <button type="button" role="radio" id="motor-musetalk" aria-checked="false" disabled aria-disabled="true" title="Em breve: Solo Lipsync com MuseTalk 1.5">MuseTalk 1.5 · em breve</button>
+          </span>
+        </div>
+        <div class="linha">
+          <span>Vídeo da modelo no palco<small id="avatar-base-status">Sem vídeo em loop para esta modelo: o palco mostra a foto parada.</small></span>
+          <button type="button" class="btn" id="avatar-base-pasta" title="Abre a pasta desta modelo: ponha lá um base.mp4 curto, em loop">Abrir pasta</button>
+        </div>
+        <p class="ajuda">Cada modelo tem a sua pasta. Um <b>base.mp4</b> de 5 a 10 segundos (rosto de frente, boca parada) toca em loop entre as falas e acompanha a modelo selecionada.</p>
+        <p class="ajuda" id="foto-origem">A foto aparece no centro, nas respostas e na mini janela. No Models, ela acompanha o perfil selecionado; no Legado, usa a foto deste computador.</p>
         <label class="soltar" id="soltar">
           <div class="soltar-prev"><i class="ring"></i><div class="rosto" data-avatar="medio"></div></div>
           <div class="soltar-tx">
@@ -490,14 +502,14 @@
           <button class="btn pri" id="btn-chamadas" type="submit">Salvar frases</button>
           <p class="ajuda">A chamada é reconhecida neste computador. Os campos vazios são ignorados. No modo apertar para falar, somente a tecla ativa a gravação.</p>
         </form>
-        <label class="linha"><span>Apertar para falar<small>A Bella só grava enquanto você segura a tecla escolhida.</small></span><input type="checkbox" class="sw" id="cfg-apertar"></label>
+        <label class="linha"><span>Apertar para falar<small>O microfone só grava enquanto você segura a tecla escolhida.</small></span><input type="checkbox" class="sw" id="cfg-apertar"></label>
         <div id="cfg-atalho-fala" hidden>
           <label class="campo"><span>Tecla para falar</span><button class="btn" id="cfg-tecla-fala" type="button">F8 · trocar tecla</button></label>
           <label class="campo"><span>Segurar antes de ouvir (segundos)</span><input type="number" id="cfg-espera-fala" min="1" max="30" step="1" value="5"></label>
           <p class="ajuda">Segure até aparecer “Pode falar”. Continue segurando enquanto fala e solte para enviar. Se soltar antes do tempo, nada será gravado. Funciona também com a janela fechada.</p>
         </div>
         <label class="linha"><span>Iniciar com o Windows<small>Abre escondida, já ouvindo.</small></span><input type="checkbox" class="sw" id="cfg-iniciar"></label>
-        <label class="linha"><span>Mini-Bella sobre a tela<small>Quando a janela estiver fechada.</small></span><input type="checkbox" class="sw" id="cfg-mini"></label>
+        <label class="linha"><span>Mini janela sobre a tela<small>Quando a janela estiver fechada.</small></span><input type="checkbox" class="sw" id="cfg-mini"></label>
         <div class="linha col">
           <span>Sensibilidade do microfone<small>Fale normalmente: a barra deve passar da marca. Ruído do ambiente, não.</small></span>
           <div class="medidor"><i id="medidor-nivel"></i><b id="medidor-marca"></b></div>
@@ -508,10 +520,10 @@
 
       <section class="grupo">
         <h3>Conexão</h3>
-        <label class="campo"><span>Chave da Bella</span>
+        <label class="campo"><span>Chave do Camarim</span>
           <input id="cfg-chave" placeholder="bella_…" spellcheck="false" autocomplete="off">
         </label>
-        <p class="ajuda">Gere a chave no painel do Solo Bot, seção <b>Bella no computador</b>. Ela fica cifrada neste usuário do Windows.</p>
+        <p class="ajuda">Gere a chave no painel do Solo Bot, seção <b>Solo Camarim no computador</b>. Ela fica cifrada neste usuário do Windows.</p>
         <details class="avancado"><summary>Servidor</summary>
           <label class="campo"><span>Endereço do Solo Bot</span><input id="cfg-servidor" spellcheck="false" autocomplete="off"></label>
         </details>
@@ -523,7 +535,7 @@
 
       <section class="grupo">
         <h3>Arquivos deste computador</h3>
-        <p class="ajuda">A Bella encontra e abre pastas pelo nome sem cadastro. Escolha abaixo onde ela pode acessar arquivos e fazer alterações. Mover, renomear e excluir sempre pedem confirmação.</p>
+        <p class="ajuda">O Camarim encontra e abre pastas pelo nome sem cadastro. Escolha abaixo onde ele pode acessar arquivos e fazer alterações. Mover, renomear e excluir sempre pedem confirmação.</p>
         <div id="cfg-pastas" class="pastas-arquivos"></div>
         <div class="botoes">
           <button class="btn" id="btn-pasta" type="button">Adicionar pasta</button>
@@ -602,7 +614,7 @@
   <h1>Bem-vindo ao Solo Camarim.</h1>
   <p class="sub">O estúdio das modelos do Solo, com a Bella na conversa. Três passos e ela começa a ouvir.</p>
   <ol class="passos">
-    <li><b>1</b><div><strong>Gere a chave no painel</strong><span>Seção “Bella no computador”.</span>
+    <li><b>1</b><div><strong>Gere a chave no painel</strong><span>Seção “Solo Camarim no computador”.</span>
       <button class="btn" id="bv-painel" type="button">Abrir o painel</button></div></li>
     <li><b>2</b><div><strong>Cole a chave aqui</strong>
       <input id="bv-chave" placeholder="bella_…" spellcheck="false" autocomplete="off"></div></li>

@@ -147,7 +147,7 @@
     $("btn-trocar-foto").title = config.fotoModels ? 'Foto do perfil no Solo Models' : 'Trocar a foto da Bella Legado';
     $("foto-origem").textContent = config.perfilPendente ? 'Consultando a foto do perfil selecionado…' : config.fotoModels
       ? 'Foto do perfil de ' + (config.modeloNome || 'sua modelo') + ' no Solo Models. Troque a foto no Models; ela será atualizada aqui automaticamente.'
-      : 'Foto da Bella Legado: salva somente neste computador. Ela também aparece na Mini-Bella.';
+      : 'Foto da Bella Legado: salva somente neste computador. Ela também aparece na mini janela.';
   }
   function aplicarConfig(c) {
     aplicarPerfil(c);
