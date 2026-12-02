@@ -183,8 +183,10 @@
   C.aoChegarMidia = (id, url) => {
     if (midiaAntes) midiaAntes(id, url);
     arquivos[id] = url;
-    if (fioId && fio.some(i => i.id === id)) desenharFio();
-    else if (!fioId && itens.some(i => i.id === id)) desenharGaleria();
+    const noFio = fioId && fio.find(i => i.id === id);
+    if (noFio && noFio.status !== "pronto" && !pedindoFio) { pedindoFio = true; C.enviar("criar_fio", { id: fioId }); }      // chegou o arquivo de um pedido que a tela ainda mostrava na fila
+    else if (noFio) desenharFio();
+    else if (!fioId && (itens.some(i => i.id === id) || abertos.some(i => i.id === id))) { if (abertos.some(i => i.id === id)) listar(false); else desenharGaleria(); }
   };
   C.aoBloquear = texto => { if (bloqueioAntes) bloqueioAntes(texto); carregando = false; enviando = false; itens = []; abertos = []; desenharGaleria(); aviso(texto || "O Criar não está disponível para esta conta."); };
   C.aoResponder = m => {

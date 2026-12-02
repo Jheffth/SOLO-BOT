@@ -1,5 +1,5 @@
 {
-  "atualizado_em": "2026-12-01",
+  "atualizado_em": "2026-12-02",
   "meta": {
     "objetivo": "US$ 3.000 por mês de ganhos com o ecossistema Solo (Solo Bot, Solo Models, conteúdo)",
     "compromisso": "Jefferson e Claude trabalham nisso sem descanso até atingir a meta.",
@@ -196,6 +196,22 @@
       "grupo": "Solo Camarim",
       "titulo": "Solo Lipsync (MuseTalk 1.5) no Camarim",
       "descricao": "Próxima depois da tarefa 16. Trocar o avatar animado do SadTalker pela sincronização labial quase em tempo real com o MuseTalk 1.5. Plano: LIPSYNC.md (o doc do projeto claude/plano-lipsync.md). O Camarim já está pronto para ele: palco da Conversa com o vídeo base da modelo em loop entre as falas e o vídeo da fala por cima, vídeo base por modelo (AvatarBase.cs; sem ele, foto parada) e a escolha de motor nas Configurações com o MuseTalk desativado. Falta o serviço solo-lipsync, o Lipsync.cs, o clipe por URL e a sincronia com o áudio.",
+      "responsavel": "Claude",
+      "status": "pendente"
+    },
+    {
+      "id": 41,
+      "grupo": "Solo Camarim",
+      "titulo": "Importar mídia de fora para a Galeria",
+      "descricao": "Ordem sugerida: primeiro desta leva (é pequena e alimenta o editor). Botão Importar vídeo/foto (arquivos do Higgsfield, do celular etc.): copia o original para a pasta do Camarim e mostra na Galeria, pronto para usar como base ou editar. Campo colar link do Instagram: abre https://saveclip.app numa janela interna (WebView2), onde o Arquiteto baixa como faz hoje; o Camarim detecta o arquivo baixado e importa sozinho. Sem código nosso de raspagem do Instagram. Os botões ficam no topo da lista Resultados do Estúdio (ao lado de Abrir pasta) e na Galeria; nenhuma página, aba ou seção nova.",
+      "responsavel": "Claude",
+      "status": "pendente"
+    },
+    {
+      "id": 42,
+      "grupo": "Solo Camarim",
+      "titulo": "Editor de vídeo com 2 trilhas (imagem e som) dentro do visualizador",
+      "descricao": "Ordem sugerida: depois da 41 e antes da 40 (o lipsync depende da instalação do MuseTalk). O editor mora DENTRO do visualizador que já existe (a janela que abre ao clicar num vídeo dos Resultados ou da Galeria): botão Editar ao lado de Continuar este vídeo transforma a mesma janela no editor (player em cima, trilhas de imagem e de som embaixo, botões Cortar, Mandar para a base e Exportar) e Voltar retorna à visualização; fotos não mudam. Projeto de edição local, salvo no PC e reabrível. Cortar trechos da imagem, do som ou dos dois de forma independente (marcar início/fim e remover; aparar início e fim); mover o clipe de som; prévia com as duas trilhas. Mandar para a base: renderiza só a imagem editada e envia como vídeo base pela rota que já existe; o som do projeto fica guardado. Quando a continuação voltar (vídeo anterior + trecho novo), o editor pega só o trecho novo pela diferença do video_total e o encaixa no fim da trilha de imagem; o som gerado desse trecho entra como clipe separado (apagar, silenciar ou baixar o volume). Exportar: junta imagem e som num .mp4 (recodificando só o necessário) e salva na pasta do Camarim/Galeria. FFmpeg empacotado com o app (build LGPL, registrar no TERCEIROS.md); tudo local, sem GPU e sem servidor. Nenhuma página, aba ou seção nova.",
       "responsavel": "Claude",
       "status": "pendente"
     },
