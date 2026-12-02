@@ -32,7 +32,10 @@ jobs:
             echo "Puxando atualizacoes do GitHub..."
             git pull origin main
             
-            docker compose up -d --build
+            # Sem o atestado de proveniencia, a imagem que nao mudou mantem o mesmo identificador e o compose nao
+            # recria o conteiner. Com ele, todo push reiniciava o bot e o agente da nuvem (mesmo um push so do
+            # Camarim), e um pedido rodando na GPU da nuvem morria no meio (visto em 02/12/2026).
+            BUILDX_NO_DEFAULT_ATTESTATIONS=1 docker compose up -d --build
             # Exemplo para Node.js com PM2:
             # npm install
             # pm2 restart solo-bot || pm2 start index.js --name "solo-bot"
