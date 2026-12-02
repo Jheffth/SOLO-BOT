@@ -1,0 +1,1070 @@
+{
+  "gerado_em": "2026-12-02T15:05:14",
+  "comfyui": {
+    "pasta": "C:\\JEFFERSON\\IA\\ComfyUI",
+    "url": "https://github.com/comfyanonymous/ComfyUI.git",
+    "commit": "a277b5bf213e8a44fa34817b7770b54f86ef4cea",
+    "object_info": true
+  },
+  "workflows": {
+    "adicionar": {
+      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem\\tools\\solo_render\\workflows\\adicionar\\workflow_api.json",
+      "classes": [
+        "CLIPLoader",
+        "ImageScale",
+        "ImageScaleToTotalPixels",
+        "KSampler",
+        "LoadImage",
+        "LoraLoaderModelOnly",
+        "QwenImage21Cache",
+        "SaveImage",
+        "TextEncodeQwenImage21",
+        "UNETLoader",
+        "VAEDecode",
+        "VAELoader"
+      ],
+      "nos_personalizados": [],
+      "modelos": [
+        "diffusion_models/qwen_image_2.1_bf16.safetensors",
+        "loras/Qwen_2.1_Unlocked_V1.safetensors",
+        "loras/qwen-image-2.1-consistency.safetensors",
+        "text_encoders/qwen3vl_8b_int8_convrot.safetensors",
+        "vae/qwen_image_2.1_vae_bf16.safetensors"
+      ]
+    },
+    "cena": {
+      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem\\tools\\solo_render\\workflows\\cena\\workflow_api.json",
+      "classes": [
+        "CLIPLoader",
+        "ImageScale",
+        "ImageScaleToTotalPixels",
+        "KSampler",
+        "LoadImage",
+        "LoraLoaderModelOnly",
+        "QwenImage21Cache",
+        "SaveImage",
+        "TextEncodeQwenImage21",
+        "UNETLoader",
+        "VAEDecode",
+        "VAELoader"
+      ],
+      "nos_personalizados": [],
+      "modelos": [
+        "diffusion_models/qwen_image_2.1_bf16.safetensors",
+        "loras/Qwen_2.1_Unlocked_V1.safetensors",
+        "text_encoders/qwen3vl_8b_int8_convrot.safetensors",
+        "vae/qwen_image_2.1_vae_bf16.safetensors"
+      ]
+    },
+    "corte_quadro": {
+      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem\\tools\\solo_render\\workflows\\corte_quadro\\workflow_api.json",
+      "classes": [
+        "CLIPLoader",
+        "ImageScaleToTotalPixels",
+        "KSampler",
+        "LoadImage",
+        "LoraLoaderModelOnly",
+        "QwenImage21Cache",
+        "SaveImage",
+        "StringConcatenate",
+        "TextEncodeQwenImage21",
+        "UNETLoader",
+        "VAEDecode",
+        "VAELoader"
+      ],
+      "nos_personalizados": [],
+      "modelos": [
+        "diffusion_models/qwen_image_2.1_bf16.safetensors",
+        "loras/Qwen_2.1_Unlocked_V1.safetensors",
+        "loras/qwen-image-2.1-consistency.safetensors",
+        "loras/qwen-image-2.1-qma-camera-angles.safetensors",
+        "text_encoders/qwen3vl_8b_int8_convrot.safetensors",
+        "vae/qwen_image_2.1_vae_bf16.safetensors"
+      ]
+    },
+    "danca": {
+      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem\\tools\\solo_render\\workflows\\danca\\workflow_api.json",
+      "classes": [
+        "BlockifyMask",
+        "CLIPVisionLoader",
+        "CM_IntToFloat",
+        "DrawMaskOnImage",
+        "DrawViTPose",
+        "GetImageSizeAndCount",
+        "GrowMask",
+        "ImageResizeKJv2",
+        "Int",
+        "LayerUtility: ImageScaleByAspectRatio V2",
+        "LayerUtility: PurgeVRAM",
+        "LayerUtility: PurgeVRAM V2",
+        "LoadImage",
+        "OnnxDetectionModelLoader",
+        "PoseAndFaceDetection",
+        "SeCModelLoader",
+        "SeCVideoSegmentation",
+        "SimpleMath+",
+        "VHS_LoadVideo",
+        "VHS_VideoCombine",
+        "WanVideoAnimateEmbeds",
+        "WanVideoBlockSwap",
+        "WanVideoClipVisionEncode",
+        "WanVideoDecode",
+        "WanVideoLoraSelectMulti",
+        "WanVideoModelLoader",
+        "WanVideoSampler",
+        "WanVideoSetBlockSwap",
+        "WanVideoSetLoRAs",
+        "WanVideoTextEncodeCached",
+        "WanVideoVAELoader"
+      ],
+      "nos_personalizados": [
+        "ComfyLiterals",
+        "ComfyMath",
+        "ComfyUI-KJNodes",
+        "ComfyUI-VideoHelperSuite",
+        "ComfyUI-WanAnimatePreprocess",
+        "ComfyUI-WanVideoWrapper",
+        "ComfyUI_LayerStyle",
+        "ComfyUI_essentials",
+        "Comfyui-SecNodes"
+      ],
+      "modelos": [
+        "clip_vision/clip_vision_h.safetensors",
+        "detection/vitpose_h_wholebody_data.bin",
+        "detection/vitpose_h_wholebody_model.onnx",
+        "detection/yolov10m.onnx",
+        "diffusion_models/Wan2.2-Animate-14B-Q5_K_M.gguf",
+        "loras/WanAnimate_relight_lora_fp16.safetensors",
+        "loras/lightx2v_I2V_14B_480p_cfg_step_distill_rank64_bf16.safetensors",
+        "sams/SeC-4B-fp16.safetensors",
+        "text_encoders/umt5-xxl-enc-fp8_e4m3fn.safetensors",
+        "vae/wan_2.1_vae.safetensors"
+      ]
+    },
+    "edicao": {
+      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem\\tools\\solo_render\\workflows\\edicao\\workflow_api.json",
+      "classes": [
+        "CLIPLoader",
+        "KSampler",
+        "LoadImage",
+        "LoraLoaderModelOnly",
+        "QwenImage21Cache",
+        "SaveImage",
+        "TextEncodeQwenImage21",
+        "UNETLoader",
+        "VAEDecode",
+        "VAELoader"
+      ],
+      "nos_personalizados": [],
+      "modelos": [
+        "diffusion_models/qwen_image_2.1_bf16.safetensors",
+        "loras/Qwen_2.1_Unlocked_V1.safetensors",
+        "loras/qwen-image-2.1-consistency.safetensors",
+        "text_encoders/qwen3vl_8b_int8_convrot.safetensors",
+        "vae/qwen_image_2.1_vae_bf16.safetensors"
+      ]
+    },
+    "modelo": {
+      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem\\tools\\solo_render\\workflows\\modelo\\workflow_api.json",
+      "classes": [
+        "CLIPLoader",
+        "EmptyHunyuanImageLatent",
+        "ImageScaleBy",
+        "ImageUpscaleWithModel",
+        "KSampler",
+        "LoraLoaderModelOnly",
+        "QwenImage21Cache",
+        "SaveImage",
+        "TextEncodeQwenImage21",
+        "UNETLoader",
+        "UpscaleModelLoader",
+        "VAEDecode",
+        "VAELoader"
+      ],
+      "nos_personalizados": [],
+      "modelos": [
+        "diffusion_models/qwen_image_2.1_bf16.safetensors",
+        "loras/Qwen_2.1_Unlocked_V1.safetensors",
+        "text_encoders/qwen3vl_8b_int8_convrot.safetensors",
+        "upscale_models/4x-UltraSharp.pth",
+        "vae/qwen_image_2.1_vae_bf16.safetensors"
+      ]
+    },
+    "video_mystic": {
+      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem\\tools\\solo_render\\workflows\\video_mystic\\workflow_api.json",
+      "classes": [
+        "BasicGuider",
+        "BasicScheduler",
+        "CLIPLoader",
+        "CreateVideo",
+        "ImageFromBatch",
+        "ImageScale",
+        "KSamplerSelect",
+        "LoadImage",
+        "LoraLoaderModelOnly",
+        "MiniMaxH3ImageToVideo",
+        "RandomNoise",
+        "SamplerCustomAdvanced",
+        "SaveImage",
+        "SaveVideo",
+        "UNETLoader",
+        "VAEDecode",
+        "VAEDecodeAudio",
+        "VAELoader"
+      ],
+      "nos_personalizados": [],
+      "modelos": [
+        "diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+        "loras/MysticXXX_MMH3-V5.safetensors",
+        "loras/minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors",
+        "text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+        "vae/minimax_h3_audio_vae_fp32.safetensors",
+        "vae/minimax_h3_video_vae_int8_convrot.safetensors"
+      ]
+    },
+    "video_quadro_final": {
+      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem\\tools\\solo_render\\workflows\\video_quadro_final\\workflow_api.json",
+      "classes": [
+        "BasicGuider",
+        "BasicScheduler",
+        "CLIPLoader",
+        "CreateVideo",
+        "ImageScale",
+        "KSamplerSelect",
+        "LoadImage",
+        "LoraLoaderModelOnly",
+        "MiniMaxH3ImageToVideo",
+        "RandomNoise",
+        "SamplerCustomAdvanced",
+        "SaveVideo",
+        "UNETLoader",
+        "VAEDecode",
+        "VAEDecodeAudio",
+        "VAELoader"
+      ],
+      "nos_personalizados": [],
+      "modelos": [
+        "diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+        "loras/MysticXXX_MMH3-V5.safetensors",
+        "loras/minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors",
+        "text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+        "vae/minimax_h3_audio_vae_fp32.safetensors",
+        "vae/minimax_h3_video_vae_int8_convrot.safetensors"
+      ]
+    },
+    "video_ref": {
+      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem\\tools\\solo_render\\workflows\\video_ref\\workflow_api.json",
+      "classes": [
+        "BasicGuider",
+        "BasicScheduler",
+        "CLIPLoader",
+        "CreateVideo",
+        "ImageFromBatch",
+        "ImageScale",
+        "KSamplerSelect",
+        "LoadImage",
+        "LoraLoaderModelOnly",
+        "MiniMaxH3AddGuide",
+        "MiniMaxH3ReferenceToVideo",
+        "RandomNoise",
+        "SamplerCustomAdvanced",
+        "SaveImage",
+        "SaveVideo",
+        "StringConcatenate",
+        "UNETLoader",
+        "VAEDecode",
+        "VAEDecodeAudio",
+        "VAELoader"
+      ],
+      "nos_personalizados": [],
+      "modelos": [
+        "diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors",
+        "loras/MysticXXX_MMH3-V5-ref2va.safetensors",
+        "loras/minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors",
+        "text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+        "vae/minimax_h3_audio_vae_fp32.safetensors",
+        "vae/minimax_h3_video_vae_int8_convrot.safetensors"
+      ]
+    },
+    "video_ref_latente": {
+      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem\\tools\\solo_render\\workflows\\video_ref_latente\\workflow_api.json",
+      "classes": [
+        "BasicGuider",
+        "BasicScheduler",
+        "CLIPLoader",
+        "CreateVideo",
+        "ImageFromBatch",
+        "ImageScale",
+        "KSamplerSelect",
+        "LoadImage",
+        "LoraLoaderModelOnly",
+        "MiniMaxH3AddGuide",
+        "MiniMaxH3MotionContext",
+        "MiniMaxH3MotionContextLoadLatent",
+        "MiniMaxH3MotionContextSaveLatent",
+        "MiniMaxH3MotionContextTrim",
+        "MiniMaxH3ReferenceToVideo",
+        "RandomNoise",
+        "SamplerCustomAdvanced",
+        "SaveImage",
+        "SaveVideo",
+        "StringConcatenate",
+        "UNETLoader",
+        "VAEDecode",
+        "VAEDecodeAudio",
+        "VAELoader"
+      ],
+      "nos_personalizados": [
+        "ComfyUI-H3-Motion-Context"
+      ],
+      "modelos": [
+        "diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors",
+        "loras/MysticXXX_MMH3-V5-ref2va.safetensors",
+        "loras/minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors",
+        "text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+        "vae/minimax_h3_audio_vae_fp32.safetensors",
+        "vae/minimax_h3_video_vae_int8_convrot.safetensors"
+      ]
+    }
+  },
+  "modelos": [
+    {
+      "caminho": "clip_vision/clip_vision_h.safetensors",
+      "bytes": 1264219396,
+      "usado_por": [
+        "danca"
+      ],
+      "origem": "workflow"
+    },
+    {
+      "caminho": "detection/vitpose_h_wholebody_data.bin",
+      "bytes": 2548958740,
+      "usado_por": [
+        "danca"
+      ],
+      "origem": "extra (OnnxDetectionModelLoader)"
+    },
+    {
+      "caminho": "detection/vitpose_h_wholebody_model.onnx",
+      "bytes": 420252,
+      "usado_por": [
+        "danca"
+      ],
+      "origem": "workflow"
+    },
+    {
+      "caminho": "detection/yolov10m.onnx",
+      "bytes": 61659339,
+      "usado_por": [
+        "danca"
+      ],
+      "origem": "workflow"
+    },
+    {
+      "caminho": "diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+      "bytes": 20970379616,
+      "usado_por": [
+        "video_mystic",
+        "video_quadro_final"
+      ],
+      "origem": "workflow"
+    },
+    {
+      "caminho": "diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors",
+      "bytes": 20970379616,
+      "usado_por": [
+        "video_ref",
+        "video_ref_latente"
+      ],
+      "origem": "workflow"
+    },
+    {
+      "caminho": "diffusion_models/qwen_image_2.1_bf16.safetensors",
+      "bytes": 14230280616,
+      "usado_por": [
+        "adicionar",
+        "cena",
+        "corte_quadro",
+        "edicao",
+        "modelo"
+      ],
+      "origem": "workflow"
+    },
+    {
+      "caminho": "diffusion_models/Wan2.2-Animate-14B-Q5_K_M.gguf",
+      "bytes": 13003659072,
+      "usado_por": [
+        "danca"
+      ],
+      "origem": "workflow"
+    },
+    {
+      "caminho": "loras/lightx2v_I2V_14B_480p_cfg_step_distill_rank64_bf16.safetensors",
+      "bytes": 738005744,
+      "usado_por": [
+        "danca"
+      ],
+      "origem": "workflow"
+    },
+    {
+      "caminho": "loras/minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors",
+      "bytes": 1956193000,
+      "usado_por": [
+        "video_mystic",
+        "video_quadro_final"
+      ],
+      "origem": "workflow"
+    },
+    {
+      "caminho": "loras/minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors",
+      "bytes": 1956193000,
+      "usado_por": [
+        "video_ref",
+        "video_ref_latente"
+      ],
+      "origem": "workflow"
+    },
+    {
+      "caminho": "loras/MysticXXX_MMH3-V5-ref2va.safetensors",
+      "bytes": 138339432,
+      "usado_por": [
+        "video_ref",
+        "video_ref_latente"
+      ],
+      "origem": "workflow"
+    },
+    {
+      "caminho": "loras/MysticXXX_MMH3-V5.safetensors",
+      "bytes": 298932824,
+      "usado_por": [
+        "video_mystic",
+        "video_quadro_final"
+      ],
+      "origem": "workflow"
+    },
+    {
+      "caminho": "loras/qwen-image-2.1-consistency.safetensors",
+      "bytes": 159436496,
+      "usado_por": [
+        "adicionar",
+        "corte_quadro",
+        "edicao"
+      ],
+      "origem": "workflow"
+    },
+    {
+      "caminho": "loras/qwen-image-2.1-qma-camera-angles.safetensors",
+      "bytes": 318820224,
+      "usado_por": [
+        "corte_quadro"
+      ],
+      "origem": "workflow"
+    },
+    {
+      "caminho": "loras/Qwen_2.1_Unlocked_V1.safetensors",
+      "bytes": 50390941,
+      "usado_por": [
+        "adicionar",
+        "cena",
+        "corte_quadro",
+        "edicao",
+        "modelo"
+      ],
+      "origem": "workflow"
+    },
+    {
+      "caminho": "loras/WanAnimate_relight_lora_fp16.safetensors",
+      "bytes": 1436672440,
+      "usado_por": [
+        "danca"
+      ],
+      "origem": "workflow"
+    },
+    {
+      "caminho": "sams/SeC-4B-fp16.safetensors",
+      "bytes": 7895698676,
+      "usado_por": [
+        "danca"
+      ],
+      "origem": "workflow"
+    },
+    {
+      "caminho": "text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+      "bytes": 15687142551,
+      "usado_por": [
+        "video_mystic",
+        "video_quadro_final",
+        "video_ref",
+        "video_ref_latente"
+      ],
+      "origem": "workflow"
+    },
+    {
+      "caminho": "text_encoders/qwen3vl_8b_int8_convrot.safetensors",
+      "bytes": 9350798360,
+      "usado_por": [
+        "adicionar",
+        "cena",
+        "corte_quadro",
+        "edicao",
+        "modelo"
+      ],
+      "origem": "workflow"
+    },
+    {
+      "caminho": "text_encoders/umt5-xxl-enc-fp8_e4m3fn.safetensors",
+      "bytes": 6731333792,
+      "usado_por": [
+        "danca"
+      ],
+      "origem": "workflow"
+    },
+    {
+      "caminho": "upscale_models/4x-UltraSharp.pth",
+      "bytes": 66961958,
+      "usado_por": [
+        "modelo"
+      ],
+      "origem": "workflow"
+    },
+    {
+      "caminho": "vae/minimax_h3_audio_vae_fp32.safetensors",
+      "bytes": 605254808,
+      "usado_por": [
+        "video_mystic",
+        "video_quadro_final",
+        "video_ref",
+        "video_ref_latente"
+      ],
+      "origem": "workflow"
+    },
+    {
+      "caminho": "vae/minimax_h3_video_vae_int8_convrot.safetensors",
+      "bytes": 2811065184,
+      "usado_por": [
+        "video_mystic",
+        "video_quadro_final",
+        "video_ref",
+        "video_ref_latente"
+      ],
+      "origem": "workflow"
+    },
+    {
+      "caminho": "vae/qwen_image_2.1_vae_bf16.safetensors",
+      "bytes": 675509688,
+      "usado_por": [
+        "adicionar",
+        "cena",
+        "corte_quadro",
+        "edicao",
+        "modelo"
+      ],
+      "origem": "workflow"
+    },
+    {
+      "caminho": "vae/wan_2.1_vae.safetensors",
+      "bytes": 253815318,
+      "usado_por": [
+        "danca"
+      ],
+      "origem": "workflow"
+    }
+  ],
+  "faltando": {},
+  "fora_do_inventario": [
+    {
+      "caminho": "checkpoints/RealVisXL_V5.0_fp16.safetensors",
+      "bytes": 6938065488
+    },
+    {
+      "caminho": "checkpoints/sam3.1_multiplex_fp16.safetensors",
+      "bytes": 1745546848
+    },
+    {
+      "caminho": "clip_vision/CLIP-ViT-H-14-laion2B-s32B-b79K.safetensors",
+      "bytes": 2528373448
+    },
+    {
+      "caminho": "controlnet/controlnet-union-sdxl-1.0-promax.safetensors",
+      "bytes": 2513342408
+    },
+    {
+      "caminho": "diffusion_models/Wan2.2-I2V-A14B-HighNoise-Q5_K_M.gguf",
+      "bytes": 10792055296
+    },
+    {
+      "caminho": "diffusion_models/Wan2.2-I2V-A14B-LowNoise-Q5_K_M.gguf",
+      "bytes": 10792055296
+    },
+    {
+      "caminho": "facedetection/parsing_bisenet.pth",
+      "bytes": 53289463
+    },
+    {
+      "caminho": "insightface/models/buffalo_l.zip",
+      "bytes": 288621354
+    },
+    {
+      "caminho": "insightface/models/buffalo_l/1k3d68.onnx",
+      "bytes": 143607619
+    },
+    {
+      "caminho": "insightface/models/buffalo_l/2d106det.onnx",
+      "bytes": 5030888
+    },
+    {
+      "caminho": "insightface/models/buffalo_l/det_10g.onnx",
+      "bytes": 16923827
+    },
+    {
+      "caminho": "insightface/models/buffalo_l/genderage.onnx",
+      "bytes": 1322532
+    },
+    {
+      "caminho": "insightface/models/buffalo_l/w600k_r50.onnx",
+      "bytes": 174383860
+    },
+    {
+      "caminho": "ipadapter/ip-adapter_sdxl_vit-h.safetensors",
+      "bytes": 698391064
+    },
+    {
+      "caminho": "loras/MysticXXX_MMH3-V4.safetensors",
+      "bytes": 155095800
+    },
+    {
+      "caminho": "loras/pika_h3_flex_fl2va_v1_bf16.safetensors",
+      "bytes": 1956172304
+    },
+    {
+      "caminho": "loras/qwen_image_2.1_turbo_lora_avg_rank_178_bf16.safetensors",
+      "bytes": 913314512
+    },
+    {
+      "caminho": "loras/Wan_2_2_I2V_A14B_HIGH_lightx2v_4step_lora_260412_rank_64_fp16.safetensors",
+      "bytes": 630695648
+    },
+    {
+      "caminho": "loras/Wan_2_2_I2V_A14B_LOW_lightx2v_4step_lora_260412_rank_64_fp16.safetensors",
+      "bytes": 630695648
+    },
+    {
+      "caminho": "SEEDVR2/ema_vae_fp16.safetensors",
+      "bytes": 501324814
+    },
+    {
+      "caminho": "SEEDVR2/seedvr2_ema_3b_fp8_e4m3fn.safetensors",
+      "bytes": 3391544696
+    },
+    {
+      "caminho": "text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors",
+      "bytes": 6735906897
+    },
+    {
+      "caminho": "upscale_models/RealESRGAN_x4plus.pth",
+      "bytes": 67040989
+    }
+  ],
+  "nos": [
+    {
+      "pasta": "ai-pose-gallery-zh",
+      "url": "https://github.com/anhao/ai-pose-gallery-zh.git",
+      "commit": "ec7a81e11fd599406ad60796be70ac693e5b6340",
+      "alterado_localmente": false,
+      "requirements": false,
+      "sem_git": false,
+      "usado_por": []
+    },
+    {
+      "pasta": "ComfyLiterals",
+      "url": "https://github.com/M1kep/ComfyLiterals",
+      "commit": "bdddb08ca82d90d75d97b1d437a652e0284a32ac",
+      "alterado_localmente": false,
+      "requirements": false,
+      "sem_git": false,
+      "usado_por": [
+        "danca"
+      ]
+    },
+    {
+      "pasta": "ComfyMath",
+      "url": "https://github.com/evanspearman/ComfyMath",
+      "commit": "c01177221c31b8e5fbc062778fc8254aeb541638",
+      "alterado_localmente": false,
+      "requirements": true,
+      "sem_git": false,
+      "usado_por": [
+        "danca"
+      ]
+    },
+    {
+      "pasta": "comfyui-FVMtools",
+      "url": "https://github.com/ping1979ping/comfyui-FVMtools",
+      "commit": "c94c83c186da83ca93654041e40b259d43e665fe",
+      "alterado_localmente": false,
+      "requirements": true,
+      "sem_git": false,
+      "usado_por": []
+    },
+    {
+      "pasta": "ComfyUI-GGUF",
+      "url": "https://github.com/city96/ComfyUI-GGUF",
+      "commit": "6ea2651e7df66d7585f6ffee804b20e92fb38b8a",
+      "alterado_localmente": false,
+      "requirements": true,
+      "sem_git": false,
+      "usado_por": []
+    },
+    {
+      "pasta": "ComfyUI-H3-Motion-Context",
+      "url": "https://github.com/NikoDemon80/ComfyUI-H3-Motion-Context",
+      "commit": "81f782e09f509c990fc141dbb316db2132440699",
+      "alterado_localmente": false,
+      "requirements": false,
+      "sem_git": false,
+      "usado_por": [
+        "video_ref_latente"
+      ]
+    },
+    {
+      "pasta": "ComfyUI-Impact-Pack",
+      "url": "https://github.com/ltdrdata/ComfyUI-Impact-Pack",
+      "commit": "9191fb21f5bdb8a4c58575dd7968348ed41fd97b",
+      "alterado_localmente": false,
+      "requirements": true,
+      "sem_git": false,
+      "usado_por": []
+    },
+    {
+      "pasta": "ComfyUI-Inpaint-CropAndStitch",
+      "url": "https://github.com/lquesada/ComfyUI-Inpaint-CropAndStitch",
+      "commit": "6005efc02f7745649118edd89cdd084c2b9bd3ae",
+      "alterado_localmente": false,
+      "requirements": false,
+      "sem_git": false,
+      "usado_por": []
+    },
+    {
+      "pasta": "ComfyUI-KJNodes",
+      "url": "https://github.com/kijai/ComfyUI-KJNodes",
+      "commit": "aa2b5ea5e7f61b51f5d26d726f23c1d74e951016",
+      "alterado_localmente": false,
+      "requirements": true,
+      "sem_git": false,
+      "usado_por": [
+        "danca"
+      ]
+    },
+    {
+      "pasta": "ComfyUI-Manager",
+      "url": "https://github.com/Comfy-Org/ComfyUI-Manager",
+      "commit": "c39db72d1ab6b878f6c882d6be6e24cfa3b6ceac",
+      "alterado_localmente": false,
+      "requirements": true,
+      "sem_git": false,
+      "usado_por": []
+    },
+    {
+      "pasta": "Comfyui-SecNodes",
+      "url": "https://github.com/9nate-drake/Comfyui-SecNodes",
+      "commit": "af39e6260bc414873fbb2dc8df355904d1609754",
+      "alterado_localmente": false,
+      "requirements": true,
+      "sem_git": false,
+      "usado_por": [
+        "danca"
+      ]
+    },
+    {
+      "pasta": "ComfyUI-SeedVR2_VideoUpscaler",
+      "url": "https://github.com/numz/ComfyUI-SeedVR2_VideoUpscaler",
+      "commit": "f7362118d67db1045f4374428a0f5c814c7d0b7a",
+      "alterado_localmente": false,
+      "requirements": true,
+      "sem_git": false,
+      "usado_por": []
+    },
+    {
+      "pasta": "ComfyUI-VideoHelperSuite",
+      "url": "https://github.com/Kosinkadink/ComfyUI-VideoHelperSuite",
+      "commit": "4d907bee61e92c2e65af3bd6383a4e4d356126d1",
+      "alterado_localmente": false,
+      "requirements": true,
+      "sem_git": false,
+      "usado_por": [
+        "danca"
+      ]
+    },
+    {
+      "pasta": "ComfyUI-WanAnimatePreprocess",
+      "url": "https://github.com/kijai/ComfyUI-WanAnimatePreprocess",
+      "commit": "0e0b6a2a555625acf4d4aefb780e27d06937132f",
+      "alterado_localmente": false,
+      "requirements": true,
+      "sem_git": false,
+      "usado_por": [
+        "danca"
+      ]
+    },
+    {
+      "pasta": "ComfyUI-WanVideoWrapper",
+      "url": "https://github.com/kijai/ComfyUI-WanVideoWrapper",
+      "commit": "a7439db30bed0c5b5fa437d77ae8a7bb220dfd00",
+      "alterado_localmente": false,
+      "requirements": true,
+      "sem_git": false,
+      "usado_por": [
+        "danca"
+      ]
+    },
+    {
+      "pasta": "comfyui_controlnet_aux",
+      "url": "https://github.com/Fannovel16/comfyui_controlnet_aux",
+      "commit": "c2655d2970d810d8a3d71deed204cdf416b66132",
+      "alterado_localmente": false,
+      "requirements": true,
+      "sem_git": false,
+      "usado_por": []
+    },
+    {
+      "pasta": "ComfyUI_essentials",
+      "url": "https://github.com/cubiq/ComfyUI_essentials",
+      "commit": "9d9f4bedfc9f0321c19faf71855e228c93bd0dc9",
+      "alterado_localmente": false,
+      "requirements": true,
+      "sem_git": false,
+      "usado_por": [
+        "danca"
+      ]
+    },
+    {
+      "pasta": "ComfyUI_IPAdapter_plus",
+      "url": "https://github.com/cubiq/ComfyUI_IPAdapter_plus.git",
+      "commit": "a0f451a5113cf9becb0847b92884cb10cbdec0ef",
+      "alterado_localmente": false,
+      "requirements": false,
+      "sem_git": false,
+      "usado_por": []
+    },
+    {
+      "pasta": "ComfyUI_LayerStyle",
+      "url": "https://github.com/chflame163/ComfyUI_LayerStyle",
+      "commit": "1f7edb65371526195621fdde274bf895e117120e",
+      "alterado_localmente": false,
+      "requirements": true,
+      "sem_git": false,
+      "usado_por": [
+        "danca"
+      ]
+    },
+    {
+      "pasta": "jefferson_utils",
+      "url": "",
+      "commit": "",
+      "alterado_localmente": false,
+      "requirements": false,
+      "sem_git": true,
+      "usado_por": []
+    },
+    {
+      "pasta": "rgthree-comfy",
+      "url": "https://github.com/rgthree/rgthree-comfy",
+      "commit": "bc48c6aaeca87bedbc14245d89f9bc6be37a630e",
+      "alterado_localmente": false,
+      "requirements": true,
+      "sem_git": false,
+      "usado_por": []
+    }
+  ],
+  "pacotes": {
+    "absl-py": "2.5.1",
+    "accelerate": "1.16.0",
+    "addict": "2.4.0",
+    "aiofiles": "25.1.0",
+    "aiohappyeyeballs": "2.7.1",
+    "aiohttp": "3.14.5",
+    "aiohttp_socks": "0.12.0",
+    "aiosignal": "1.4.0",
+    "albucore": "0.3.11",
+    "albumentationsx": "2.6.7",
+    "alembic": "1.20.1",
+    "annotated-doc": "0.0.7",
+    "annotated-types": "0.8.0",
+    "antlr4-python3-runtime": "4.9.3",
+    "anyio": "4.16.0",
+    "attrs": "26.1.0",
+    "av": "19.0.2",
+    "blake3": "1.0.11",
+    "blend_modes": "2.2.0",
+    "certifi": "2026.11.20",
+    "cffi": "2.1.1",
+    "chardet": "7.7.0",
+    "charset-normalizer": "3.5.2",
+    "click": "8.5.1",
+    "cloudpickle": "3.1.3",
+    "color-matcher": "0.6.0",
+    "colorama": "0.4.6",
+    "colour-science": "0.4.7",
+    "comfy-aimdo": "0.6.0",
+    "comfy-angle": "0.1.1",
+    "comfy-kitchen": "0.2.41",
+    "comfyui-embedded-docs": "0.5.17",
+    "comfyui_frontend_package": "1.59.6",
+    "comfyui_workflow_templates": "0.11.111",
+    "comfyui-workflow-templates-core": "0.3.402",
+    "comfyui-workflow-templates-json": "0.1.137",
+    "comfyui-workflow-templates-media-api": "0.3.84",
+    "comfyui-workflow-templates-media-assets-01": "0.1.48",
+    "comfyui-workflow-templates-media-assets-02": "0.1.34",
+    "comfyui-workflow-templates-media-image": "0.3.160",
+    "comfyui-workflow-templates-media-other": "0.3.229",
+    "comfyui-workflow-templates-media-video": "0.3.101",
+    "contourpy": "1.4.0",
+    "cryptography": "50.0.2",
+    "cycler": "0.12.1",
+    "ddt": "1.7.2",
+    "diffusers": "0.43.0",
+    "dill": "0.4.1",
+    "docutils": "0.23",
+    "einops": "0.8.2",
+    "filelock": "4.2.4",
+    "flatbuffers": "25.12.19",
+    "fonttools": "4.68.0",
+    "frozenlist": "1.8.0",
+    "fsspec": "2026.9.0",
+    "ftfy": "6.3.1",
+    "gguf": "0.19.0",
+    "gitdb": "4.0.12",
+    "GitPython": "3.2.1",
+    "h11": "0.16.0",
+    "h2": "4.4.1",
+    "hf-xet": "1.8.0",
+    "hpack": "4.2.0",
+    "httpcore2": "2.16.2",
+    "httpx2": "2.16.2",
+    "huggingface_hub": "2.4.0",
+    "hydra-core": "1.3.8",
+    "hyperframe": "6.1.0",
+    "idna": "3.20",
+    "ImageIO": "2.38.2",
+    "imageio-ffmpeg": "0.8.1",
+    "importlib_metadata": "10.2.0",
+    "insightface": "2.1",
+    "iopath": "0.1.10",
+    "Jinja2": "3.1.6",
+    "joblib": "1.6.0",
+    "jsonschema": "4.26.0",
+    "jsonschema-specifications": "2025.9.1",
+    "khatt": "0.17.0",
+    "kiwisolver": "1.5.1",
+    "kornia": "0.9.2",
+    "kornia_rs": "0.2.0",
+    "lazy-importer": "0.1.0",
+    "lazy-loader": "0.6",
+    "llvmlite": "0.50.0",
+    "loguru": "0.8.0",
+    "Mako": "1.4.3",
+    "markdown-it-py": "4.3.0",
+    "MarkupSafe": "3.0.3",
+    "matplotlib": "3.11.2",
+    "matrix-nio": "0.26.0",
+    "mdurl": "0.1.2",
+    "mediapipe": "1.2.3",
+    "ml_dtypes": "0.7.0",
+    "mpmath": "1.3.0",
+    "mss": "10.2.0",
+    "multidict": "7.2.1",
+    "narwhals": "2.29.0",
+    "networkx": "3.7",
+    "nh3": "0.3.8",
+    "ninja": "1.13.2",
+    "numba": "0.68.1",
+    "numkong": "7.8.7",
+    "numpy": "2.5.4",
+    "omegaconf": "2.3.1",
+    "onnx": "1.23.2",
+    "onnxruntime-gpu": "1.32.0",
+    "opencv-contrib-python": "5.1.0.95",
+    "packaging": "26.3",
+    "peft": "0.22.0",
+    "piexif": "1.1.3",
+    "pillow": "13.0.0",
+    "pip": "26.3",
+    "portalocker": "4.4.2",
+    "propcache": "0.5.4",
+    "protobuf": "7.36.2",
+    "psutil": "7.2.2",
+    "pycparser": "3.12",
+    "pycryptodome": "4.5.0",
+    "pydantic": "2.14.4",
+    "pydantic_core": "2.50.5",
+    "pydantic-settings": "2.16.3",
+    "PyGithub": "2.10.0",
+    "Pygments": "2.21.0",
+    "PyJWT": "2.15.1",
+    "pyloudnorm": "0.2.0",
+    "PyMatting": "1.1.16",
+    "PyNaCl": "1.6.2",
+    "PyOpenGL": "3.1.10",
+    "pyparsing": "3.3.3",
+    "python-bidi": "0.6.12",
+    "python-dateutil": "4.0.0",
+    "python-dotenv": "1.2.4",
+    "python-socks": "3.2.2",
+    "PyYAML": "6.0.4",
+    "referencing": "0.37.0",
+    "regex": "2026.11.19",
+    "requests": "2.34.2",
+    "rich": "15.0.0",
+    "rotary-embedding-torch": "0.9.2",
+    "rpds-py": "2026.9.1",
+    "rtree": "1.4.1",
+    "safetensors": "0.8.0",
+    "sageattention": "2.2.0+cu130torch2.10.0andhigher.post6",
+    "scikit-image": "0.26.0",
+    "scikit-learn": "1.9.1",
+    "scipy": "1.18.1",
+    "segment-anything": "1.0",
+    "sentencepiece": "0.2.3",
+    "setuptools": "78.1.0",
+    "shellingham": "1.5.4",
+    "simpleeval": "1.0.8",
+    "smmap": "5.0.3",
+    "sounddevice": "0.5.6",
+    "spandrel": "0.4.2",
+    "SQLAlchemy": "2.1.9",
+    "stringzilla": "5.3.2",
+    "sympy": "1.14.0",
+    "threadpoolctl": "3.8.0",
+    "tifffile": "2026.11.16",
+    "timm": "1.0.31",
+    "tokenizers": "0.23.3",
+    "toml": "0.10.2",
+    "torch": "2.14.1+cu130",
+    "torchaudio": "2.11.0+cu130",
+    "torchsde": "0.2.6",
+    "torchvision": "0.29.1+cu130",
+    "tqdm": "4.70.1",
+    "trampoline": "0.1.2",
+    "transformers": "5.23.0",
+    "trimesh": "5.2.1",
+    "triton-windows": "3.9.0.post30",
+    "truststore": "0.10.5",
+    "typer": "0.29.2",
+    "typing_extensions": "4.16.0",
+    "typing-inspection": "0.4.5",
+    "tzdata": "2026.6",
+    "uharfbuzz": "0.57.0",
+    "unpaddedbase64": "2.1.0",
+    "urllib3": "2.8.0",
+    "uv": "0.13.9",
+    "wcwidth": "0.9.4",
+    "win32_setctime": "1.2.1",
+    "yacs": "0.1.8",
+    "yarl": "1.25.1",
+    "zipp": "4.1.2"
+  },
+  "total_bytes": 124180521083,
+  "total_gb": 115.65,
+  "pasta_models_gb": 163.78
+}

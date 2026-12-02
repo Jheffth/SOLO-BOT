@@ -1,0 +1,10 @@
+{
+  "_leia": "Modelos que um nó carrega sem o nome aparecer no workflow. 'arquivos' são padrões relativos a models/ (aceitam * e ?). O inventariar.py soma estes arquivos quando a classe aparece num workflow.",
+  "por_classe": [
+    {
+      "classe": "OnnxDetectionModelLoader",
+      "motivo": "o vitpose_h_wholebody_model.onnx guarda os pesos num arquivo externo ao lado dele",
+      "arquivos": ["detection/vitpose_h_wholebody_data.bin"]
+    }
+  ]
+}
