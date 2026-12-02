@@ -88,7 +88,9 @@ namespace Bella {
             Edicao.EncaixarNoEspaco(g,0,99,"fonte2.mp4",0,2,false);
             Check(Perto(g.imagem.Last().pos,14.66) && Perto(Edicao.DuracaoImagem(g),16.66),"se o espaco nao existe mais, o trecho vai para o fim da linha");
             var comPedido=new ProjetoEdicao { id="p202612020000000002" }; comPedido.pendentes=null;
-            Check(Edicao.Atualizar(comPedido).pendentes!=null,"projeto antigo ganha a lista de trechos na fila");
+            comPedido.imagens=null;
+            Check(Edicao.Atualizar(comPedido).pendentes!=null && comPedido.imagens!=null && Perto(Edicao.FimDaLinha(comPedido,0),0),"projeto antigo ganha as listas de trechos na fila e de imagens; linha vazia termina no zero");
+            Check(Perto(Edicao.FimDaLinha(g,0),16.66) && Perto(Edicao.FimDaLinha(g,1),0),"fim da linha: onde acaba o ultimo trecho dela");
             var antigo=new ProjetoEdicao { id="p202612020000000001", largura=160, altura=120 };
             antigo.imagem.Add(new ClipeImagem { arquivo="fonte1.mp4", ini=2, fim=5 }); antigo.imagem.Add(new ClipeImagem { arquivo="fonte1.mp4", ini=7, fim=8 });
             Edicao.Atualizar(antigo);
@@ -168,6 +170,10 @@ namespace Bella {
                 Directory.Delete(projetos.Pasta(solto.id),true);
                 Check(projetos.Url(p.id,"fonte1.mp4")=="https://editor.camarim.local/"+p.id+"/fonte1.mp4","fontes pela pasta virtual");
                 Check(Recusa(()=>projetos.Pasta(@"..\..\Windows")) && Recusa(()=>projetos.Pasta(null)),"id de projeto invalido nao vira caminho");
+                string guardada=projetos.AdicionarImagem(p,new byte[] { 0xFF,0xD8,0xFF,1,2,3 });
+                p.imagens.Add(new ImagemDeEspaco { trilha=0, a=2, arquivo=guardada }); projetos.Salvar(p);
+                Check(guardada=="imagem1.jpg" && File.Exists(Path.Combine(projetos.Pasta(p.id),guardada)) && projetos.Ler(p.id).imagens.Count==1 && projetos.AdicionarImagem(p,new byte[] { 1 })=="imagem2.jpg","imagem carregada num espaco fica guardada no projeto");
+                p.imagens[0].arquivo=@"..\fora.jpg"; Check(Recusa(()=>projetos.Salvar(p)),"imagem do projeto so pode ser um arquivo dele"); p.imagens.Clear();
                 p.imagem[0].arquivo=@"..\fora.mp4"; Check(Recusa(()=>projetos.Salvar(p)),"projeto so referencia as proprias fontes");
 
                 // ── Render de verdade com o FFmpeg do pacote: um vídeo de teste de 3 s, cortado e exportado ──

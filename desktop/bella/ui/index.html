@@ -663,6 +663,26 @@
           <div class="ed-trilha"><span>Vídeo 1</span><div class="ed-faixa" id="ed-imagem"></div></div>
           <div class="ed-trilha"><span>Som 1</span><div class="ed-faixa" id="ed-som"></div></div>
           <div class="ed-trilha"><span title="As duas linhas de som tocam juntas">Som 2</span><div class="ed-faixa" id="ed-som-1"></div></div>
+          <div class="ed-flutua" id="ed-espaco-painel" hidden>
+            <div class="ed-flutua-topo"><b id="ed-espaco-nome"></b><button type="button" class="ed-flutua-x" id="ed-espaco-fechar" aria-label="Fechar" title="Fechar">×</button></div>
+            <p class="ed-flutua-dica" id="ed-espaco-dica" hidden></p>
+            <div class="ed-flutua-campo" id="ed-espaco-campo">
+              <button type="button" class="ed-flutua-img" id="ed-espaco-imagem" title="Carregar uma imagem neste espaço, para animar"></button>
+              <textarea id="ed-gerar-texto" rows="2" maxlength="1500" placeholder="O que acontece aqui? (Continuar aceita em branco: a IA decide)" aria-label="O que acontece neste espaço"></textarea>
+            </div>
+            <div class="ed-flutua-linha" id="ed-espaco-comandos">
+              <select class="fio-dur" id="ed-gerar-dur" aria-label="Duração do trecho" hidden></select>
+              <button class="btn mini" id="ed-gerar-continuar" type="button">Continuar</button>
+              <button class="btn mini" id="ed-gerar-estender" type="button">Estender</button>
+              <button class="btn mini" id="ed-gerar-animar" type="button">Animar</button>
+              <button class="btn mini" id="ed-gerar" type="button">Ligar</button>
+            </div>
+            <div class="ed-flutua-pe">
+              <button type="button" id="ed-esquecer" hidden title="Desiste do trecho que está na fila para este espaço">Esquecer o pedido</button>
+              <button type="button" id="ed-imagem-tirar" hidden>Tirar a imagem</button>
+              <button type="button" id="ed-fechar-espaco" title="O que vem depois nesta linha encosta (com “Som” marcado, o som acompanha)">Fechar espaço</button>
+            </div>
+          </div>
           <div class="ed-regua"><i class="ed-marca" id="ed-marca" hidden></i><i class="ed-ponto a" id="ed-marca-a" hidden></i><i class="ed-ponto b" id="ed-marca-b" hidden></i><i class="ed-agulha" id="ed-agulha"></i></div>
         </div>
         <small class="ed-marcas-texto" id="ed-marcas-texto"></small>
@@ -670,14 +690,6 @@
           <b id="ed-img-nome"></b>
           <span>Arraste as bordas para encurtar ou esticar; arraste o meio para mudar de lugar ou de linha. Ele fica onde for solto.</span>
           <button class="btn mini perigo" id="ed-apagar-img" type="button" title="Apaga o trecho e deixa o lugar dele vazio (Delete)">Apagar este trecho</button>
-        </div>
-        <div class="ed-som-painel" id="ed-espaco-painel" hidden>
-          <b id="ed-espaco-nome"></b>
-          <span id="ed-espaco-dica"></span>
-          <input type="text" id="ed-gerar-texto" maxlength="1500" placeholder="O que acontece aqui (em branco: só liga um trecho ao outro)" aria-label="O que acontece neste espaço">
-          <button class="btn mini pri" id="ed-gerar" type="button" title="O ComfyUI gera o vídeo que vai do último quadro do trecho de antes ao primeiro quadro do trecho de depois">Gerar aqui</button>
-          <button class="btn mini" id="ed-esquecer" type="button" hidden title="Desiste do trecho que está na fila para este espaço">Esquecer o pedido</button>
-          <button class="btn mini" id="ed-fechar-espaco" type="button" title="O que vem depois nesta linha encosta (com “Som” marcado, o som acompanha)">Fechar espaço</button>
         </div>
         <div class="ed-som-painel" id="ed-som-painel" hidden>
           <b id="ed-som-nome"></b>

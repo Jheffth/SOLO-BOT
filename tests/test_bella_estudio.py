@@ -475,3 +475,22 @@ def test_trecho_do_editor_vai_de_um_quadro_ao_outro_e_fica_so_no_projeto(admin, 
     fim2 = c.post("/api/bella/estudio/trecho/quadro", content=JPEG, headers=img).json()["id"]
     vazio = c.post(f"/api/bella/estudio/trecho?fim={fim2}&duracao=60", content=JPEG, headers=img).json()
     assert vazio["ok"] and vazio["pedido"]["duracao"] == 15
+    # continuar: só o quadro do começo; a IA vê o quadro e decide. estender e animar: o texto manda
+    vistos = []
+    monkeypatch.setattr(fila_render, "criar_continuacao", lambda itens, ideia, duracao, espera=30, quadro=None: vistos.append((ideia, quadro)) or "she keeps dancing")
+    cont = c.post("/api/bella/estudio/trecho?modo=continuar&duracao=4", content=JPEG, headers=img).json()
+    assert cont["ok"] and cont["pedido"]["titulo"] == "continuação automática" and vistos == [("", JPEG)]
+    sem = c.post("/api/bella/estudio/trecho?modo=estender&duracao=4", content=JPEG, headers=img).json()
+    assert sem["ok"] is False and "Escreva" in sem["texto"]
+    est = c.post("/api/bella/estudio/trecho?modo=estender&duracao=4", content=JPEG, headers={**img, "X-Bella-Descricao": quote("ela senta")}).json()
+    ani = c.post("/api/bella/estudio/trecho?modo=animar&duracao=7", content=JPEG, headers={**img, "X-Bella-Descricao": quote("ela sorri")}).json()
+    assert est["ok"] and ani["ok"] and ani["pedido"]["duracao"] == 7
+    assert c.post("/api/bella/estudio/trecho?modo=outro", content=JPEG, headers=img).status_code == 422
+    db = SessionLocal()
+    try:
+        for r2, positivo in ((cont, "she keeps dancing"), (est, "she turns to the camera"), (ani, "she turns to the camera")):
+            p = db.get(RenderPedido, r2["pedido"]["id"])
+            assert p.workflow == fila_render.EDICOES["animafoto"][0] and p.comando == "trecho" and p.canal == "rascunho"
+            assert p.positivo == positivo and fila_render.refs_do_pedido(p) == 0 and fila_render.caminho(db.get(RenderPedido, p.base_id)).read_bytes() == JPEG
+    finally:
+        db.close()

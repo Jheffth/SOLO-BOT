@@ -257,16 +257,18 @@ def trecho_quadro(request: Request, conteudo: bytes = Depends(_corpo), conta: Co
 
 
 @router.post("/estudio/trecho")
-def trecho(request: Request, conteudo: bytes = Depends(_corpo), fim: int = Query(ge=1),
-           duracao: int = Query(default=6, ge=1, le=60), x_bella_descricao: str = Header(""),
+def trecho(request: Request, conteudo: bytes = Depends(_corpo), fim: int = Query(default=0, ge=0),
+           duracao: int = Query(default=6, ge=1, le=60),
+           modo: Literal["ligar", "continuar", "estender", "animar"] = Query("ligar"), x_bella_descricao: str = Header(""),
            conta: Conta = Depends(admin_do_app), db: Session = Depends(get_db)):
     """Gerar num espaço vazio do editor: o corpo é o quadro do COMEÇO do espaço (o último do trecho que vem antes) e
-    `fim` é o id do quadro do fim. O trecho vai de um ao outro e é rascunho: só entra no projeto."""
+    `fim` é o id do quadro do fim. No modo `ligar` o trecho vai de um ao outro; em `continuar` e `estender` ele só parte
+    do quadro do começo; em `animar` o corpo é a imagem carregada no espaço. É rascunho: só entra no projeto."""
     _limitar(conta)
     if len(conteudo) > midia.IMAGEM_MAX:
         raise HTTPException(413, "O quadro passa do tamanho de uma imagem.")
     antes = _ultimo_id(db, conta)
-    aviso = fila_render.trecho_do_editor(db, conta, conteudo, _mime(request), fim, _cabecalho(x_bella_descricao, 1500), duracao)
+    aviso = fila_render.trecho_do_editor(db, conta, conteudo, _mime(request), fim, _cabecalho(x_bella_descricao, 1500), duracao, modo)
     r = _resposta(db, conta, aviso, antes)
     r["ok"] = bool(r["pedido"] and r["pedido"]["comando"] == fila_render.TRECHO)
     return r

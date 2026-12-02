@@ -283,6 +283,32 @@
 .ed-faixa.alvo { border-color: var(--dourado); background: rgba(232,194,122,.12); }
 .ed-clipe.imagem.cima { background: linear-gradient(135deg, #a9c8dc, #86adc9); }
 .ed-espaco { position: absolute; top: 3px; bottom: 3px; display: grid; place-items: center; border-radius: 6px; border: 1px dashed rgba(244,237,228,.3); font-size: 10.5px; color: var(--apagado); white-space: nowrap; overflow: hidden; cursor: pointer; }
+.ed-espaco.fim { border-style: dotted; opacity: .75; }
+.ed-espaco.com-imagem { background-size: cover; background-position: center; color: #fff; text-shadow: 0 1px 4px #000; }
+/* A caixinha que flutua sobre o espaço vazio escolhido */
+.ed-flutua { position: absolute; z-index: 6; width: 430px; max-width: calc(100% - 8px); display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 16px; cursor: default; user-select: none;
+  background: rgba(30,27,23,.94); border: 1px solid rgba(232,194,122,.42); backdrop-filter: blur(14px); box-shadow: 0 18px 46px rgba(0,0,0,.6), 0 0 0 4px rgba(232,194,122,.07); }
+.ed-flutua::after { content: ""; position: absolute; left: var(--seta, 50%); bottom: -7px; width: 12px; height: 12px; margin-left: -6px; transform: rotate(45deg); background: rgba(30,27,23,.96); border-right: 1px solid rgba(232,194,122,.42); border-bottom: 1px solid rgba(232,194,122,.42); }
+.ed-flutua[hidden], .ed-flutua [hidden] { display: none !important; }
+.ed-flutua-topo { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }
+.ed-flutua-topo b { font: 650 12.5px var(--fonte-titulo); color: var(--dourado); }
+.ed-flutua-x { width: 22px; height: 22px; border-radius: 50%; color: var(--suave); font-size: 16px; line-height: 1; cursor: pointer; }
+.ed-flutua-x:hover { color: var(--tinta); background: rgba(255,255,255,.08); }
+.ed-flutua-dica { font-size: 12px; color: var(--suave); line-height: 1.45; }
+.ed-flutua-campo { display: flex; gap: 8px; align-items: stretch; }
+.ed-flutua-img { flex: 0 0 54px; min-height: 54px; border-radius: 11px; border: 1px dashed var(--linha2); background: rgba(0,0,0,.25) center / cover no-repeat; color: var(--suave); font-size: 10.5px; line-height: 1.2; cursor: pointer; display: grid; place-items: center; text-align: center; padding: 3px; }
+.ed-flutua-img:hover { border-color: var(--dourado); color: var(--dourado); }
+.ed-flutua-img.tem { border-style: solid; color: transparent; }
+.ed-flutua textarea { flex: 1; min-width: 0; resize: none; padding: 8px 10px; border-radius: 11px; border: 1px solid var(--linha2); background: rgba(0,0,0,.28); color: var(--tinta); font: inherit; font-size: 13px; line-height: 1.45; outline: none; user-select: text; }
+.ed-flutua textarea:focus { border-color: rgba(232,194,122,.6); }
+.ed-flutua-linha { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ed-flutua-linha .btn { border-radius: 999px; padding: 6px 13px; font-size: 12px; }
+.ed-flutua-linha .btn:not(:disabled) { color: #1c150c; background: linear-gradient(135deg, var(--dourado-forte), #c98a60); border-color: transparent; }
+.ed-flutua-linha .btn:not(:disabled):hover { filter: brightness(1.1); }
+.ed-flutua-linha .fio-dur { padding: 5px 7px; border-radius: 999px; }
+.ed-flutua-pe { display: flex; gap: 14px; justify-content: flex-end; }
+.ed-flutua-pe button { font-size: 11.5px; color: var(--apagado); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.ed-flutua-pe button:hover { color: var(--tinta); }
 .ed-espaco.gerando { border-style: solid; border-color: rgba(143,179,138,.7); color: #b7c9a0; background: repeating-linear-gradient(135deg, rgba(143,179,138,.16) 0 8px, rgba(143,179,138,.05) 8px 16px); }
 .ed-som-painel input[type=text] { flex: 3 1 260px; min-width: 0; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--linha2); background: rgba(0,0,0,.28); color: var(--tinta); font: inherit; font-size: 12.5px; }
 .ed-som-painel input[type=text]:focus { outline: none; border-color: var(--dourado); }

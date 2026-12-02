@@ -1291,10 +1291,19 @@ def quadro_de_trecho(db: Session, conta: Conta, conteudo: bytes, mime: str) -> O
     return p
 
 
+MODOS_DE_TRECHO = ("ligar", "continuar", "estender", "animar")
+TRECHO_SEGUE = "the scene continues naturally from this exact frame, smooth and coherent motion, same person, same place"
+
+
 def trecho_do_editor(db: Session, conta: Conta, primeiro: bytes, mime: str, fim_id: int, texto: str = "",
-                     duracao: Optional[int] = None) -> str:
-    """Põe na fila o trecho que preenche um espaço vazio do projeto: de `primeiro` (o quadro antes do espaço) até o
-    quadro `fim_id` (o de depois, já enviado por `quadro_de_trecho`)."""
+                     duracao: Optional[int] = None, modo: str = "ligar") -> str:
+    """Põe na fila o trecho que preenche um espaço vazio do projeto, a partir de `primeiro`. Modos:
+    ligar — de `primeiro` (o quadro antes do espaço) até o quadro `fim_id` (o de depois, enviado por `quadro_de_trecho`);
+    continuar — segue de `primeiro` e a IA decide o que acontece (o texto, se houver, é só uma ideia);
+    estender — segue de `primeiro` fazendo o que o texto diz;
+    animar — `primeiro` é uma imagem carregada no espaço, e o texto diz o que acontece nela."""
+    if modo not in MODOS_DE_TRECHO:
+        return "⚠️ Não conheço esse jeito de gerar o trecho."
     if not conta.admin:
         return "🔒 A sessão de edição do ComfyUI é só do Arquiteto, por enquanto."
     texto = re.sub(r"\s+", " ", texto or "").strip()
@@ -1304,21 +1313,32 @@ def trecho_do_editor(db: Session, conta: Conta, primeiro: bytes, mime: str, fim_
         return "🚫 Não faço isso: o pedido tem termos que sugerem menor de idade."
     fim = db.get(RenderPedido, fim_id) if fim_id else None
     alvo = caminho(fim) if (fim and fim.conta_id == conta.id and fim.comando == "quadro" and fim.workflow == "upload") else None
-    if not alvo:
+    if modo == "ligar" and not alvo:
         return "🖼️ Não achei o quadro do fim desse espaço. Tente de novo."
+    if modo in ("estender", "animar") and not original:
+        return "✍️ Escreva o que acontece nesse trecho."
     inicio = quadro_de_trecho(db, conta, primeiro, mime)
     if not inicio:
         return "🖼️ O quadro do começo do espaço precisa ser JPG, PNG ou WebP."
     segundos = max(config.RENDER_VIDEO_MIN_S, min(config.RENDER_VIDEO_MAX_S, int(duracao or config.RENDER_VIDEO_PADRAO_S)))
-    positivo = TRECHO_IDEIA if not original else (original if cru else (traduzir(original, "animafoto") or original))
+    if cru:
+        positivo = original
+    elif modo == "ligar":
+        positivo = TRECHO_IDEIA if not original else (traduzir(original, "animafoto") or original)
+    elif modo == "continuar":      # a IA vê o quadro de onde o trecho parte e escreve o que acontece em seguida
+        positivo = (criar_continuacao([], original, segundos, quadro=primeiro if mime == "image/jpeg" else None)
+                    or (traduzir(original, "animafoto") if original else None) or original or TRECHO_SEGUE)
+    else:
+        positivo = traduzir(original, "animafoto") or original
     if _tem_termo_de_menor(positivo):
         return "🚫 Não faço isso: o pedido tem termos que sugerem menor de idade."
-    p = RenderPedido(conta_id=conta.id, workflow="video_quadro_final", comando=TRECHO, tipo="video", prompt_solo_id="",
-                     usuario_solo_id="", titulo=(original or "trecho do editor")[:120], positivo=positivo,
+    fluxo = "video_quadro_final" if modo == "ligar" else EDICOES["animafoto"][0]
+    p = RenderPedido(conta_id=conta.id, workflow=fluxo, comando=TRECHO, tipo="video", prompt_solo_id="",
+                     usuario_solo_id="", titulo=(original or ("continuação automática" if modo == "continuar" else "trecho do editor"))[:120], positivo=positivo,
                      duracao=segundos, video_total=segundos, base_id=inicio.id, canal=RASCUNHO)
     db.add(p)
     db.flush()
-    if not _guardar_ref(p, 1, alvo.read_bytes(), _MIME_EXT.get(alvo.suffix.lower(), "image/jpeg")):
+    if modo == "ligar" and not _guardar_ref(p, 1, alvo.read_bytes(), _MIME_EXT.get(alvo.suffix.lower(), "image/jpeg")):
         db.rollback()
         return "⚠️ Não consegui guardar o quadro do fim no servidor."
     db.commit()

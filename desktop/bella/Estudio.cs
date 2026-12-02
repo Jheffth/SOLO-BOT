@@ -470,12 +470,15 @@ namespace Bella {
         }
         /// <summary>O editor pede o trecho de um espaço vazio: o quadro do fim vai primeiro (o servidor devolve o id dele) e o
         /// do começo vai com o pedido. Devolve o id do pedido na fila.</summary>
-        async Task<int> EnviarTrechoDoEditor(byte[] primeiro,byte[] ultimo,string texto,int duracao) {
-            Dictionary<string,object> r;
-            using(var c=Novo()) r=await c.Enviar("/api/bella/estudio/trecho/quadro",ultimo,"image/jpeg",null,120);
-            int fim=Inteiro(Em(r,"id"));
-            if(fim<=0) throw new InvalidOperationException("O servidor não aceitou o quadro do fim do espaço.");
-            using(var c=Novo()) r=await c.Enviar("/api/bella/estudio/trecho?fim="+fim+"&duracao="+duracao,primeiro,"image/jpeg",new Dictionary<string,string> { {"X-Bella-Descricao",texto ?? ""} },120);
+        async Task<int> EnviarTrechoDoEditor(byte[] primeiro,byte[] ultimo,string texto,int duracao,string modo) {
+            Dictionary<string,object> r; int fim=0;
+            if(ultimo!=null) {                        // só o modo "ligar" tem quadro de chegada
+                using(var c=Novo()) r=await c.Enviar("/api/bella/estudio/trecho/quadro",ultimo,"image/jpeg",null,120);
+                fim=Inteiro(Em(r,"id"));
+                if(fim<=0) throw new InvalidOperationException("O servidor não aceitou o quadro do fim do espaço.");
+            }
+            modo=Array.IndexOf(new[] { "ligar","continuar","estender","animar" },modo)<0 ? "ligar" : modo;
+            using(var c=Novo()) r=await c.Enviar("/api/bella/estudio/trecho?fim="+fim+"&duracao="+duracao+"&modo="+modo,primeiro,"image/jpeg",new Dictionary<string,string> { {"X-Bella-Descricao",texto ?? ""} },120);
             if(!(Em(r,"ok") is bool) || !(bool)Em(r,"ok")) throw new InvalidOperationException(Texto(Em(r,"texto")) ?? "O servidor não aceitou o pedido do trecho.");
             int id=Inteiro(Em(Obj(Em(r,"pedido")),"id"));
             await Consultar(false,false);

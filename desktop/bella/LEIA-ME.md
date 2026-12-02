@@ -114,13 +114,21 @@ do Estúdio também tem o seu botão **Editar**, ao lado do título “Vídeo ba
   tirar nada do lugar. Cada pedaço passa a ser movido, aparado ou apagado sozinho.
 - **Espaço vazio:** clicar nele o escolhe; **Fechar espaço** faz o que vem depois naquela linha encostar (com “Som”
   marcado, o som acompanha). Apagar um trecho (Delete) deixa o lugar dele vazio.
-- **Gerar no espaço vazio:** escolha um espaço que tenha um trecho antes e outro depois na mesma linha (de 3 a 15 s),
-  escreva o que acontece ali (ou deixe em branco) e use **Gerar aqui**. O editor tira o último quadro do trecho de
-  antes e o primeiro do de depois e pede ao ComfyUI (workflow `video_quadro_final`) o vídeo que vai de um ao outro; as
-  outras linhas não contam, e o vídeo base do Estúdio não é usado nem trocado. O espaço fica marcado como “gerando”, e
-  o trecho entra nele sozinho quando ficar pronto. Como o trecho raramente sai com o tamanho exato do espaço, o que vem
-  depois naquela linha (e o som que começa depois) acompanha. O trecho é um rascunho: não vai para o chat nem para a
-  Galeria. Se a geração falhar, **Esquecer o pedido** libera o espaço.
+- **Gerar no espaço vazio:** clicar num espaço vazio abre uma caixinha flutuante em cima dele, com o texto e os
+  comandos. O espaço precisa ter de 3 a 15 s. As outras linhas não contam, e o vídeo base do Estúdio não é usado nem
+  trocado.
+  - **Continuar:** parte do último quadro do trecho de antes; a IA vê o quadro e decide o que acontece (o texto, se
+    houver, é só uma ideia). Enter com o campo em branco faz isso.
+  - **Estender:** parte do último quadro do trecho de antes e faz o que o texto diz. Enter com texto faz isso.
+  - **Animar:** o quadro **+ imagem** carrega uma foto do computador naquele espaço; o Animar faz dela um vídeo que
+    segue o texto.
+  - **Ligar:** gera o vídeo que vai do último quadro do trecho de antes ao primeiro do de depois (workflow
+    `video_quadro_final`).
+  - **Fim da linha:** depois do último trecho há o espaço “+ continuar daqui”, com Continuar, Estender e Animar e a
+    escolha da duração.
+  O espaço fica marcado como “gerando” e o trecho entra nele sozinho quando ficar pronto. Como o trecho raramente sai
+  com o tamanho exato do espaço, o que vem depois naquela linha (e o som que começa depois) acompanha. O trecho é um
+  rascunho: não vai para o chat nem para a Galeria. Se a geração falhar, **Esquecer o pedido** libera o espaço.
 - **Trazer vídeo:** copia outro .mp4 do computador para dentro do projeto; ele entra no fim do Vídeo 1, com o som
   dele num clipe separado. Um vídeo de outra proporção ganha faixas pretas, sem deformar.
 - **Cortar:** pare no ponto, **Marcar início** e **Marcar fim** (teclas I e O), escolha Imagem, Som ou os dois e
