@@ -121,6 +121,15 @@ def _imagem_comfy() -> modal.Image:
         f"TORCH_CUDA_ARCH_LIST=12.0 EXT_PARALLEL=4 MAX_JOBS=8 {PIP} . --no-build-isolation && "
         "cd / && python -c 'import sageattention') || echo 'SAGE_FALHOU' >> /opt/solo/avisos.txt",
     )
+    # onnxruntime: o insightface (no Linux vem do pip) pede o pacote de CPU, que cai por cima do onnxruntime-gpu e some
+    # com o CUDAExecutionProvider. A pose da dancinha (YOLO + ViTPose) rodava na CPU: ~205 s por pedido (02/12/2026).
+    # Tira os dois e deixa só o de GPU, na versão do PC. Fica depois de todos os nós, de propósito.
+    img = img.run_commands(
+        f"(python -m pip uninstall -y onnxruntime onnxruntime-gpu && "
+        f"{PIP} --no-deps onnxruntime-gpu=={_versao('onnxruntime-gpu', '1.32.0')} && "
+        "python -c \"import onnxruntime as o; assert 'CUDAExecutionProvider' in o.get_available_providers()\") || "
+        "echo 'ONNX_GPU_FALHOU' >> /opt/solo/avisos.txt",
+    )
     img = img.run_commands(
         f"rm -rf {COMFY}/models && ln -s /models {COMFY}/models",
         f"mkdir -p {COMFY}/input {COMFY}/output {COMFY}/temp",
@@ -248,11 +257,21 @@ class Executor:
                                          - F.scaled_dot_product_attention(q, k, v).float()).abs().mean()), 5)
             except Exception as e:  # noqa: BLE001
                 sage_erro = f"falhou: {type(e).__name__}: {e}"[:200]
+        onnx = {}                              # o ONNX na GPU: o pacote certo E uma sessão de verdade com o CUDA
+        try:
+            import onnxruntime as ort
+            onnx = {"versao": str(ort.__version__), "providers": list(ort.get_available_providers())}
+            menor = min(Path("/models").rglob("*.onnx"), key=lambda p: p.stat().st_size, default=None)
+            if menor:
+                sessao = ort.InferenceSession(str(menor), providers=["CUDAExecutionProvider"])
+                onnx["sessao"] = {"modelo": str(menor.relative_to("/models")), "providers": list(sessao.get_providers())}
+        except Exception as e:  # noqa: BLE001
+            onnx["erro"] = f"{type(e).__name__}: {e}"[:300]
         # só tipos simples: o torch.__version__ é uma classe do torch e o PC (sem torch) não conseguiria ler a resposta
         return {"torch": str(torch.__version__), "cuda": str(torch.version.cuda), "gpu": str(torch.cuda.get_device_name(0)),
                 "vram_gb": round(torch.cuda.get_device_properties(0).total_memory / 1024 ** 3, 1),
                 "capacidade": list(torch.cuda.get_device_capability(0)), "sage": self.sage, "sage_commit": sage_commit, "sage_erro_contra_sdpa": sage_erro,
-                "avisos_da_imagem": _avisos_da_imagem(), "arranque_comfy_s": self.arranque_s,
+                "onnx": onnx, "avisos_da_imagem": _avisos_da_imagem(), "arranque_comfy_s": self.arranque_s,
                 "comfyui": ((stats or {}).get("system") or {}).get("comfyui_version"),
                 "nos_carregados": modulos, "nos_sem_nenhum_no": [p for p in pastas if p not in modulos],
                 "classes": len(info or {}) if st == 200 else 0,
