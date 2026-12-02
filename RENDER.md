@@ -570,6 +570,8 @@ bot / Camarim ──▶ Solo Bot (VPS): RenderPedido.destino = local | nuvem
 - `/render` marca com ☁️ os pedidos da nuvem. `/render local N` e `/render nuvem N` mandam um pedido da fila (ou que
   deu erro) para o outro executor.
 - As etapas de um pedido em duas partes (`/corte`, pessoa entrando no vídeo) rodam onde a primeira rodou.
+- O `/danca` na nuvem roda o workflow `danca_nuvem` (a `danca` sem a economia de memória, mesmo vídeo, mais rápida);
+  no PC, a `danca`. O bot troca sozinho, também quando o pedido muda de executor.
 - Um pedido que precisa de base espera enquanto houver pedido mais antigo da mesma conta aberto no **outro** destino,
   para os dois agentes não partirem a corrente em duas. O bot avisa quando isso acontece.
 - **Camarim (seletor "Local / GPU nuvem", a fazer por outra sessão):** o campo é `destino`, com os valores `"local"`
@@ -727,8 +729,9 @@ relatório de uso da Modal fecha por hora e confirma o total depois.
   em três arranques do dia: 3, 7 e 35 s); depois dessa etapa, 97 s contra 147 s. O pico de VRAM na amostragem sobe de
   11,8 para 26,8 GB, por isso ela só serve para a nuvem. Dos ~39 s ganhos com a GPU quente, 22 s são da amostragem (a
   troca de blocos custa ~1 s por passo nesta máquina; o resto é o VAE) e ~15 s são do SeC, que deixa de rodar.
-  Antes do conserto do ONNX a mesma variante ganhava só 11,6% (285,5 s contra 322,9 s). **Ainda não está ligada ao
-  `/danca`**: o `INFO.md` dela diz como ligar em `fila_render.py`.
+  Antes do conserto do ONNX a mesma variante ganhava só 11,6% (285,5 s contra 322,9 s). **Ligada ao `/danca`:** o
+  pedido que vai para a nuvem usa `danca_nuvem` e o que vai para o PC usa `danca` (`WORKFLOW_NA_NUVEM` em
+  `fila_render.py`); `/render local N` e `/render nuvem N` trocam junto.
 - **O SeC roda à toa na `danca`.** A máscara dele (nós 373, 390, 366, 367, 369 e 370) só alimentava a prévia de
   depuração 377, removida na conversão; o `WanVideoAnimateEmbeds` (383) não recebe máscara nem fundo. Ele só executa
   porque o `PurgeVRAM V2` (366) é nó de saída. São ~15 s com a GPU quente e ~35 s com ela fria, também no PC. O

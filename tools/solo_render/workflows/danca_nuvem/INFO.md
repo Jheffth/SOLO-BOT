@@ -4,7 +4,8 @@ A `danca` (Wan 2.2 Animate) sem a economia de memória, para a RTX PRO 6000 de 9
 vídeo da `danca`, byte a byte; só o tempo muda. **Não rode no PC:** sem a troca de blocos o modelo não cabe em 16 GB
 (o pico na amostragem é de 26,8 GB).
 
-Ainda **não está ligada a nenhum comando**: o `/danca` continua usando a `danca` nos dois destinos. Ver "Como ligar".
+Comando do bot: o mesmo `/danca`. O Solo Bot escolhe esta pasta sozinho quando o pedido vai para a nuvem e a
+`danca` quando vai para o PC. Ver "Como está ligada".
 
 ## Origem
 
@@ -57,17 +58,18 @@ Os mesmos da `danca` (31,6 GB, já no volume da nuvem). O `sams/SeC-4B-fp16.safe
 nome está no JSON, embora o nó não execute. Nós personalizados: os da `danca`, menos o que era só do `PurgeVRAM`
 (o ComfyUI_LayerStyle continua em uso pelo nó 379).
 
-## Como ligar
+## Como está ligada
 
-Em `backend/nucleo/fila_render.py`, `EDICOES["danca"]` é `("danca", "video")` e o `_dancar` grava esse nome em
-`RenderPedido.workflow`. O destino só é decidido depois, em dois lugares. Para usar a variante só na nuvem:
+Em `backend/nucleo/fila_render.py` (desde 02/12/2026):
 
-1. Criar um mapa, por exemplo `WORKFLOW_NA_NUVEM = {"danca": "danca_nuvem"}`.
-2. Em `_por_destino` (o `before_insert` que dá o destino a todo pedido novo): com o destino `nuvem`, trocar
-   `pedido.workflow` pelo do mapa.
-3. Em `mudar_destino` (`/render local N` e `/render nuvem N`): trocar junto, nos dois sentidos. No PC a variante não
-   cabe na memória, então um pedido que volta para `local` precisa voltar para `danca`.
-4. O resto do código decide pelo `comando` (`"danca"`), não pelo nome do workflow, e não muda. O teste
-   `test_comando_danca_no_bot` espera `workflow == "danca"` num pedido da nuvem e precisa acompanhar.
-5. Commit e push: o agente da VPS é reconstruído com a pasta nova. Não precisa de deploy na Modal nem de enviar
-   modelos.
+- `WORKFLOW_NA_NUVEM = {"danca": "danca_nuvem"}` e `workflow_do_destino(workflow, destino)`.
+- `_por_destino` (o `before_insert` que dá o destino a todo pedido novo) grava `danca_nuvem` em
+  `RenderPedido.workflow` quando o destino é `nuvem`. O `_dancar` continua pedindo `danca`.
+- `mudar_destino` (`/render local N` e `/render nuvem N`) troca junto, nos dois sentidos: um pedido que volta para o
+  PC volta para a `danca`.
+- O resto do código decide pelo `comando` (`"danca"`), não pelo nome do workflow.
+
+Para desligar, esvazie `WORKFLOW_NA_NUVEM`. Uma variante de outro workflow entra no mesmo mapa.
+
+O agente da VPS só conhece esta pasta depois do push (ele é reconstruído com o repositório). Não precisa de deploy na
+Modal nem de enviar modelos.

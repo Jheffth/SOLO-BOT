@@ -85,6 +85,15 @@ DESTINOS = ("local", "nuvem")
 _MODIFICADOR = re.compile(r"^\s*(?:na\s+)?(nuvem|local)\b[\s,:;\-–]*", re.I)
 _destino_do_comando = contextvars.ContextVar("solo_render_destino", default=None)
 _ONDE = {"local": "🖥️", "nuvem": "☁️"}
+# Workflows com uma variante só para os 96 GB da nuvem: o mesmo resultado, sem a economia de memória que o PC precisa
+# (RENDER.md, "Nuvem (Modal)"). A troca acompanha o destino, na ida e na volta: no PC a variante não cabe na memória.
+WORKFLOW_NA_NUVEM = {"danca": "danca_nuvem"}
+_WORKFLOW_NO_PC = {nuvem: pc for pc, nuvem in WORKFLOW_NA_NUVEM.items()}
+
+
+def workflow_do_destino(workflow: Optional[str], destino: Optional[str]) -> Optional[str]:
+    """O workflow que roda em `destino`: a variante da nuvem na nuvem, o original no PC. Os outros não mudam."""
+    return (WORKFLOW_NA_NUVEM if destino == "nuvem" else _WORKFLOW_NO_PC).get(workflow, workflow)
 
 
 def separar_destino(texto: str) -> Tuple[Optional[str], str]:
@@ -112,12 +121,12 @@ def destino_da_conta(conta) -> str:
 def _por_destino(mapper, connection, pedido):      # noqa: ARG001 — assinatura do SQLAlchemy
     """Todo pedido novo ganha o destino aqui, num lugar só: os comandos do bot, o /autorender e o Solo Camarim criam
     o RenderPedido em muitos pontos. Quem já escolheu (as etapas seguintes herdam o destino da primeira) fica como está."""
-    if pedido.destino in DESTINOS:
-        return
-    escolhido = _destino_do_comando.get()
-    if escolhido not in DESTINOS:
-        escolhido = connection.execute(select(Conta.render_destino).where(Conta.id == pedido.conta_id)).scalar()
-    pedido.destino = escolhido if escolhido in DESTINOS else "local"
+    if pedido.destino not in DESTINOS:
+        escolhido = _destino_do_comando.get()
+        if escolhido not in DESTINOS:
+            escolhido = connection.execute(select(Conta.render_destino).where(Conta.id == pedido.conta_id)).scalar()
+        pedido.destino = escolhido if escolhido in DESTINOS else "local"
+    pedido.workflow = workflow_do_destino(pedido.workflow, pedido.destino)
 
 
 def _destino(p) -> str:
@@ -560,6 +569,7 @@ def mudar_destino(db: Session, conta: Conta, destino: str, alvo: str) -> str:
         return f"O pedido #{p.id} não passa pelo ComfyUI."
     voltou = p.status == "erro"
     p.destino, p.status, p.erro, p.reservado_ate, p.progresso = destino, "pendente", None, None, 0
+    p.workflow = workflow_do_destino(p.workflow, destino)
     if voltou:
         p.tentativas = 0
     db.commit()
