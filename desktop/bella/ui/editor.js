@@ -82,6 +82,8 @@
     $("ed-desfazer").disabled = ocupado || !(p && p._desfazer);
     $("ed-base").disabled = ocupado || !(p && p._ffmpeg);
     $("ed-exportar").disabled = ocupado || !(p && p._ffmpeg);
+    $("ed-finalizar").disabled = ocupado || !(p && p._ffmpeg);
+    $("ed-rascunhos-abrir").disabled = ocupado;
   }
   // Um trecho na trilha. Com a mão: as bordas encurtam ou esticam (até onde o vídeo original vai) e o meio muda de lugar.
   // Na imagem não há buracos: arrastar um trecho troca a ordem. No som, o clipe fica onde for solto.
@@ -153,7 +155,7 @@
       $("ed-volume").value = Math.round(c.volume * 100); $("ed-volume-valor").textContent = Math.round(c.volume * 100) + "%";
       $("ed-mudo").textContent = c.mudo ? "Tirar o silêncio" : "Silenciar";
     }
-    $("ed-resumo").textContent = "Imagem " + fmt(durImagem) + " · som " + fmt(p._durSom) + (p.na_base ? " · já foi para a base" : "") + " · projeto salvo neste computador";
+    $("ed-resumo").textContent = "Imagem " + fmt(durImagem) + " · som " + fmt(p._durSom) + (p.na_base ? " · já foi para a base" : "") + (p.finalizado ? " · finalizado (#" + p.finalizado + ")" : "") + " · rascunho salvo neste computador";
     agulha(); marcas();
   }
 
@@ -191,8 +193,42 @@
   }
   function sair() {
     parar(); sons.forEach(a => { a.pause(); }); video().pause();
-    p = null; mostrar(false);
+    p = null; listar(false); confirmar(null); mostrar(false);
   }
+  // ── Área de rascunhos: os projetos guardados, cada um separado; abre-se qualquer um a qualquer hora ──
+  function listar(sim) { $("editor").classList.toggle("listando", sim); $("ed-rascunhos").hidden = !sim; }
+  function confirmar(texto) { $("ed-confirma").hidden = !texto; $("ed-confirma-texto").textContent = texto || ""; }
+  function pedirRascunhos() { parar(); listar(true); $("ed-rasc-lista").replaceChildren(el("p", "est-nada", "Procurando os rascunhos…")); C.enviar("editor_rascunhos"); }
+  C.abrirRascunhos = () => {                              // pelo Estúdio, sem nenhum vídeo aberto
+    $("visor-titulo").textContent = "Rascunhos do editor"; $("visor-detalhe").textContent = ""; $("visor-midia").replaceChildren(); $("visor-acoes").replaceChildren();
+    $("visor").hidden = false; p = null; ocupado = false; resposta(""); mostrar(true); pedirRascunhos();
+  };
+  const dia = s => { const m = /^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d)/.exec(s || ""); return m ? m[3] + "/" + m[2] + " " + m[4] + ":" + m[5] : ""; };
+  C.receptores.editor_rascunhos = m => {
+    const lista = $("ed-rasc-lista"); lista.replaceChildren();
+    if (!(m.itens || []).length) { lista.appendChild(el("p", "est-nada", "Nenhum rascunho ainda. Abra um vídeo no editor e corte, mande para a base ou mexa no som: ele passa a aparecer aqui.")); return; }
+    m.itens.forEach(r => {
+      const linha = el("div", "ed-rasc" + (r.aberto ? " aberto" : "")), texto = el("div", "ed-rasc-texto"), botoesLinha = el("div", "ed-rasc-botoes");
+      const nome = el("b", null, r.nome || "projeto");
+      if (r.finalizado) nome.appendChild(el("i", "ed-rasc-selo final", "finalizado #" + r.finalizado));
+      else nome.appendChild(el("i", "ed-rasc-selo", "rascunho"));
+      texto.append(nome, el("small", null, "Imagem " + fmt(r.imagem_s) + " em " + r.trechos + (r.trechos === 1 ? " trecho" : " trechos")
+        + (r.sobra_s > 0.2 ? " · " + r.sobra_s.toFixed(1).replace(".", ",") + " s de som esperando imagem" : "") + (r.base ? " · base #" + r.base : "") + (r.alterado ? " · mexido em " + dia(r.alterado) : "")));
+      const abrir = el("button", "btn mini pri", r.aberto ? "Voltar a ele" : "Abrir"); abrir.type = "button";
+      abrir.onclick = () => { $("visor-titulo").textContent = r.nome || "Projeto"; $("visor-detalhe").textContent = "Rascunho do editor"; listar(false); if (r.aberto && p) return; p = null; $("ed-resumo").textContent = "Abrindo…"; C.enviar("editor_abrir_projeto", { id: r.id }); };
+      const apagar = el("button", "btn mini perigo", "Apagar"); apagar.type = "button"; apagar.title = "Apaga o rascunho deste computador. Os vídeos que já foram para o servidor continuam lá.";
+      apagar.onclick = () => {
+        if (apagar.dataset.certo !== "1") { apagar.dataset.certo = "1"; apagar.textContent = "Apagar mesmo?"; setTimeout(() => { apagar.dataset.certo = ""; apagar.textContent = "Apagar"; }, 4000); return; }
+        if (r.aberto) { parar(); sons.forEach(a => { a.pause(); a.removeAttribute("src"); a.removeAttribute("data-arquivo"); }); const v = video(); v.pause(); v.removeAttribute("src"); v.removeAttribute("data-arquivo"); v.load(); p = null; }
+        lista.replaceChildren(el("p", "est-nada", "Apagando…")); C.enviar("editor_apagar", { id: r.id });
+      };
+      botoesLinha.append(abrir, apagar); linha.append(texto, botoesLinha); lista.appendChild(linha);
+    });
+  };
+  C.receptores.editor_confirmar_final = m => {
+    ocupado = false; $("ed-progresso").hidden = true; botoes();
+    confirmar("Ainda há " + Number(m.sobra).toFixed(1).replace(".", ",") + " s de som sem imagem. Dá para gerar mais um trecho com o Continuar e usar esse som, ou finalizar agora: o vídeo termina onde a imagem termina e esse pedaço de som fica de fora.");
+  };
   C.abrirEditor = origem => {
     p = null; ocupado = false; resposta(""); mostrar(true);
     $("ed-imagem").replaceChildren(); $("ed-som").replaceChildren(); $("ed-som-painel").hidden = true; $("ed-resumo").textContent = "Abrindo…";
@@ -213,6 +249,12 @@
   $("ed-desfazer").onclick = () => { if (!ocupado) { parar(); C.enviar("editor_desfazer"); } };
   $("ed-alvo-imagem").onchange = botoes; $("ed-alvo-som").onchange = botoes;
   $("ed-voltar").onclick = sair;
+  $("ed-rascunhos-abrir").onclick = () => { if (!ocupado) pedirRascunhos(); };
+  $("ed-rasc-fechar").onclick = () => { if (p) listar(false); else { sair(); $("visor").hidden = true; } };
+  const finalizar = descartar => { if (ocupado || !p) return; parar(); confirmar(null); ocupado = true; botoes(); resposta(""); C.enviar("editor_finalizar", { descartar: descartar }); };
+  $("ed-finalizar").onclick = () => finalizar(false);
+  $("ed-confirma-sim").onclick = () => finalizar(true);
+  $("ed-confirma-nao").onclick = () => confirmar(null);
   $("ed-base").onclick = () => { if (ocupado || !p) return; parar(); ocupado = true; botoes(); resposta(""); C.enviar("editor_base"); };
   $("ed-exportar").onclick = () => { if (ocupado || !p) return; parar(); ocupado = true; botoes(); resposta(""); C.enviar("editor_exportar"); };
   $("ed-volume").oninput = () => { $("ed-volume-valor").textContent = $("ed-volume").value + "%"; if (sons[somEscolhido]) sons[somEscolhido].volume = Math.min(1, $("ed-volume").value / 100); };

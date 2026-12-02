@@ -303,7 +303,7 @@ namespace Bella {
             importados=new Importados(Midias.Raiz);
             Editor=new Editor(janela,vista,
                 origem=> { var partes=origem.Split(new[] { ':' },2); return partes[0]=="render" ? Midias.Caminho(Int32.Parse(partes[1])) : importados.Caminho(partes[1]); },
-                EnviarBaseDoEditor,nome=>importados.Reservar(nome),()=> { var _=PostarImportados(null); });
+                EnviarBaseDoEditor,nome=>importados.Reservar(nome),()=> { var _=PostarImportados(null); },EnviarFinalDoEditor);
             relogio.Tick+=async(s,e)=>await Tique();
             relogioVoz.Tick+=(s,e)=>NivelDaVoz();
             tray.BalloonTipClicked+=(s,e)=>{ if(!encerrado) { Abrir(); tela.Postar(new {tipo="ir",pagina="galeria"}); } };
@@ -464,6 +464,19 @@ namespace Bella {
                 break;
             }
         }
+        /// <summary>O editor finaliza um projeto: o vídeo inteiro vai para a Galeria e para o chat. Devolve o id dele no servidor.</summary>
+        async Task<int> EnviarFinalDoEditor(string caminho,int continuaDe,string nome) {
+            byte[] bytes=await Task.Run(()=>File.ReadAllBytes(caminho));
+            string titulo=continuaDe>0 && corrente.Contains(continuaDe) && historia.Length>0 ? historia : (nome ?? "");
+            if(titulo.Length>120) titulo=titulo.Substring(0,120);
+            Dictionary<string,object> r;
+            using(var c=Novo()) r=await c.Enviar("/api/bella/estudio/final",bytes,"video/mp4",new Dictionary<string,string> { {"X-Bella-Descricao",titulo} });
+            if(!(Em(r,"ok") is bool) || !(bool)Em(r,"ok")) throw new InvalidOperationException(Texto(Em(r,"texto")) ?? "O servidor não aceitou o vídeo final.");
+            int id=Inteiro(Em(Obj(Em(r,"pedido")),"id"));
+            await EnviarQuadro(id,caminho);
+            await Consultar(false,false);
+            return id;
+        }
         /// <summary>Depois de enviar um vídeo base: manda o último quadro dele (por onde a continuação vê onde o vídeo parou)
         /// e o primeiro (a trava de rosto: a pessoa dos trechos novos é a do vídeo, mesmo que ele termine com o rosto
         /// escondido; sem os quadros, o servidor usa a foto base da modelo selecionada). Falhar não impede nada.</summary>
@@ -544,6 +557,8 @@ namespace Bella {
             if(erro!=null) throw new InvalidOperationException(erro);
             var corpo=new Dictionary<string,object> { {"comando",comando}, {"texto",texto} };
             if(RegrasEstudio.TemDuracao(comando) && duracao.HasValue) corpo["duracao"]=duracao.Value;
+            // o vídeo base saiu de um projeto do editor: o trecho novo é rascunho (entra no projeto; a entrega é no Finalizar)
+            if((comando=="continuar" || comando=="estender" || comando=="corte") && await Editor.BaseDeProjeto(corrente)) corpo["rascunho"]=true;
             Dictionary<string,object> r;
             using(var c=Novo()) r=await c.Mandar("/api/bella/estudio/acao",corpo,170);      // o /continuar e o /corte esperam a IA escrever o trecho
             Responder("acao",r);

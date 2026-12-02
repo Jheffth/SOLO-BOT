@@ -67,7 +67,7 @@ ROTAS = [("get", "/api/bella/estudio/estado", None), ("get", "/api/bella/estudio
          ("post", "/api/bella/estudio/acao", {"comando": "fotoedit", "texto": "sentada"}),
          ("post", "/api/bella/estudio/pessoa", None), ("post", "/api/bella/estudio/video-base", {"id": 1}),
          ("post", "/api/bella/estudio/cancelar", {"id": 1}), ("post", "/api/bella/estudio/autorender", {}),
-         ("post", "/api/bella/estudio/modelo", {"id": None}), ("post", "/api/bella/estudio/quadro/1", None)]
+         ("post", "/api/bella/estudio/modelo", {"id": None}), ("post", "/api/bella/estudio/quadro/1", None), ("post", "/api/bella/estudio/final", None)]
 
 
 def _chamar(cliente, metodo, rota, corpo, headers):
@@ -219,6 +219,48 @@ def test_quadro_do_video_enviado_vira_a_referencia_da_continuacao(admin, cliente
         db.close()
     _, outra = _conta(cliente, "outra@solo.dev", "outra")
     assert c.post(f"/api/bella/estudio/quadro/{vid}", content=quadro, headers={**outra, "Content-Type": "image/jpeg"}).status_code == 403
+
+
+def test_rascunho_de_projeto_nao_e_entregue_e_o_final_e(admin, monkeypatch):
+    c, h, cid = admin
+    avisos, pedidos = [], []
+    monkeypatch.setattr(fila_render, "_canal_do_aviso", lambda conta, canal: avisos.append(canal) or None)
+    monkeypatch.setattr(fila_render, "pedir", lambda db, conta, canal, comando, texto: pedidos.append((canal, comando)) or "ok")
+    # só as continuações viram rascunho; animar e editar foto seguem o caminho de sempre
+    c.post("/api/bella/estudio/acao", json={"comando": "continuar", "rascunho": True}, headers=h)
+    c.post("/api/bella/estudio/acao", json={"comando": "continuar"}, headers=h)
+    c.post("/api/bella/estudio/acao", json={"comando": "fotoedit", "texto": "sentada", "rascunho": True}, headers=h)
+    assert pedidos == [("rascunho", "continuar"), ("bella", "continuar"), ("bella", "fotoedit")]
+    monkeypatch.undo()
+    monkeypatch.setattr(fila_render, "_canal_do_aviso", lambda conta, canal: avisos.append(canal) or None)
+    rasc = _pronto(cid, comando="continuar", tipo="video", conteudo=MP4, mime="video/mp4", workflow="video_ref", canal="rascunho")
+    normal = _pronto(cid, comando="continuar", tipo="video", conteudo=MP4, mime="video/mp4", workflow="video_ref", canal="bella")
+    db = SessionLocal()
+    try:
+        assert fila_render._avisar_conta(db, cid, "rascunho", "x") is False and avisos == []      # nem procura o chat
+        fila_render._avisar_conta(db, cid, "bella", "x")
+        assert avisos == ["bella"]
+    finally:
+        db.close()
+    # o rascunho aparece no Estúdio (com a marca), mas não na Galeria
+    estado = {p["id"]: p["rascunho"] for p in c.get("/api/bella/estudio/estado", headers=h).json()["resultados"]}
+    assert estado == {rasc: True, normal: False}
+    assert [p["id"] for p in c.get("/api/bella/estudio/resultados", headers=h).json()["itens"]] == [normal]
+    # finalizar: o vídeo inteiro vira resultado, entra na Galeria, vai para o chat e não troca o vídeo base
+    assert c.post("/api/bella/estudio/video-base", json={"id": normal}, headers=h).json()["ok"]
+    base_antes = c.get("/api/bella/estudio/estado", headers=h).json()["video_base"]
+    r = c.post("/api/bella/estudio/final", content=MP4, headers={**h, "Content-Type": "video/mp4",
+                                                                 "X-Bella-Descricao": quote("dança na piscina")}).json()
+    assert r["ok"] and r["pedido"]["comando"] == "projeto" and r["pedido"]["titulo"] == "dança na piscina" and not r["pedido"]["rascunho"]
+    assert avisos == ["bella", "bella"]
+    assert [p["id"] for p in c.get("/api/bella/estudio/resultados", headers=h).json()["itens"]] == [r["pedido"]["id"], normal]
+    assert c.get("/api/bella/estudio/estado", headers=h).json()["video_base"] == base_antes
+    # o final também guarda os quadros (para continuar dele sem trocar a pessoa)
+    quadro = b"\xff\xd8\xff" + b"3" * 80
+    assert c.post(f"/api/bella/estudio/quadro/{r['pedido']['id']}?qual=rosto", content=quadro,
+                  headers={**h, "Content-Type": "image/jpeg"}).json() == {"ok": True}
+    ruim = c.post("/api/bella/estudio/final", content=JPEG, headers={**h, "Content-Type": "image/jpeg"}).json()
+    assert ruim["ok"] is False and ".mp4" in ruim["texto"]
 
 
 def test_video_acima_do_limite_e_recusado_antes_de_guardar(admin, monkeypatch):

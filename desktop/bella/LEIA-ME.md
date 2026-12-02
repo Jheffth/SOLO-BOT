@@ -118,6 +118,15 @@ do Estúdio também tem o seu botão **Editar**, ao lado do título “Vídeo ba
   mantêm **a pessoa do vídeo** mesmo quando ele termina de costas ou com o rosto coberto, e a foto base da modelo
   selecionada não entra nesses trechos. Se o primeiro quadro não mostra o rosto, corte o começo no editor até um
   ponto em que ele apareça.
+- **Rascunho e Finalizar projeto:** enquanto o projeto está em andamento, nada dele é entregue. O trecho pedido no
+  Estúdio em cima de um vídeo base que saiu do editor é um **rascunho**: entra no projeto, aparece nos Resultados do
+  Estúdio com o selo RASCUNHO e não vai para o chat nem para a Galeria. **Finalizar projeto** renderiza o vídeo inteiro
+  (imagem e som) e entrega: ele entra na Galeria e vai para o chat. Se ainda houver som sem imagem, o editor avisa e
+  pergunta: gerar mais um trecho para usar esse som, ou finalizar deixando a sobra de fora (ela segue guardada no
+  projeto). Depois de finalizado, o projeto continua editável e pode ser finalizado de novo.
+- **Rascunhos:** o botão Rascunhos (no editor e ao lado de “Vídeo base”, no Estúdio) lista os projetos guardados neste
+  computador, cada um separado, com a duração, o som que ainda espera imagem e se já foi finalizado. Abra qualquer
+  um, a qualquer hora, ou apague o que não serve mais (os vídeos que já foram para o servidor continuam lá).
 - **Um projeto, vários vídeos:** a base que o editor manda e cada continuação que ele encaixa são vídeos do mesmo
   projeto. Clicar em **Editar** em qualquer um deles (no vídeo base do Estúdio, nos Resultados ou na Galeria) abre o
   projeto inteiro: a imagem original e a gerada, o som original e o que dele ainda sobra à espera de imagem.
@@ -128,7 +137,7 @@ do Estúdio também tem o seu botão **Editar**, ao lado do título “Vídeo ba
   apagar, silenciar ou baixar. Se o som do projeto já toca nesse trecho (a música que ficou guardada), é ele que
   continua: o som gerado entra silenciado e o editor manda o vídeo inteiro, com esse som, como o novo vídeo base, para
   a próxima continuação partir dele. Com pedido na fila, essa troca não é feita: use Mandar para a base depois.
-- **Exportar:** junta a imagem e o som do projeto num `.mp4` na pasta `Importados` (aparece na Galeria). Se a imagem
+- **Exportar:** salva uma cópia, sem entregar: junta a imagem e o som do projeto num `.mp4` na pasta `Importados` (aparece na Galeria). Se a imagem
   não foi cortada, ela é copiada sem recodificar; se foi, é recodificada em H.264 com taxa bem acima da original.
 - Usa o **FFmpeg** que vai no pacote (`ffmpegfmpeg.exe`, build LGPL; ver `TERCEIROS.md`). Tudo local, sem GPU e sem
   servidor: o servidor só recebe a base. Por enquanto abre vídeos `.mp4`.

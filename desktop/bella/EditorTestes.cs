@@ -81,6 +81,15 @@ namespace Bella {
             p.som[0].mudo=true; Check(!Edicao.SomDoProjetoCobre(p,6,10),"som do projeto silenciado nao conta"); p.som[0].mudo=false;
             Edicao.EncaixarTrecho(p,"fonte2.mp4",12,12.01,true); Check(p.imagem.Count==2,"trecho vazio nao entra");
 
+            // ── Rascunhos e o som que sobra ──
+            p=Novo();
+            Check(!Edicao.TemTrabalho(p) && Perto(Edicao.SobraDeSom(p),0),"video so aberto no editor nao e rascunho e nao tem som sobrando");
+            Edicao.CortarImagem(p,0,4);
+            Check(Edicao.TemTrabalho(p) && Perto(Edicao.SobraDeSom(p),4),"imagem cortada: e rascunho, e o som passa 4 s do fim da imagem");
+            p.som[0].mudo=true; Check(Perto(Edicao.SobraDeSom(p),0),"som silenciado nao conta como sobra"); p.som[0].mudo=false;
+            p=Novo(); p.base_servidor=7; Check(Edicao.TemTrabalho(p),"projeto que ja mandou base e rascunho");
+            p=Novo(); p.finalizado=9; Check(Edicao.TemTrabalho(p),"projeto finalizado continua na lista");
+
             // ── Argumentos do FFmpeg ──
             p=Novo(); List<string> arquivos;
             Check(Edicao.Argumentos(p,true,8000,out arquivos)=="-map 0:v:0 -map 0:a:0 -c copy" && arquivos.SequenceEqual(new[] { "fonte1.mp4" }),"nada mudou: copia imagem e som sem recodificar");

@@ -33,6 +33,7 @@ namespace Bella {
         public Dictionary<string,FonteEdicao> fontes=new Dictionary<string,FonteEdicao>();
         public int base_servidor, ultimo_incorporado;    // o vídeo base que saiu deste projeto e até onde a continuação já foi encaixada
         public double incorporado_s;
+        public int finalizado; public string finalizado_em;   // o vídeo final que o projeto já entregou (Galeria e chat) e quando
         public List<int> servidor=new List<int>();       // todo vídeo do servidor que é deste projeto: as bases enviadas e as continuações encaixadas
         public string criado, alterado;
     }
@@ -145,6 +146,15 @@ namespace Bella {
                 coberto+=Math.Max(0,Math.Min(ate,s.pos+(s.fim-s.ini))-Math.Max(de,s.pos));
             }
             return coberto>=(ate-de)*0.5;
+        }
+        /// <summary>Segundos de som audível do projeto que passam do fim da imagem (a parte que ainda espera imagem).</summary>
+        public static double SobraDeSom(ProjetoEdicao p) {
+            double fim=p.som.Where(s=>!s.mudo && s.volume>0.001).Select(s=>s.pos+(s.fim-s.ini)).DefaultIfEmpty(0).Max();
+            return Math.Max(0,fim-DuracaoImagem(p));
+        }
+        /// <summary>O projeto tem trabalho feito (cortes, som mexido, base enviada, vídeo final)? Um vídeo só aberto no editor não é rascunho.</summary>
+        public static bool TemTrabalho(ProjetoEdicao p) {
+            return p.base_servidor>0 || p.finalizado>0 || !(SomIntacto(p) || (ImagemIntacta(p) && p.som.Count==0));
         }
         /// <summary>Anota que o vídeo `id` do servidor é deste projeto (a base que ele mandou ou a continuação que ele encaixou).</summary>
         public static void Ligar(ProjetoEdicao p,int id) {
@@ -352,13 +362,14 @@ namespace Bella {
         readonly Func<string,int,Task<int>> enviarBase;       // manda um .mp4 como vídeo base (e de qual base ele continua); devolve o id no servidor (0 se recusou)
         readonly Func<string,string> reservarExportacao;      // nome sugerido → caminho livre na pasta do Camarim
         readonly Action aposExportar;
+        readonly Func<string,int,string,Task<int>> enviarFinal;   // manda o vídeo final do projeto (Galeria e chat); devolve o id no servidor
         readonly JavaScriptSerializer json=new JavaScriptSerializer { MaxJsonLength=8*1024*1024 };
         ProjetoEdicao atual;
         readonly List<string> desfazer=new List<string>();
         bool ocupado;
 
-        public Editor(Form janela,Vista vista,Func<string,string> origem,Func<string,int,Task<int>> basePeloEstudio,Func<string,string> reservar,Action exportou) {
-            dono=janela; tela=vista; arquivoDaOrigem=origem; enviarBase=basePeloEstudio; reservarExportacao=reservar; aposExportar=exportou;
+        public Editor(Form janela,Vista vista,Func<string,string> origem,Func<string,int,Task<int>> basePeloEstudio,Func<string,string> reservar,Action exportou,Func<string,int,string,Task<int>> finalPeloEstudio) {
+            dono=janela; tela=vista; arquivoDaOrigem=origem; enviarBase=basePeloEstudio; reservarExportacao=reservar; aposExportar=exportou; enviarFinal=finalPeloEstudio;
         }
         /// <summary>O andamento do FFmpeg chega por outra linha de execução; a tela (WebView2) só aceita a da janela.</summary>
         Action<double> Andamento(string oque) {
@@ -409,6 +420,15 @@ namespace Bella {
                         Projetos.Salvar(atual); Postar(); break;
                     case "editor_base": await MandarParaBase(); break;
                     case "editor_exportar": await Exportar(); break;
+                    case "editor_finalizar": await Finalizar(Vista.Logico(d,"descartar")==true); break;
+                    case "editor_rascunhos": await PostarRascunhos(); break;
+                    case "editor_abrir_projeto": {
+                        if(ocupado) throw new InvalidOperationException("Espere a renderização terminar.");
+                        string id=Vista.Texto(d,"id");
+                        atual=await Task.Run(()=>Projetos.Ler(id)); desfazer.Clear(); Postar();
+                        break;
+                    }
+                    case "editor_apagar": await Apagar(Vista.Texto(d,"id")); break;
                 }
             } catch(Exception e) { ocupado=false; tela.Postar(new {tipo="editor_resposta",ok=false,texto=e.Message}); }
         }
@@ -483,6 +503,58 @@ namespace Bella {
                 tela.Postar(new {tipo="editor_resposta",ok=true,texto="Exportado: "+Path.GetFileName(destino)+". Já está na Galeria (Importados)."+(Edicao.ImagemIntacta(atual) ? " A imagem foi copiada sem recodificar." : "")});
                 if(aposExportar!=null) aposExportar();
             } finally { ocupado=false; }
+        }
+        /// <summary>Finalizar: renderiza o vídeo inteiro (imagem e som do projeto) e entrega — Galeria e chat. Até aqui, os trechos
+        /// gerados eram rascunhos. Com som sobrando depois do fim da imagem, pergunta antes: esse pedaço fica fora do vídeo.</summary>
+        async Task Finalizar(bool descartar) {
+            if(atual==null || ocupado) return;
+            double sobra=Edicao.SobraDeSom(atual);
+            if(sobra>0.2 && !descartar) { tela.Postar(new {tipo="editor_confirmar_final",sobra=sobra}); return; }
+            ocupado=true;
+            string saida=Path.Combine(Projetos.Pasta(atual.id),"final.mp4");
+            try {
+                tela.Postar(new {tipo="editor_progresso",oque="Renderizando o vídeo final…",pct=0.0});
+                await Ffmpeg.Renderizar(atual,Projetos.Pasta(atual.id),saida,true,48L*1024*1024,Andamento("Renderizando o vídeo final…"));
+                if(new FileInfo(saida).Length>RegrasEstudio.VideoMax) throw new InvalidOperationException("O vídeo final passa de 50 MB. Encurte o projeto antes de finalizar.");
+                tela.Postar(new {tipo="editor_progresso",oque="Enviando o vídeo final…",pct=-1.0});
+                int id=await enviarFinal(saida,atual.base_servidor,atual.nome);
+                if(id<=0) throw new InvalidOperationException("O servidor não aceitou o vídeo final.");
+                atual.finalizado=id; atual.finalizado_em=DateTime.Now.ToString("s"); Edicao.Ligar(atual,id);
+                Projetos.Salvar(atual);
+                tela.Postar(new {tipo="editor_resposta",ok=true,texto="Projeto finalizado: o vídeo #"+id+" foi para a Galeria e para o chat."
+                    +(sobra>0.2 ? " Os "+sobra.ToString("0.#")+" s de som sem imagem ficaram fora do vídeo (seguem guardados no projeto)." : "")
+                    +" O projeto continua nos rascunhos e pode ser editado e finalizado de novo."});
+                Postar();
+            } finally { ocupado=false; try { if(File.Exists(saida)) File.Delete(saida); } catch { } }
+        }
+        /// <summary>A área de rascunhos: os projetos com trabalho feito, do mais recente ao mais antigo.</summary>
+        async Task PostarRascunhos() {
+            string aberto=atual!=null ? atual.id : null;
+            var itens=await Task.Run(()=>Projetos.Todos().Where(Edicao.TemTrabalho).OrderByDescending(p=>p.alterado).Take(80).Select(p=>(object)new {
+                id=p.id,nome=p.nome,imagem_s=Edicao.DuracaoImagem(p),sobra_s=Edicao.SobraDeSom(p),trechos=p.imagem.Count,alterado=p.alterado,
+                @base=p.base_servidor,finalizado=p.finalizado,aberto=p.id==aberto }).ToList());
+            tela.Postar(new {tipo="editor_rascunhos",itens=itens});
+        }
+        async Task Apagar(string id) {
+            if(ocupado) throw new InvalidOperationException("Espere a renderização terminar.");
+            string pasta=Projetos.Pasta(id);
+            if(atual!=null && atual.id==id) { atual=null; desfazer.Clear(); }
+            for(int tentativa=0;Directory.Exists(pasta);tentativa++) {          // a prévia pode ainda estar soltando o arquivo
+                bool preso=false;
+                try { Directory.Delete(pasta,true); }
+                catch(IOException) { preso=true; }
+                catch(UnauthorizedAccessException) { preso=true; }
+                if(!preso) break;
+                if(tentativa>=6) throw new InvalidOperationException("Não consegui apagar o rascunho agora: um arquivo dele ainda está em uso. Tente de novo.");
+                await Task.Delay(350);
+            }
+            await PostarRascunhos();
+        }
+        /// <summary>O vídeo base do Estúdio (a corrente dele) saiu de um projeto? Então o que for continuado dele é rascunho:
+        /// entra no projeto e só é entregue quando o projeto for finalizado.</summary>
+        public Task<bool> BaseDeProjeto(int[] corrente) {
+            if(corrente==null || corrente.Length==0) return Task.FromResult(false);
+            return Task.Run(()=>Projetos.Todos().Any(p=>p.base_servidor>0 && corrente.Contains(p.base_servidor)));
         }
         /// <summary>A linha do tempo do servidor mudou: se a continuação de um projeto ficou pronta, encaixa só o trecho novo.</summary>
         public async Task AoVideoPronto(int[] corrente,int id,string arquivoLocal,bool filaLivre) {

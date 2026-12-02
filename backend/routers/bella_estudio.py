@@ -94,7 +94,8 @@ def _item(p: Optional[RenderPedido]) -> Optional[dict]:
             "progresso": p.progresso or 0, "titulo": p.titulo or "", "duracao": p.duracao,
             "video_total": fila_render._total(p) or None, "modelo_id": p.modelo_id or None, "erro": p.erro,
             "seed": p.seed, "segundos": p.segundos, "tem_arquivo": bool(fila_render.caminho(p)),
-            "criado_em": _data(p.criado_em), "concluido_em": _data(p.concluido_em)}
+            "criado_em": _data(p.criado_em), "concluido_em": _data(p.concluido_em),
+            "rascunho": p.canal == fila_render.RASCUNHO}
 
 
 def _estimativa(db: Session, conta: Conta, p: RenderPedido) -> Optional[int]:
@@ -178,6 +179,8 @@ def resultados(tipo: Literal["", "imagem", "video"] = "", modelo: str = Query(de
     """Todos os resultados prontos da conta, do mais novo para o mais antigo. `antes` = id do último já mostrado.
     `modelo` filtra por modelo do Solo Models ("-" = fotos de nenhuma modelo)."""
     q = _resultados(db, conta)
+    # rascunho de um projeto do editor não entra na Galeria: só o vídeo final, quando o projeto é finalizado
+    q = q.filter((RenderPedido.canal.is_(None)) | (RenderPedido.canal != fila_render.RASCUNHO))
     if tipo == "video":
         q = q.filter(RenderPedido.tipo == "video")
     elif tipo == "imagem":
@@ -230,11 +233,23 @@ def quadro(pedido_id: int, conteudo: bytes = Depends(_corpo), qual: Literal["fim
     return {"ok": fila_render.quadro_de_upload(db, conta, pedido_id, conteudo, rosto=qual == "rosto")}
 
 
+@router.post("/estudio/final")
+def final(request: Request, conteudo: bytes = Depends(_corpo), x_bella_descricao: str = Header(""),
+          conta: Conta = Depends(admin_do_app), db: Session = Depends(get_db)):
+    """O vídeo final de um projeto do editor (.mp4, imagem e som juntos): vira resultado, entra na Galeria e vai para o
+    chat. Os trechos gerados no caminho eram rascunhos e não foram entregues."""
+    _limitar(conta)
+    antes = _ultimo_id(db, conta)
+    aviso = fila_render.final_de_projeto(db, conta, conteudo, _mime(request), _cabecalho(x_bella_descricao, 120))
+    return _resposta(db, conta, aviso, antes)
+
+
 class Acao(BaseModel):
     model_config = {"extra": "forbid"}
     comando: Literal["animafoto", "estender", "continuar", "corte", "fotoedit"]
     texto: str = Field(default="", max_length=1500)
     duracao: Optional[int] = Field(default=None, ge=1, le=60)
+    rascunho: bool = False      # o vídeo base saiu de um projeto do editor: o trecho novo não vai para o chat nem para a Galeria
 
 
 @router.post("/estudio/acao")
@@ -245,7 +260,8 @@ def acao(p: Acao, conta: Conta = Depends(admin_do_app), db: Session = Depends(ge
     if p.comando in COM_DURACAO and p.duracao:
         texto = f"{p.duracao}s {texto}".strip()
     antes = _ultimo_id(db, conta)
-    return _resposta(db, conta, fila_render.pedir(db, conta, "bella", p.comando, texto), antes)
+    canal = fila_render.RASCUNHO if p.rascunho and p.comando in fila_render.CONTINUACOES else "bella"
+    return _resposta(db, conta, fila_render.pedir(db, conta, canal, p.comando, texto), antes)
 
 
 @router.post("/estudio/pessoa")

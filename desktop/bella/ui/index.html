@@ -111,7 +111,7 @@
         <p class="est-enviando" id="est-enviando" role="status" hidden>Enviando…</p>
         <h4>Foto base <small id="est-base-id"></small></h4>
         <div class="est-quadro" id="est-base-quadro"><img id="est-base-img" alt="Foto base" hidden><span class="est-vazio" id="est-base-vazio">Nenhuma foto base</span></div>
-        <div class="est-titulo-linha est-base-titulo"><h4>Vídeo base <small id="est-video-id"></small></h4><button class="btn mini" id="est-video-editar" type="button" disabled title="Abre o vídeo base no editor de duas trilhas (imagem e som)">Editar</button></div>
+        <div class="est-titulo-linha est-base-titulo"><h4>Vídeo base <small id="est-video-id"></small></h4><span class="est-titulo-botoes"><button class="btn mini" id="est-rascunhos" type="button" title="Os projetos do editor guardados neste computador: abra qualquer um para continuar">Rascunhos</button><button class="btn mini" id="est-video-editar" type="button" disabled title="Abre o vídeo base no editor de duas trilhas (imagem e som)">Editar</button></span></div>
         <div class="est-quadro" id="est-video-quadro"><video id="est-video" controls playsinline preload="metadata" hidden></video><span class="est-vazio" id="est-video-vazio">Nenhum vídeo base</span></div>
       </section>
 
@@ -611,6 +611,10 @@
       <div class="captura-acoes" id="visor-acoes"></div>
       <!-- O editor de vídeo mora nesta mesma janela: "Editar" troca o modo de visualização por ele e "Voltar" desfaz. -->
       <div class="editor" id="editor" hidden>
+        <div class="ed-rascunhos" id="ed-rascunhos" hidden>
+          <div class="ed-rasc-topo"><span><b>Rascunhos</b><small>Projetos do editor guardados neste computador. Cada um fica separado: abra qualquer um para continuar.</small></span><button class="btn mini" id="ed-rasc-fechar" type="button">Fechar</button></div>
+          <div class="ed-rasc-lista" id="ed-rasc-lista"></div>
+        </div>
         <div class="ed-palco"><video id="ed-video" muted playsinline preload="auto"></video></div>
         <div class="ed-barra">
           <button class="btn" id="ed-tocar" type="button" title="Tocar ou pausar a prévia (Espaço)">▶ Tocar</button>
@@ -646,11 +650,18 @@
         </div>
         <div class="ed-progresso" id="ed-progresso" hidden><span id="ed-progresso-texto"></span><div class="fila-barra"><i id="ed-progresso-barra"></i></div></div>
         <p class="est-resposta" id="ed-resposta" role="status" hidden></p>
+        <div class="ed-confirma" id="ed-confirma" hidden>
+          <span id="ed-confirma-texto"></span>
+          <button class="btn mini" id="ed-confirma-nao" type="button">Voltar e gerar mais</button>
+          <button class="btn mini pri" id="ed-confirma-sim" type="button">Descartar a sobra e finalizar</button>
+        </div>
         <div class="captura-acoes ed-acoes">
           <button class="btn" id="ed-voltar" type="button">← Voltar</button>
+          <button class="btn" id="ed-rascunhos-abrir" type="button" title="Os projetos guardados neste computador">Rascunhos</button>
           <small id="ed-resumo"></small>
           <button class="btn" id="ed-base" type="button" title="Renderiza a imagem editada com o som do projeto (até onde a imagem vai) e envia como vídeo base do Estúdio. O resto do som fica guardado para a continuação.">Mandar para a base</button>
-          <button class="btn pri" id="ed-exportar" type="button" title="Junta a imagem e o som do projeto num .mp4 e salva na pasta do Camarim">Exportar</button>
+          <button class="btn" id="ed-exportar" type="button" title="Salva uma cópia do projeto (imagem e som) num .mp4 na pasta do Camarim, sem entregar">Exportar</button>
+          <button class="btn pri" id="ed-finalizar" type="button" title="Renderiza o vídeo inteiro e entrega: entra na Galeria e vai para o chat. Até aqui, os trechos gerados são rascunhos.">Finalizar projeto</button>
         </div>
       </div>
     </div>

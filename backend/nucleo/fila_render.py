@@ -61,6 +61,10 @@ ESTADOS_ABERTOS = ("pendente", "rodando")
 # animação de uma imagem e foto enviada. Ficam fora da sessão de edição: nunca viram foto base nem vídeo base.
 LIVRES = ("imagem", "imagem_edit", "imagem_anima", "imagem_foto")
 _FORA_DO_LIVRE = or_(RenderPedido.comando.is_(None), RenderPedido.comando.notin_(LIVRES))
+# Editor do Solo Camarim: o trecho pedido em cima de um projeto é um rascunho (canal RASCUNHO): não vai para o chat nem
+# para a Galeria, só entra no projeto. Quando o projeto é finalizado, o vídeo inteiro chega por `final_de_projeto`.
+RASCUNHO = "rascunho"
+ENVIADOS = ("upload", "projeto")       # workflows de vídeo que não saíram do ComfyUI: o enviado e o final de um projeto
 
 
 class ErroRender(Exception):
@@ -361,6 +365,8 @@ def _canal_do_aviso(conta: Conta, canal: Optional[str]):
 
 
 def _avisar_conta(db: Session, conta_id: int, canal: Optional[str], texto: str, midia=None) -> bool:
+    if canal == RASCUNHO:             # rascunho de um projeto do editor: nada vai para o chat
+        return False
     try:
         from canais import entrega
         from nucleo import roteador
@@ -562,7 +568,7 @@ def quadro_de_upload(db: Session, conta: Conta, pedido_id: int, jpeg: bytes, ros
     O último quadro é por onde o /continuar vê onde o vídeo parou. Com `rosto`, é o primeiro quadro: a referência de
     rosto dos trechos novos (ver _rosto_do_envio), que vale mesmo quando o vídeo termina com o rosto escondido."""
     p = db.get(RenderPedido, pedido_id)
-    if not p or p.conta_id != conta.id or p.workflow != "upload" or p.tipo != "video" or not caminho(p):
+    if not p or p.conta_id != conta.id or p.workflow not in ENVIADOS or p.tipo != "video" or not caminho(p):
         return False
     if not rosto:
         _guardar_quadro(p, base64.b64encode(jpeg).decode("ascii"))
@@ -592,7 +598,7 @@ def _rosto_do_envio(db: Session, video: Optional[RenderPedido]) -> Optional[Path
     while p and p.tipo == "video" and p.base_id and passos < 200:
         p = db.get(RenderPedido, p.base_id)
         passos += 1
-    if not p or p.tipo != "video" or p.workflow != "upload" or not caminho(p):
+    if not p or p.tipo != "video" or p.workflow not in ENVIADOS or not caminho(p):
         return None
     rosto = _quadro_do_rosto(p)
     return rosto if rosto.is_file() else quadro_final(p)
@@ -944,6 +950,37 @@ def video_de_upload(db: Session, conta: Conta, conteudo: bytes, mime: str, descr
     dica = "" if descricao else " Dica: `/base <o que acontece no vídeo>` na legenda ajuda o `/continuar` a entender a cena."
     return (f"🎬 Pronto: o vídeo `#{p.id}`{tempo} é o vídeo base. Continue com `/estender ...` ou `/continuar`."
             f"{dica}{rosto}")
+
+
+def final_de_projeto(db: Session, conta: Conta, conteudo: bytes, mime: str, titulo: str = "") -> str:
+    """O vídeo final de um projeto do editor do Solo Camarim (imagem e som já juntos): entra como resultado, vai para a
+    Galeria e é entregue no chat, como um vídeo que acabou de ficar pronto. Não mexe no vídeo base."""
+    if not conta.admin:
+        return "🔒 A sessão de edição do ComfyUI é só do Arquiteto, por enquanto."
+    from canais import midia as _midia
+    video = _midia.validar({"base64": base64.b64encode(conteudo).decode("ascii"), "mime": (mime or "").split(";")[0].strip()})
+    if not video or video["tipo"] != "video":
+        return f"🎬 O vídeo final precisa ser .mp4 de até {_midia.VIDEO_MAX // 1048576} MB."
+    titulo = (titulo or "").strip() or "projeto finalizado"
+    if _tem_termo_de_menor(titulo):
+        return "🚫 Não faço isso: o título tem termos que sugerem menor de idade."
+    segundos = _duracao_mp4(conteudo)
+    total = max(1, round(segundos)) if segundos else None
+    p = RenderPedido(conta_id=conta.id, workflow="projeto", comando="projeto", tipo="video", prompt_solo_id="",
+                     usuario_solo_id="", titulo=titulo[:120], positivo=titulo[:_CAMPOS_HISTORIA], duracao=total,
+                     video_total=total, status="pronto", progresso=100, concluido_em=_agora(),
+                     modelo_id=_selecionado(conta), canal="bella")
+    db.add(p)
+    db.flush()
+    _guardar(p, conteudo, "video/mp4")
+    if not p.arquivo:
+        db.rollback()
+        return "⚠️ Não consegui guardar o vídeo no servidor."
+    db.commit()
+    limpar_arquivos(db, conta.id)
+    tempo = f" ({total} s)" if total else ""
+    _avisar_conta(db, conta.id, p.canal, f"🎬 Projeto finalizado{tempo}: *{p.titulo}*.", {**video, "legenda": p.titulo[:100]})
+    return f"🎬 Projeto finalizado: o vídeo `#{p.id}`{tempo} está na Galeria e foi enviado no chat."
 
 
 # ── /addperson: põe a pessoa de uma foto na foto base ───────────────

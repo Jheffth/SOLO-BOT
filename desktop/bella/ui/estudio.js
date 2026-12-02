@@ -18,7 +18,7 @@
     removeroupa: "Edição", addperson: "Pessoa na foto", entrada: "Pessoa no vídeo", modelo: "Modelo nova", roupa: "Roupa",
     cosplay: "Cosplay", realismo: "Cena", criativo: "Cena criativa", base: "Foto enviada", video_base: "Vídeo enviado",
     quadro_pessoa: "Preparando a pessoa", quadro_corte: "Preparando a câmera", quadro: "Quadro",
-    imagem: "Imagem criada", imagem_edit: "Imagem modificada", imagem_anima: "Imagem animada", imagem_foto: "Foto enviada"
+    imagem: "Imagem criada", imagem_edit: "Imagem modificada", imagem_anima: "Imagem animada", imagem_foto: "Foto enviada", projeto: "Projeto finalizado"
   };
   const EXIGE_TEXTO = { animafoto: true, estender: true, fotoedit: true };      // Continuar e Corte aceitam vazio
   let estado = null, arquivos = {}, bloqueado = false, esperando = null, catalogo = [], temPessoa = false;
@@ -73,6 +73,8 @@
   function cartao(item, url, extras) {
     const card = el("figure", "midia-card"); card.dataset.id = item.id;
     card.appendChild(miniatura(item, url));
+    // trecho de um projeto do editor: ainda não foi entregue (nem chat nem Galeria); a entrega é no Finalizar projeto
+    if (item.rascunho) { const selo = card.querySelector(".midia-selo"); if (selo) { selo.textContent = "RASCUNHO"; selo.classList.add("rascunho"); selo.title = "Trecho de um projeto do editor: só é entregue quando o projeto for finalizado"; } }
     const corpo = el("div");
     const info = el("figcaption", "midia-info");
     info.appendChild(el("b", null, item.titulo || rotulo(item.comando)));
@@ -156,6 +158,7 @@
       $("est-video-vazio").textContent = v ? (v.tem_arquivo ? "Baixando o vídeo…" : "O arquivo saiu do servidor; o PC continua pela cópia dele.") : "Nenhum vídeo base";
       $("est-video-id").textContent = v ? "#" + v.id + (v.video_total ? " · " + v.video_total + " s" : "") : "";
       // o vídeo base atual também abre no editor (a mesma janela do visualizador)
+      $("est-rascunhos").onclick = () => { video.pause(); if (C.abrirRascunhos) C.abrirRascunhos(); };
       const editar = $("est-video-editar");
       editar.disabled = !urlV;
       editar.title = !v ? "Não há vídeo base" : urlV ? "Abre o vídeo base no editor de duas trilhas (imagem e som)" : "O vídeo base ainda não está neste computador";
