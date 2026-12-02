@@ -464,14 +464,17 @@ namespace Bella {
                 break;
             }
         }
-        /// <summary>Depois de enviar um vídeo base: manda o último quadro dele. É por ele que a continuação vê onde o vídeo
-        /// parou e mantém a pessoa do vídeo (sem ele, o servidor usa a foto base da modelo selecionada). Falhar não impede nada.</summary>
+        /// <summary>Depois de enviar um vídeo base: manda o último quadro dele (por onde a continuação vê onde o vídeo parou)
+        /// e o primeiro (a trava de rosto: a pessoa dos trechos novos é a do vídeo, mesmo que ele termine com o rosto
+        /// escondido; sem os quadros, o servidor usa a foto base da modelo selecionada). Falhar não impede nada.</summary>
         async Task EnviarQuadro(int id,string video) {
             if(id<=0) return;
             try {
                 byte[] quadro=await Ffmpeg.UltimoQuadro(video);
                 if(quadro==null) return;
                 using(var c=Novo()) await c.Enviar("/api/bella/estudio/quadro/"+id,quadro,"image/jpeg",null,60);
+                byte[] rosto=await Ffmpeg.UltimoQuadro(video,true);
+                if(rosto!=null) using(var c=Novo()) await c.Enviar("/api/bella/estudio/quadro/"+id+"?qual=rosto",rosto,"image/jpeg",null,60);
             } catch { }
         }
         /// <summary>O editor manda o vídeo editado como vídeo base (a mesma rota do Estúdio). Devolve o id dele no servidor.

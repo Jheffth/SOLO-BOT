@@ -113,9 +113,11 @@ do Estúdio também tem o seu botão **Editar**, ao lado do título “Vídeo ba
   próximos 6 s dela), e o vídeo base do Estúdio é trocado sozinho pelo vídeo inteiro com a música.
 - **Som:** arraste um clipe de som para movê-lo na linha do tempo; clique nele para mudar o volume, silenciar ou apagar.
 - **Prévia:** Tocar (Espaço) toca as duas trilhas juntas; as setas andam quadro a quadro (com Shift, 1 s).
-- **Vídeo enviado como base (pelo Estúdio ou pelo editor):** o Camarim manda junto o último quadro do vídeo. É por
-  ele que a continuação descreve a cena de onde o vídeo parou e mantém **a pessoa do vídeo**; a foto base da modelo
-  selecionada não entra nesses trechos.
+- **Vídeo enviado como base (pelo Estúdio ou pelo editor):** o Camarim manda junto dois quadros do vídeo. Pelo
+  **último**, a continuação descreve a cena de onde o vídeo parou. O **primeiro** é a trava de rosto: os trechos novos
+  mantêm **a pessoa do vídeo** mesmo quando ele termina de costas ou com o rosto coberto, e a foto base da modelo
+  selecionada não entra nesses trechos. Se o primeiro quadro não mostra o rosto, corte o começo no editor até um
+  ponto em que ele apareça.
 - **Mandar para a base:** renderiza a imagem editada com o som do projeto, até onde a imagem vai, e envia como vídeo
   base do Estúdio. O som que passa do fim da imagem fica guardado no projeto, intocado. Clipe silenciado não vai.
 - **Continuação:** quando o `/continuar` (ou o `/estender`) ficar pronto, o vídeo que volta é o anterior mais o trecho

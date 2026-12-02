@@ -219,14 +219,15 @@ def base(request: Request, conteudo: bytes = Depends(_corpo), x_bella_descricao:
 
 
 @router.post("/estudio/quadro/{pedido_id}")
-def quadro(pedido_id: int, conteudo: bytes = Depends(_corpo), conta: Conta = Depends(admin_do_app),
-           db: Session = Depends(get_db)):
-    """O último quadro (JPEG) de um vídeo base enviado: o Camarim manda logo depois do vídeo. Com ele a continuação
-    parte do que está no vídeo (a cena e a pessoa), e não da foto base da modelo selecionada."""
+def quadro(pedido_id: int, conteudo: bytes = Depends(_corpo), qual: Literal["fim", "rosto"] = Query("fim"),
+           conta: Conta = Depends(admin_do_app), db: Session = Depends(get_db)):
+    """Um quadro (JPEG) de um vídeo base enviado; o Camarim manda os dois logo depois do vídeo. `fim` é o último quadro
+    (a continuação descreve a cena de onde o vídeo parou); `rosto` é o primeiro (a pessoa dos trechos novos é a do
+    vídeo, e não a da foto base da modelo selecionada)."""
     _limitar(conta)
     if len(conteudo) > midia.IMAGEM_MAX:
         raise HTTPException(413, "O quadro passa do tamanho de uma imagem.")
-    return {"ok": fila_render.quadro_de_upload(db, conta, pedido_id, conteudo)}
+    return {"ok": fila_render.quadro_de_upload(db, conta, pedido_id, conteudo, rosto=qual == "rosto")}
 
 
 class Acao(BaseModel):

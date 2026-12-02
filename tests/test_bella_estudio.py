@@ -202,6 +202,16 @@ def test_quadro_do_video_enviado_vira_a_referencia_da_continuacao(admin, cliente
         db.flush()
         fila_render._por_rosto(db, novo, db.get(RenderPedido, seg))
         assert novo.workflow == "video_ref" and fila_render._arquivo_ref(novo, 1).read_bytes() == quadro
+        # com o primeiro quadro guardado, é ele a trava de rosto; o último segue sendo o fim do vídeo
+        primeiro = b"\xff\xd8\xff" + b"1" * 80
+        r = c.post(f"/api/bella/estudio/quadro/{vid}?qual=rosto", content=b"MZ" + b"0" * 30, headers={**h, "Content-Type": "image/jpeg"})
+        assert r.json() == {"ok": False}
+        r = c.post(f"/api/bella/estudio/quadro/{vid}?qual=rosto", content=primeiro, headers={**h, "Content-Type": "image/jpeg"})
+        assert r.json() == {"ok": True}
+        assert c.post(f"/api/bella/estudio/quadro/{vid}?qual=outro", content=primeiro, headers={**h, "Content-Type": "image/jpeg"}).status_code == 422
+        assert fila_render.quadro_final(video).read_bytes() == quadro
+        fila_render._por_rosto(db, novo, db.get(RenderPedido, seg))
+        assert fila_render._arquivo_ref(novo, 1).read_bytes() == primeiro
         # vídeo que nasceu de uma foto nossa continua com a foto como rosto
         assert fila_render._rosto_do_envio(db, db.get(RenderPedido, anima)) is None
         db.rollback()

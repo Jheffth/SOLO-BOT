@@ -557,24 +557,45 @@ def quadro_final(p: Optional[RenderPedido]) -> Optional[Path]:
     return q if q.is_file() else None
 
 
-def quadro_de_upload(db: Session, conta: Conta, pedido_id: int, jpeg: bytes) -> bool:
-    """O último quadro (JPEG) de um vídeo enviado pela própria conta: o Solo Camarim tira do .mp4 e manda logo depois
-    do envio. Com ele, o /continuar vê onde o vídeo parou e a pessoa do trecho novo é a do vídeo (ver _rosto_do_envio)."""
+def quadro_de_upload(db: Session, conta: Conta, pedido_id: int, jpeg: bytes, rosto: bool = False) -> bool:
+    """Um quadro (JPEG) de um vídeo enviado pela própria conta: o Solo Camarim tira do .mp4 e manda logo depois do envio.
+    O último quadro é por onde o /continuar vê onde o vídeo parou. Com `rosto`, é o primeiro quadro: a referência de
+    rosto dos trechos novos (ver _rosto_do_envio), que vale mesmo quando o vídeo termina com o rosto escondido."""
     p = db.get(RenderPedido, pedido_id)
     if not p or p.conta_id != conta.id or p.workflow != "upload" or p.tipo != "video" or not caminho(p):
         return False
-    _guardar_quadro(p, base64.b64encode(jpeg).decode("ascii"))
-    return quadro_final(p) is not None
+    if not rosto:
+        _guardar_quadro(p, base64.b64encode(jpeg).decode("ascii"))
+        return quadro_final(p) is not None
+    from canais import midia as _midia
+    foto = _midia.validar({"base64": base64.b64encode(jpeg).decode("ascii"), "mime": "image/jpeg"})
+    if not foto or foto["tipo"] != "imagem":
+        return False
+    try:
+        _quadro_do_rosto(p).write_bytes(jpeg)
+        return True
+    except OSError:
+        log.exception("Render #%s: não consegui guardar o quadro do rosto", p.id)
+        return False
+
+
+def _quadro_do_rosto(p: RenderPedido) -> Path:
+    alvo = Path(config.RENDER_DIR) / p.arquivo
+    return alvo.with_name(alvo.stem + "_rosto.jpg")
 
 
 def _rosto_do_envio(db: Session, video: Optional[RenderPedido]) -> Optional[Path]:
-    """A corrente do vídeo começa num vídeo enviado que trouxe o último quadro? Então a referência de rosto é esse
-    quadro: quem aparece no trecho novo é a pessoa do vídeo, não a modelo selecionada. Senão, None (vale o de sempre)."""
+    """A corrente do vídeo começa num vídeo enviado que trouxe os quadros? Então a referência de rosto é o primeiro
+    quadro dele (sem ele, o último): quem aparece no trecho novo é a pessoa do vídeo, não a modelo selecionada.
+    Senão, None (vale o de sempre)."""
     p, passos = video, 0
     while p and p.tipo == "video" and p.base_id and passos < 200:
         p = db.get(RenderPedido, p.base_id)
         passos += 1
-    return quadro_final(p) if p and p.tipo == "video" and p.workflow == "upload" else None
+    if not p or p.tipo != "video" or p.workflow != "upload" or not caminho(p):
+        return None
+    rosto = _quadro_do_rosto(p)
+    return rosto if rosto.is_file() else quadro_final(p)
 
 
 _SELECIONADA = object()      # padrão de base_atual: a modelo selecionada agora no Solo Models
@@ -739,6 +760,7 @@ def limpar_arquivos(db: Session, conta_id: int) -> int:
             try:
                 alvo.unlink(missing_ok=True)
                 alvo.with_name(alvo.stem + "_fim.jpg").unlink(missing_ok=True)
+                alvo.with_name(alvo.stem + "_rosto.jpg").unlink(missing_ok=True)
             except OSError:
                 log.warning("Render: não consegui apagar %s", alvo)
                 continue
