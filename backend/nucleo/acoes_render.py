@@ -32,15 +32,17 @@ log = logging.getLogger("solobot.render")
 INTERNOS = ("corte_quadro", "video_quadro_final")
 VIDEO = ("video_ref", "video_ref_latente", "video_mystic")
 ICONES = {"animafoto": "animar", "estender": "estender", "continuar": "continuar", "corte": "camera", "fotoedit": "editar",
-          "addperson": "pessoa", "danca": "danca"}
+          "addperson": "pessoa", "danca": "danca", "danca2": "danca"}
 NOMES = {"animafoto": "Animar", "estender": "Estender", "continuar": "Continuar", "corte": "Corte de câmera",
-         "fotoedit": "Editar foto", "addperson": "Adicionar pessoa", "danca": "Dançar", "removeroupa": "Remover roupa"}
-COMO = {"addperson": "pessoa", "danca": "danca"}
-ORDEM = ("animafoto", "estender", "continuar", "corte", "fotoedit", "addperson", "danca")     # depois, os workflows novos
+         "fotoedit": "Editar foto", "addperson": "Adicionar pessoa", "danca": "Dançar", "danca2": "Dançar (Animate 2)", "removeroupa": "Remover roupa"}
+COMO = {"addperson": "pessoa", "danca": "danca", "danca2": "danca"}      # o Animate 2 usa o mesmo modal do Dançar
+ORDEM = ("animafoto", "estender", "continuar", "corte", "fotoedit", "addperson", "danca", "danca2")     # depois, os workflows novos
 BASE = {"estender": "video", "continuar": "video", "corte": "video"}       # partem do vídeo base, não da foto base
 # Dancinha: segundos de espera = fixo + por segundo de vídeo (RENDER.md, "Custos": 5 s levam ~1110 s no PC; na nuvem,
 # ~107 s com a GPU quente e ~213 s com ela fria).
-POR_SEGUNDO = {"danca": {"local": (0, 222), "nuvem": (60, 25)}}
+POR_SEGUNDO = {"danca": {"local": (0, 222), "nuvem": (60, 25)},
+               # Animate 2 em 720x1280 (teste de 02/12/2026): 5 s de vídeo levaram 449 s de geração na nuvem
+               "danca2": {"nuvem": (60, 90)}}
 # Quanto custa a nuvem (RENDER.md, "Custos", preços da Modal em 02/12/2026): a GPU cobra por segundo e ainda fica
 # ligada 120 s depois do último pedido. No PC não há custo por pedido.
 CUSTO = {"nuvem": {"por_s": 0.000942, "espera": 0.11, "moeda": "US$"}}
@@ -101,6 +103,9 @@ def _media(db: Session, conta: Conta, comando: str, destino: str) -> Optional[in
 def _estimativa(db: Session, conta: Conta, comando: str, m: dict, todos: dict) -> dict:
     """Segundos previstos em cada destino: a média do que a conta já gerou ali; sem histórico, o número do manifesto."""
     saida = {}
+    if fila_render.so_nuvem(m["id"]):                  # só roda na nuvem: o tempo do manifesto é o de lá, e no PC não há
+        declarado = m.get("tempo_estimado_s")
+        return {"local": None, "nuvem": _media(db, conta, comando, "nuvem") or (int(declarado) if declarado else None)}
     for destino in fila_render.DESTINOS:
         do_destino = todos.get(fila_render.workflow_do_destino(m["id"], destino), m)
         declarado = do_destino.get("tempo_estimado_s") if (destino == "local" or do_destino is not m) else None
@@ -143,6 +148,9 @@ def listar(db: Session, conta: Conta) -> list:
                           "descricao": str(bloco.get("descricao") or m.get("nome") or "")[:200],
                           "icone": str(bloco.get("icone") or ICONES.get(comando) or "acao")[:20],
                           "tipo": m.get("tipo") or "imagem", "pede": pede, "duracao": _duracao(m) if pede.get("duracao") else None,
+                          # só na nuvem: a tela trava o seletor PC/Nuvem em Nuvem e explica por quê
+                          "so_nuvem": fila_render.so_nuvem(m["id"]),
+                          "so_nuvem_dica": fila_render.SO_NUVEM_AVISO if fila_render.so_nuvem(m["id"]) else "",
                           "estimado_s": _estimativa(db, conta, comando if conhecido else "workflow", m, todos),
                           "por_segundo": {d: {"fixo": v[0], "cada": v[1]} for d, v in POR_SEGUNDO.get(comando, {}).items()} or None,
                           "custo": CUSTO})

@@ -104,7 +104,9 @@ def _item(p: Optional[RenderPedido]) -> Optional[dict]:
             "seed": p.seed, "segundos": p.segundos, "tem_arquivo": bool(fila_render.caminho(p)),
             "criado_em": _data(p.criado_em), "concluido_em": _data(p.concluido_em),
             "rascunho": p.canal == fila_render.RASCUNHO, "destino": fila_render._destino(p),
-            "foto_id": p.base_id if p.comando == "danca" else None}        # a foto de quem dançou
+            "foto_id": p.base_id if p.comando in ("danca", "danca2") else None,        # a foto de quem dançou
+            # só roda na nuvem (Dançar com Animate 2): "Refazer no PC" vira refazer com o Dançar comum (animate1)
+            "so_nuvem": fila_render.so_nuvem(p.workflow)}
 
 
 def _estimativa(db: Session, conta: Conta, p: RenderPedido) -> Optional[int]:
@@ -349,13 +351,17 @@ class Refazer(BaseModel):
     model_config = {"extra": "forbid"}
     id: int = Field(ge=1)
     destino: Literal["local", "nuvem"] = "local"
+    animate1: bool = False               # um Dançar com Animate 2 refeito no PC com o Dançar comum (`/render danca N`)
 
 
 @router.post("/estudio/refazer")
 def refazer(p: Refazer, conta: Conta = Depends(admin_do_app), db: Session = Depends(get_db)):
-    """O mesmo que `/render local N` (ou `nuvem N`): o pedido da fila, ou que deu erro, vai para o outro executor."""
+    """O mesmo que `/render local N` (ou `nuvem N`): o pedido da fila, ou que deu erro, vai para o outro executor.
+    Um Dançar com Animate 2 só roda na nuvem: `local` é recusado com a explicação, e `animate1: true` o refaz no PC
+    como um Dançar comum (Animate 1), com a mesma foto e o mesmo vídeo."""
     _limitar(conta)
-    aviso = fila_render.mudar_destino(db, conta, p.destino, str(p.id))
+    aviso = (fila_render.refazer_com_animate1(db, conta, str(p.id)) if p.animate1 and p.destino == "local"
+             else fila_render.mudar_destino(db, conta, p.destino, str(p.id)))
     alvo = db.get(RenderPedido, p.id)
     feito = bool(alvo and alvo.conta_id == conta.id and alvo.status == "pendente" and fila_render._destino(alvo) == p.destino)
     return {"ok": feito, "texto": _sem_marcacao(aviso), "pedido": _item(alvo) if feito else None}
@@ -378,6 +384,7 @@ def danca(request: Request, conteudo: bytes = Depends(_corpo), destino: Destino 
           duracao: Optional[int] = Query(default=None, ge=1, le=fila_render.DANCA_MAX_S),
           foto: Optional[int] = Query(default=None, ge=1),
           modelo: Optional[str] = Query(default=None, max_length=36, pattern=r"^[A-Za-z0-9-]+$"),
+          acao: Literal["danca", "danca2"] = Query("danca"),
           x_bella_descricao: str = Header(""), conta: Conta = Depends(admin_do_app), db: Session = Depends(get_db)):
     """O /danca do chat: o corpo é o vídeo de referência (.mp4) e a modelo da foto repete o movimento. Na nuvem o
     Solo Bot troca sozinho para a variante `danca_nuvem`.
@@ -389,10 +396,12 @@ def danca(request: Request, conteudo: bytes = Depends(_corpo), destino: Destino 
     if duracao:
         texto = f"{duracao}s {texto}".strip()
     antes = _ultimo_id(db, conta)
-    aviso = fila_render.dancar(db, conta, "bella", conteudo, _mime(request), _onde(destino, texto),
-                               foto_id=foto, modelo=None if foto else modelo)
+    # acao=danca2: o Dançar com Animate 2 (só na nuvem); a descrição é o cenário, e a IA monta o texto do modelo
+    pedir = fila_render.dancar2 if acao == "danca2" else fila_render.dancar
+    aviso = pedir(db, conta, "bella", conteudo, _mime(request), _onde(destino, texto),
+                  foto_id=foto, modelo=None if foto else modelo)
     r = _resposta(db, conta, aviso, antes)
-    r["ok"] = bool(r["pedido"] and r["pedido"]["comando"] == "danca")
+    r["ok"] = bool(r["pedido"] and r["pedido"]["comando"] == acao)
     return r
 
 

@@ -324,7 +324,7 @@ def _ajuda_hub(db: Session, conta: Conta) -> Resposta:
         "▸ `/estilo GTA V` — a foto anexa vira arte nesse estilo (mesma pessoa, roupa e pose)",
         "▸ `/comfymode` — Modo ComfyUI: prompts em inglês com negative prompt (`ligar`, `desligar`, `status`)",
         *(["▸ `/autorender` — `/promptmodelo` gera a foto · `/render` (`cancelar N`, `local N`) · `/destino local|nuvem`",
-           "▸ `/fotoedit ...` · `/removeroupa ...` · `/animafoto [8s] ...` · `/estender [8s] ...` · `/continuar` IA · `/corte` · `/danca` · `/base` (`voltar`, `limpar`, vídeo) · `/video`"] if conta.admin else []),
+           "▸ `/fotoedit ...` · `/removeroupa ...` · `/animafoto [8s] ...` · `/estender [8s] ...` · `/continuar` IA · `/corte` · `/danca[2]` · `/base` (`voltar`, `limpar`, vídeo) · `/video`"] if conta.admin else []),
         "    _A opção *Sem sensualização* (prompts neutros) fica no painel do Solo Bot._",
     ])
     bloco("🔊 VOZ DAS RESPOSTAS", [
@@ -675,6 +675,11 @@ def atender_texto(db: Session, canal: str, origem: str, texto: str,
     if cmd in ("/fotoedit", "/animafoto", "/estender", "/continuar", "/corte", "/removeroupa", "/danca"):
         from nucleo import fila_render
         return Resposta().diz(fila_render.pedir(db, conta, canal, cmd[1:], resto))
+    if cmd == "/danca2":
+        return Resposta().diz("💃 Mande o vídeo de referência (.mp4) com a legenda `/danca2`: a pessoa da foto base repete o "
+                              "movimento com o Wan Animate 2, que lê o vídeo direto. O fundo vem do texto: escreva o "
+                              "cenário depois do comando (`/danca2 num estúdio com luz neon`) ou deixe vazio para manter "
+                              "o da foto. Roda só na nuvem; `/danca2 8s ...` limita a duração.")
     if cmd == "/destino":
         from nucleo import fila_render
         return Resposta().diz(fila_render.comando_destino(db, conta, resto))
@@ -1585,6 +1590,12 @@ def atender_video(db: Session, canal: str, origem: str, conteudo: bytes, mime: s
     conta = conta_de(db, canal, str(origem))
     if not conta:
         return _boas_vindas()
+    m_danca2 = re.match(r"^\s*/dan[cç]a2\b[\s:,\-–]*(.*)$", legenda or "", re.I | re.S)
+    if m_danca2:                                              # Solo Render: o mesmo com o Wan Animate 2 (só na nuvem)
+        if not conteudo:
+            return Resposta().diz("⚠️ Não consegui baixar o vídeo. Se ele passa de 20 MB, corte ou comprima antes.")
+        from nucleo import fila_render
+        return Resposta().diz(fila_render.dancar2(db, conta, canal, conteudo, mime, m_danca2.group(1)))
     m_danca = re.match(r"^\s*/dan[cç]a\b[\s:,\-–]*(.*)$", legenda or "", re.I | re.S)
     if m_danca:                                               # Solo Render: a modelo repete o movimento deste vídeo
         if not conteudo:
