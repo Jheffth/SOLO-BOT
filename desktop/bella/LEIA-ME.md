@@ -69,9 +69,13 @@ Por enquanto é só para a conta administradora, como o Solo Render no chat.
 
 **Dançar** — no Estúdio, o botão Dançar abre um modal com dois espaços e o Gerar. Fecha no X, no Esc ou clicando
 fora (pede confirmação se algo já foi escolhido). A janela se move arrastando o cabeçalho, e o fundo não é desfocado.
+- **Versão:** no alto do modal, **Dança V1** (Wan Animate: mantém o fundo da foto, roda no PC ou na nuvem) ou
+  **Dança V2** (Wan Animate 2: o cenário vem do texto, só na nuvem). Trocar de versão mantém a foto, o vídeo e o
+  trecho. O botão "Dançar (Animate 2)" do Estúdio abre o mesmo modal já na V2.
 - **Quem dança (foto):** já vem com a foto base atual, se houver. Dá para trocar por uma imagem da Galeria, um
-  importado, um arquivo do PC (botão ou arrastar e soltar) ou uma modelo do catálogo (vale a capa dela no Solo
-  Models). Corpo inteiro, rosto e mãos bem visíveis. A foto escolhida vale **só para aquela dança**: a foto base e o
+  importado, um arquivo do PC (botão ou arrastar e soltar) ou uma modelo do catálogo. Escolhida a modelo, aparecem embaixo
+  **todas as fotos da galeria dela** no Solo Models (as de nível 0; os vídeos dela não entram): clicar numa escolhe
+  quem dança, e de início vale a capa. Corpo inteiro, rosto e mãos bem visíveis. A foto escolhida vale **só para aquela dança**: a foto base e o
   vídeo base do Estúdio não mudam. Sem trocar a foto, vale a foto base e a dancinha vira o vídeo base, como no chat.
 - **Movimento (vídeo):** os vídeos importados do Instagram aparecem em miniaturas (clicar escolhe); também dá para
   trazer um do PC (botão ou arrastar e soltar) ou colar um link do Instagram. Os outros importados e os vídeos gerados

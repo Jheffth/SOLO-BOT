@@ -817,6 +817,62 @@ def test_danca_com_uma_modelo_do_catalogo_copia_a_capa_sem_virar_base(admin, mon
     assert sem["ok"] is False and "modelo" in sem["texto"]
 
 
+def test_galeria_da_modelo_no_dancar_lista_as_fotos_e_usa_a_escolhida(admin, monkeypatch):
+    import base64 as b64
+    from nucleo import models_galeria
+    c, h, cid = admin
+    antes = _bases(c, h)
+    f1, f2, f3 = (f"0000000{n}-0000-4000-8000-000000000000" for n in (1, 2, 3))
+    fila_render._GALERIAS.clear()
+    monkeypatch.setattr(models, "pacote", lambda conta, ident, fresco=False: {"nome": "Luna", "galeria": {"capa": f2}})
+    pedidos = []
+
+    def catalogo(conta, perfil, tipo):
+        pedidos.append(tipo)
+        return [{"id": f1}, {"id": f2}]
+
+    def baixar(ident, tipo, miniatura=False):
+        return {"base64": b64.b64encode(JPEG + ident.encode() + (b"-mini" if miniatura else b"")).decode(), "mime": "image/jpeg"}
+
+    monkeypatch.setattr(models_galeria, "catalogo", catalogo)
+    monkeypatch.setattr(models_galeria, "baixar", baixar)
+    g = c.get("/api/bella/estudio/modelo/m-2/galeria", headers=h).json()
+    assert g["ok"] and g["nome"] == "Luna" and pedidos == ["imagem"]              # só as fotos: os vídeos nem são pedidos
+    assert g["fotos"] == [{"id": f2, "capa": True}, {"id": f1, "capa": False}]    # a capa primeiro
+    mini = c.get(f"/api/bella/estudio/modelo/m-2/foto/{f1}?miniatura=true", headers=h)
+    assert mini.status_code == 200 and mini.headers["content-type"] == "image/jpeg" and mini.content == JPEG + f1.encode() + b"-mini"
+    assert c.get(f"/api/bella/estudio/modelo/m-2/foto/{f1}", headers=h).content == JPEG + f1.encode()
+    assert pedidos == ["imagem"]                                                  # as fotos usam a galeria já lida
+    # uma foto que não está na galeria de nível 0 dela não sai, nem para ver nem para usar
+    assert c.get(f"/api/bella/estudio/modelo/m-2/foto/{f3}", headers=h).status_code == 404
+    assert c.post(f"/api/bella/estudio/modelo/m-2/foto/{f3}", headers=h).json()["ok"] is False
+    assert c.get("/api/bella/estudio/modelo/m-2/foto/nao-e-uuid", headers=h).status_code == 404
+    assert c.get("/api/bella/estudio/modelo/m-2/galeria").status_code == 401     # sem a chave do app
+    db = SessionLocal()
+    try:                                                              # ver a galeria não cria pedido nem muda a base
+        assert db.query(RenderPedido).filter(RenderPedido.conta_id == cid, RenderPedido.workflow == "models").count() == 0
+    finally:
+        db.close()
+    # a foto escolhida vira imagem interna e vai na dança como `foto`: a dancinha fica com a modelo e com aquela foto
+    usar = c.post(f"/api/bella/estudio/modelo/m-2/foto/{f1}", headers=h).json()
+    assert usar["ok"] and usar["id"]
+    r = c.post(f"/api/bella/estudio/danca?foto={usar['id']}", content=MP4, headers={**h, "Content-Type": "video/mp4"}).json()
+    assert r["ok"] and r["pedido"]["foto_id"] == usar["id"] and r["pedido"]["modelo_id"] == "m-2"
+    db = SessionLocal()
+    try:
+        foto = db.get(RenderPedido, usar["id"])
+        assert (foto.comando, foto.workflow, foto.modelo_id) == ("quadro", "models", "m-2")
+        assert fila_render.caminho(foto).read_bytes() == JPEG + f1.encode()
+    finally:
+        db.close()
+    assert _bases(c, h) == antes                                      # a foto base e o vídeo base não mudaram
+    # o Solo Models fora do ar: a tela recebe o motivo, não um erro
+    fila_render._GALERIAS.clear()
+    monkeypatch.setattr(models, "pacote", lambda conta, ident, fresco=False: (_ for _ in ()).throw(models.ErroModels("fora do ar")))
+    fora = c.get("/api/bella/estudio/modelo/m-2/galeria", headers=h).json()
+    assert fora["ok"] is False and fora["fotos"] == [] and "Solo Models" in fora["texto"]
+    fila_render._GALERIAS.clear()
+
 def test_acao_dancar_traz_o_custo_da_nuvem(admin):
     c, h, cid = admin
     danca = next(a for a in c.get("/api/bella/estudio/acoes", headers=h).json()["acoes"] if a["id"] == "danca")

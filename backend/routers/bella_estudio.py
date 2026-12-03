@@ -6,6 +6,7 @@ do roteador, as mesmas dos comandos do chat):
 nenhuma regra nova mora aqui. Todas as rotas pedem a chave do app (X-Bella-Chave) e a conta administradora.
 Uploads chegam em corpo binário (o vídeo pode ter 50 MB; JSON com base64 não cabe no cliente).
 """
+import base64
 import io
 import logging
 from datetime import datetime, timedelta
@@ -16,7 +17,7 @@ from typing import Literal, Optional
 from urllib.parse import unquote
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -366,6 +367,52 @@ def refazer(p: Refazer, conta: Conta = Depends(admin_do_app), db: Session = Depe
     feito = bool(alvo and alvo.conta_id == conta.id and alvo.status == "pendente" and fila_render._destino(alvo) == p.destino)
     return {"ok": feito, "texto": _sem_marcacao(aviso), "pedido": _item(alvo) if feito else None}
 
+
+# ── A galeria de uma modelo do Solo Models, para o modal do Dançar escolher quem dança ──
+_ID_MODELO = re.compile(r"[A-Za-z0-9-]{1,36}")
+_ID_MIDIA = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+
+
+def _da_modelo(modelo_id: str, midia_id: Optional[str] = None) -> None:
+    if not _ID_MODELO.fullmatch(modelo_id) or (midia_id is not None and not _ID_MIDIA.fullmatch(midia_id)):
+        raise HTTPException(404, "Não conheço essa foto.")
+
+
+@router.get("/estudio/modelo/{modelo_id}/galeria")
+def galeria_da_modelo(modelo_id: str, conta: Conta = Depends(admin_do_app)):
+    """As fotos de nível 0 da galeria de uma modelo (os vídeos dela não entram), a capa primeiro: `{id, capa}` de cada.
+    Só leitura. É de onde o `?modelo=<id>` do Dançar tira a foto; aqui a tela mostra todas para escolher uma."""
+    _da_modelo(modelo_id)
+    _limitar(conta)
+    galeria = fila_render.galeria_da_modelo(conta, modelo_id, fresca=True)
+    if galeria is None:
+        return {"ok": False, "nome": "", "fotos": [], "texto": "Não consegui a galeria desta modelo no Solo Models agora."}
+    return {"ok": True, "nome": galeria["nome"], "fotos": [{"id": i, "capa": i == galeria["capa"]} for i in galeria["fotos"]],
+            "texto": "" if galeria["fotos"] else "Esta modelo não tem fotos liberadas (nível 0) no Solo Models."}
+
+
+@router.get("/estudio/modelo/{modelo_id}/foto/{midia_id}")
+def foto_da_modelo(modelo_id: str, midia_id: str, miniatura: bool = Query(default=False),
+                   conta: Conta = Depends(admin_do_app)):
+    """Uma foto da galeria da modelo (`?miniatura=true` para a tira do modal). Só as que estão na galeria de nível 0
+    dela. Sem limite por minuto: a tela pede uma miniatura por foto."""
+    _da_modelo(modelo_id, midia_id)
+    foto = fila_render.midia_da_modelo(conta, modelo_id, midia_id, miniatura)
+    if not foto:
+        raise HTTPException(404, "Não consegui essa foto no Solo Models agora.")
+    return Response(content=base64.b64decode(foto["base64"]), media_type=foto["mime"],
+                    headers={"Cache-Control": "private, no-store"})
+
+
+@router.post("/estudio/modelo/{modelo_id}/foto/{midia_id}")
+def usar_foto_da_modelo(modelo_id: str, midia_id: str, conta: Conta = Depends(admin_do_app), db: Session = Depends(get_db)):
+    """A foto escolhida na galeria da modelo vira imagem interna e devolve o id, para ir em
+    `POST /estudio/danca?foto=<id>` (como a foto do PC em /estudio/danca/foto). Não vira a foto base."""
+    _da_modelo(modelo_id, midia_id)
+    _limitar(conta)
+    p = fila_render.foto_da_modelo(db, conta, modelo_id, midia_id)
+    return {"ok": bool(p), "id": p.id if p else 0,
+            "texto": "" if p else "Não consegui pegar essa foto da modelo no Solo Models. Escolha outra."}
 
 @router.post("/estudio/danca/foto")
 def danca_foto(request: Request, conteudo: bytes = Depends(_corpo), conta: Conta = Depends(admin_do_app),

@@ -607,6 +607,12 @@ bot / Camarim ──▶ Solo Bot (VPS): RenderPedido.destino = local | nuvem
     como imagem interna (`comando = "quadro"`), **não vira a foto base**, e a dancinha pronta **não vira o vídeo
     base**. Sem os dois, tudo segue como no chat. Cada pedido de dança traz `foto_id` em `/estado` e `/resultados`.
     Um vídeo maior que `DANCA_MAX_S` é usado só até o limite; o Camarim recorta o trecho escolhido antes de enviar.
+  - **A galeria da modelo no modal:** `GET /estudio/modelo/{id}/galeria` lista as fotos de nível 0 da modelo no Solo
+    Models, a capa primeiro (`{id, capa}`; os vídeos dela não entram). `GET /estudio/modelo/{id}/foto/{midia}` devolve
+    uma delas (`?miniatura=true` para a tira do modal). `POST /estudio/modelo/{id}/foto/{midia}` copia a foto escolhida
+    como imagem interna e devolve `{ok, id}`, que vai em `?foto=<id>` da dança: o pedido fica com a modelo e com aquela
+    foto, sem mexer na foto base. Só passam as fotos que estão na galeria de nível 0 dela. O Camarim guarda as
+    miniaturas e a foto escolhida em `Imagens\Solo Camarim\Modelos\<modelo>`.
   - Na tela: o padrão muda no topo do Estúdio; o seletor "Gerar em PC / Nuvem" do Estúdio, do Criar e da caixinha do
     editor é um valor só, que começa no padrão. A marca ☁ aparece na fila, nos resultados, na cadeia do Criar e nos
     trechos do editor.

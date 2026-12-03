@@ -385,13 +385,64 @@
       aviso.textContent = sim ? dica + " O modelo dele não roda no PC." : ""; aviso.hidden = !sim;
       segOnde.title = sim ? dica : "";
     }
+    // As fotos da galeria de uma modelo do catálogo (Solo Models; só as fotos, os vídeos dela não entram) não ficam
+    // neste computador: são pedidas ao servidor quando a modelo é escolhida. As miniaturas chegam uma a uma, e a foto
+    // escolhida (de início, a capa) é baixada inteira para a prévia. Sem fotos, fica o motivo no lugar da prévia.
+    const galerias = {};                 // id da modelo → { pedindo, texto, fotos: [{id, capa, mini, url, pedida}], escolhida }
+    const escolhidaDe = g => (g && g.fotos && (g.fotos.find(x => x.id === g.escolhida) || g.fotos.find(x => x.capa) || g.fotos[0])) || null;
+    function pedirGaleria(id) {
+      if (galerias[id]) return;
+      galerias[id] = { pedindo: true, fotos: [] };
+      if (C.ponteReal) C.enviar("estudio_modelo_galeria", { modelo: id });
+      else setTimeout(() => { const u = (window.camarim.demoEstudio || {}).urls || {}; chegouGaleria({ modelo: id, fotos: [35, 36, 38, 39, 40, 41].map((n, i) => ({ id: "demo-" + n, capa: i === 0, mini: u[n], url: null })) }); }, 400);      // demonstração
+    }
+    function pedirFoto(modelo, foto) {
+      if (!foto || foto.url || foto.pedida) return;
+      foto.pedida = true;
+      if (C.ponteReal) C.enviar("estudio_modelo_foto", { modelo: modelo, id: foto.id });
+      else setTimeout(() => chegouFoto({ modelo: modelo, id: foto.id, url: foto.mini }), 300);
+    }
+    function chegouGaleria(m) {
+      if (!m || !m.modelo) return;
+      const antes = galerias[m.modelo] || {};
+      galerias[m.modelo] = { fotos: Array.isArray(m.fotos) ? m.fotos : [], texto: m.texto || "", escolhida: antes.escolhida };
+      desenhar();
+    }
+    function chegouFoto(m) {
+      const g = m && galerias[m.modelo], x = g && g.fotos.find(y => y.id === m.id);
+      if (!x) return;
+      if (m.mini) x.mini = m.mini;
+      if (m.url) x.url = m.url; else if (!m.mini) x.pedida = false;      // a foto inteira falhou: a miniatura segue na prévia
+      desenhar();
+    }
+    function tiraFotos(modelo) {
+      const caixa = $("danca-foto-tira"), g = modelo ? galerias[modelo] : null, lista = (g && g.fotos) || [];
+      caixa.hidden = !lista.length;
+      const chave = lista.length ? modelo + ":" + lista.map(x => x.id).join(",") : "";
+      if (caixa.dataset.chave !== chave) {
+        caixa.dataset.chave = chave; caixa.replaceChildren();
+        lista.forEach(x => {
+          const b = el("button", "danca-mini"); b.type = "button"; b.dataset.foto = x.id; b.title = x.capa ? "A capa dela" : "Foto da galeria dela"; b.setAttribute("role", "option");
+          const i = el("img"); i.alt = ""; i.decoding = "async"; b.appendChild(i);
+          if (x.capa) b.appendChild(el("i", null, "capa"));
+          b.onclick = () => { const atual = galerias[modelo]; if (!atual) return; atual.escolhida = x.id; mexeu = true; desenhar(); };
+          caixa.appendChild(b);
+        });
+      }
+      const atual = escolhidaDe(g);
+      caixa.querySelectorAll(".danca-mini").forEach(b => {
+        const x = lista.find(y => y.id === b.dataset.foto), i = b.querySelector("img"), sim = !!atual && x === atual;
+        if (x && x.mini && i.dataset.de !== x.mini) { i.dataset.de = x.mini; i.src = x.mini; }
+        b.classList.toggle("escolhido", sim); b.setAttribute("aria-selected", String(sim));
+      });
+    }
     // de onde cada coisa pode vir: [valor, rótulo, endereço para a prévia]
     function fotos() {
       const lista = [], b = estado && estado.base;
       if (b) lista.push(["", "Foto base atual · #" + b.id + (b.titulo ? " · " + b.titulo.slice(0, 40) : ""), arquivos[b.id] || null]);
       importados().filter(i => i.tipo !== "video").slice(0, 40).forEach(i => lista.push(["importado:" + i.nome, "Importada: " + i.nome, i.url]));
       ((estado && estado.resultados) || []).filter(r => r.tipo !== "video" && arquivos[r.id] && !(b && r.id === b.id)).forEach(r => lista.push(["render:" + r.id, "Galeria · #" + r.id + " · " + (r.titulo || rotulo(r.comando)).slice(0, 44), arquivos[r.id]]));
-      (catalogo || []).forEach(m => lista.push(["modelo:" + m.id, "Modelo do catálogo: " + m.nome + " (a capa dela)", null]));
+      (catalogo || []).forEach(m => { const e = escolhidaDe(galerias[m.id]); lista.push(["modelo:" + m.id, "Modelo do catálogo: " + m.nome + " (as fotos dela)", e ? (e.url || e.mini || null) : null]); });
       return lista;
     }
     function videos() {
@@ -433,6 +484,9 @@
     function desenhar() {
       if (modal.hidden || !acao) return;
       versoes(); travar();
+      const idModelo = selFoto.value.indexOf("modelo:") === 0 ? selFoto.value.slice(7) : "";
+      if (idModelo) { pedirGaleria(idModelo); pedirFoto(idModelo, escolhidaDe(galerias[idModelo])); }
+      tiraFotos(idModelo);
       const lf = fotos(), lv = videos();
       encher(selFoto, lf, lf.length && lf[0][0] === "" ? null : "Escolha a foto…");
       encher(selVideo, lv, "Escolha o vídeo…"); tira(lv);
@@ -441,7 +495,8 @@
       const temFoto = !!f && selFoto.value !== "-";
       img.hidden = !(f && f[2]); if (f && f[2]) { if (img.dataset.de !== f[2]) { img.dataset.de = f[2]; img.src = f[2]; } } else { img.removeAttribute("src"); img.dataset.de = ""; }
       $("danca-foto-vazio").hidden = !!(f && f[2]);
-      $("danca-foto-vazio").textContent = eModelo ? "A capa desta modelo no Solo Models será usada (a prévia não fica neste computador)." : temFoto ? "Baixando a foto…" : "Escolha a foto, ou arraste para cá";
+      const dela = eModelo ? galerias[idModelo] : null;
+      $("danca-foto-vazio").textContent = eModelo ? (dela && dela.texto ? dela.texto : dela && !dela.pedindo && !dela.fotos.length ? "Esta modelo não tem fotos liberadas no Solo Models." : "Buscando as fotos desta modelo no Solo Models…") : temFoto ? "Baixando a foto…" : "Escolha a foto, ou arraste para cá";
       $("danca-lado-foto").classList.toggle("pronto", temFoto);
       // o vídeo
       const v = lv.find(x => x[0] === selVideo.value), temVideo = !!v;
@@ -515,7 +570,7 @@
     function abrir(a) {
       acao = a; enviando = false; mexeu = false; esperaDoPc = null; dur = 0; somLigado = false; trazidos = new Set();
       caixaDoModal.style.removeProperty("--dx"); caixaDoModal.style.removeProperty("--dy"); $("danca-video-tira").dataset.chave = "";
-      cenario.campo.value = ""; aplicar();
+      cenario.campo.value = ""; aplicar(); Object.keys(galerias).forEach(k => { if (!galerias[k].fotos.length) delete galerias[k]; });      // a galeria que não veio é pedida de novo
       selFoto.dataset.chave = selVideo.dataset.chave = ""; selFoto.replaceChildren(); selVideo.replaceChildren();
       $("danca-ini").value = 0; $("danca-fim").value = limite(); $("danca-confirma").hidden = true; erro("");
       conhecidos = new Set(importados().map(i => i.nome));
@@ -587,12 +642,14 @@
       if (!acao || enviando || $("danca-gerar").disabled) return;
       const r = recorte(), f = selFoto.value, eModelo = f.indexOf("modelo:") === 0;
       enviando = true; erro(""); $("danca-confirma").hidden = true; desenhar();
-      C.enviar("estudio_danca", { video: selVideo.value, foto: eModelo ? "" : f, modelo: eModelo ? f.slice(7) : "", recortar: r.recortar, ini: r.ini, fim: r.fim,
+      const daModelo = eModelo ? escolhidaDe(galerias[f.slice(7)]) : null;      // a foto escolhida na galeria dela (sem escolha, a capa)
+      C.enviar("estudio_danca", { video: selVideo.value, foto: eModelo ? "" : f, modelo: eModelo ? f.slice(7) : "", midia: daModelo ? daModelo.id : "",
+        recortar: r.recortar, ini: r.ini, fim: r.fim,
         duracao: Math.max(1, Math.min(limite(), Math.ceil(r.usa - 0.05))), destino: soNuvem() ? "nuvem" : onde.paraEnviar(),
         acao: acao.comando || "danca", cenario: acao.pede && acao.pede.cenario ? cenario.campo.value.trim() : "" });
     };
     onde.aoMudar(() => desenhar());
-    return { abrir: abrir, aberto: () => !modal.hidden, desenhar: desenhar, chegaram: chegaram,
+    return { abrir: abrir, aberto: () => !modal.hidden, desenhar: desenhar, chegaram: chegaram, galeria: chegouGaleria, foto: chegouFoto,
              respondeu: m => { enviando = false; if (m.ok) { mexeu = false; fechar(true); } else { erro(m.texto || "Não deu certo."); desenhar(); } } };
   })();
   C.danca = danca;
@@ -604,6 +661,8 @@
     desenhar();
     if (C.aoEstado) C.aoEstado(estado);          // a Galeria aproveita a mesma consulta
   };
+  C.receptores.estudio_modelo_galeria = m => danca.galeria(m);
+  C.receptores.estudio_modelo_foto = m => danca.foto(m);
   C.receptores.estudio_acoes = m => { acoes = Array.isArray(m.acoes) && m.acoes.length ? m.acoes : null; if (m.destino) onde.doServidor(m.destino); desenharAcoes(); };
   C.receptores.estudio_ref = m => { refNome = m.nome || null; $("est-form-origem").dataset.chave = ""; atualizarForm(); $("est-form-origem").value = "arquivo"; atualizarForm(); };
   C.receptores.estudio_midia = m => {

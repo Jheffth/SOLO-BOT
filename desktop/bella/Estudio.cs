@@ -349,7 +349,9 @@ namespace Bella {
                         break;
                     case "estudio_ref_escolher": EscolherReferencia(Vista.Texto(d,"tipo")); break;
                     case "estudio_danca": await Dancar(Vista.Texto(d,"video") ?? Vista.Texto(d,"origem"),Vista.Texto(d,"foto"),Vista.Texto(d,"modelo"),
-                        Vista.Logico(d,"recortar")==true,NumeroDe(d,"ini"),NumeroDe(d,"fim"),Vista.Inteiro(d,"duracao"),destino,Vista.Texto(d,"acao"),Vista.Texto(d,"cenario")); break;
+                        Vista.Logico(d,"recortar")==true,NumeroDe(d,"ini"),NumeroDe(d,"fim"),Vista.Inteiro(d,"duracao"),destino,Vista.Texto(d,"acao"),Vista.Texto(d,"cenario"),Vista.Texto(d,"midia")); break;
+                    case "estudio_modelo_galeria": await GaleriaDaModelo(Vista.Texto(d,"modelo")); break;
+                    case "estudio_modelo_foto": await FotoDaModelo(Vista.Texto(d,"modelo"),Vista.Texto(d,"id")); break;
                     case "estudio_workflow": {
                         string wf=Vista.Texto(d,"workflow") ?? "";
                         if(!Regex.IsMatch(wf,"^[a-z0-9_]{1,40}$")) throw new InvalidOperationException("Não conheço esse workflow.");
@@ -596,6 +598,70 @@ namespace Bella {
             } finally { baixando=false; }
         }
 
+        // ── A galeria de uma modelo (Solo Models), para o modal do Dançar escolher quem dança. Só as fotos: os vídeos
+        //    dela não entram. Ficam em Imagens\Solo Camarim\Modelos\<modelo>: "<id>-mini" (a tira) e "<id>" (a foto inteira). ──
+        static readonly Regex IdDeModelo=new Regex("^[A-Za-z0-9-]{1,36}$");
+        static readonly Regex IdDeMidia=new Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$");
+        int voltaDaGaleria;
+        string PastaDaModelo(string modelo) { return Path.Combine(Midias.Raiz,"Modelos",modelo); }
+        static bool EFoto(string caminho) { return (Midias.MimeDoArquivo(caminho) ?? "").StartsWith("image/",StringComparison.Ordinal); }
+        static string FotoGuardada(string pasta,string nome) {
+            return Directory.Exists(pasta) ? Directory.GetFiles(pasta,nome+".*").FirstOrDefault(EFoto) : null;
+        }
+        static string UrlDaModelo(string modelo,string arquivo) { return "https://"+Midias.Host+"/Modelos/"+modelo+"/"+Path.GetFileName(arquivo); }
+        async Task<string> BaixarFotoDaModelo(string rota,string destinoSemExtensao,int segundos) {
+            string arquivo;
+            using(var c=Novo()) arquivo=await c.Baixar(rota,destinoSemExtensao,segundos);
+            if(!EFoto(arquivo)) { try { File.Delete(arquivo); } catch { } throw new InvalidOperationException("O servidor não devolveu uma foto."); }
+            return arquivo;
+        }
+        /// <summary>A lista das fotos da modelo vai para a tela na hora (com o que já está neste computador); as miniaturas
+        /// que faltam chegam uma a uma. Escolher outra modelo interrompe a fila de miniaturas desta.</summary>
+        async Task GaleriaDaModelo(string modelo) {
+            if(modelo==null || !IdDeModelo.IsMatch(modelo)) return;
+            int volta=++voltaDaGaleria;
+            string pasta=PastaDaModelo(modelo), texto=null;
+            var fotos=new List<Dictionary<string,object>>();
+            try {
+                Dictionary<string,object> r;
+                using(var c=Novo()) r=await c.Ler("/api/bella/estudio/modelo/"+modelo+"/galeria",40);
+                foreach(var f in Itens(Em(r,"fotos"))) {
+                    string id=Texto(Em(f,"id"));
+                    if(id==null || !IdDeMidia.IsMatch(id)) continue;
+                    string mini=FotoGuardada(pasta,id+"-mini"), inteira=FotoGuardada(pasta,id);
+                    fotos.Add(new Dictionary<string,object> { {"id",id},{"capa",Em(f,"capa") is bool && (bool)Em(f,"capa")},
+                        {"mini",mini==null ? null : UrlDaModelo(modelo,mini)},{"url",inteira==null ? null : UrlDaModelo(modelo,inteira)} });
+                }
+                if(fotos.Count==0) texto=Texto(Em(r,"texto")) ?? "Esta modelo não tem fotos liberadas no Solo Models.";
+            } catch(EstudioNegado) { throw; }
+            catch(UnauthorizedAccessException) { throw; }
+            catch(Exception e) { texto=e.Message; }
+            if(encerrado) return;
+            tela.Postar(new {tipo="estudio_modelo_galeria",modelo=modelo,fotos=fotos,texto=texto});
+            foreach(var f in fotos) {
+                if(encerrado || volta!=voltaDaGaleria) return;
+                if(f["mini"]!=null) continue;
+                string id=(string)f["id"];
+                try {
+                    string arquivo=await BaixarFotoDaModelo("/api/bella/estudio/modelo/"+modelo+"/foto/"+id+"?miniatura=true",Path.Combine(pasta,id+"-mini"),60);
+                    if(!encerrado) tela.Postar(new {tipo="estudio_modelo_foto",modelo=modelo,id=id,mini=UrlDaModelo(modelo,arquivo)});
+                } catch(EstudioNegado) { return; }
+                catch(UnauthorizedAccessException) { return; }
+                catch(Exception) { }                    // uma miniatura que não veio não para as outras
+            }
+        }
+        /// <summary>A foto inteira (a escolhida), para a prévia do modal.</summary>
+        async Task FotoDaModelo(string modelo,string id) {
+            if(modelo==null || id==null || !IdDeModelo.IsMatch(modelo) || !IdDeMidia.IsMatch(id)) return;
+            string pasta=PastaDaModelo(modelo), url=null, texto=null;
+            try {
+                string arquivo=FotoGuardada(pasta,id) ?? await BaixarFotoDaModelo("/api/bella/estudio/modelo/"+modelo+"/foto/"+id,Path.Combine(pasta,id),120);
+                url=UrlDaModelo(modelo,arquivo);
+            } catch(EstudioNegado) { throw; }
+            catch(UnauthorizedAccessException) { throw; }
+            catch(Exception e) { texto=e.Message; }
+            if(!encerrado) tela.Postar(new {tipo="estudio_modelo_foto",modelo=modelo,id=id,url=url,texto=texto});
+        }
         // ── Ações ──
         void Responder(string pedido,Dictionary<string,object> r) {
             bool ok=Em(r,"ok") is bool && (bool)Em(r,"ok");
@@ -661,7 +727,8 @@ namespace Bella {
         /// A foto que só existe neste computador sobe antes, por /estudio/danca/foto, e o id dela vai junto com o vídeo
         /// (um corpo binário por pedido, como o resto do app). Com `recortar`, só o trecho [ini, fim] do vídeo é enviado.</summary>
         /// Com `acao` "danca2" é o Dançar com Animate 2 (só na nuvem): o `cenario` vai na descrição e a IA do servidor monta o texto.
-        async Task Dancar(string video,string foto,string modelo,bool recortar,double ini,double fim,int? duracao,string destino,string acao=null,string cenario=null) {
+        /// Com `modelo` e `midia`, a foto é a escolhida na galeria da modelo: o servidor a copia e devolve o id, que vai em `foto`.
+        async Task Dancar(string video,string foto,string modelo,bool recortar,double ini,double fim,int? duracao,string destino,string acao=null,string cenario=null,string midia=null) {
             string caminho=CaminhoDaOrigem(video);
             if(caminho==null || !File.Exists(caminho)) throw new InvalidOperationException("Escolha antes o vídeo do movimento.");
             if(Midias.MimeDoArquivo(caminho)!="video/mp4" || !Midias.Confere(caminho,"mp4")) throw new InvalidOperationException("O vídeo do movimento precisa ser .mp4.");
@@ -684,7 +751,15 @@ namespace Bella {
                 if(acao=="danca2") consulta.Add("acao=danca2");
                 var textos=acao=="danca2" && !String.IsNullOrWhiteSpace(cenario) ? new Dictionary<string,string> { {"X-Bella-Descricao",cenario.Trim()} } : null;
                 foto=foto ?? "";
-                if(!String.IsNullOrEmpty(modelo) && Regex.IsMatch(modelo,"^[A-Za-z0-9-]{1,36}$") && foto.Length==0) consulta.Add("modelo="+modelo);
+                if(!String.IsNullOrEmpty(modelo) && IdDeModelo.IsMatch(modelo) && foto.Length==0) {
+                    if(!String.IsNullOrEmpty(midia) && IdDeMidia.IsMatch(midia)) {
+                        Dictionary<string,object> rf;
+                        using(var c=Novo()) rf=await c.Mandar("/api/bella/estudio/modelo/"+modelo+"/foto/"+midia,new {},120);
+                        int daModelo=Inteiro(Em(rf,"id"));
+                        if(daModelo<=0) throw new InvalidOperationException(Texto(Em(rf,"texto")) ?? "Não consegui usar essa foto da modelo. Escolha outra.");
+                        consulta.Add("foto="+daModelo);
+                    } else consulta.Add("modelo="+modelo);              // sem foto escolhida: a capa, como antes
+                }
                 else if(foto.Length>0) {
                     int daGaleria=0; string local=CaminhoDaOrigem(foto);
                     bool noServidor=foto.StartsWith("render:",StringComparison.Ordinal) && Int32.TryParse(foto.Substring(7),out daGaleria) && daGaleria>0;
