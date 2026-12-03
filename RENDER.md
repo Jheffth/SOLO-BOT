@@ -565,8 +565,10 @@ bot / Camarim ──▶ Solo Bot (VPS): RenderPedido.destino = local | nuvem
     e 6 com `--cache-classic`, `--cache-lru` ou o cache padrão. O teste de 5 s do Animate 2 (2 voltas) fez 3
     amostragens em vez de 2. O ComfyUI do PC também sobe com `--cache-none`: qualquer workflow com esse laço sofre lá.
     Conferido no executor publicado na Modal em 03/12/2026: o mesmo laço de teste, com 6 voltas, executou o corpo 6
-    vezes (um `SaveImage` no lugar do sampler gravou 6 arquivos). Uma Dança V2 inteira ainda não foi medida depois
-    da troca.
+    vezes (um `SaveImage` no lugar do sampler gravou 6 arquivos). E a Dança V2 de verdade, pelo Camarim (#362, o
+    mesmo vídeo de 15,5 s, 463 quadros, 720x1280): 6 amostragens de ~3 min, geração de 1096,6 s com a GPU fria
+    (18 min 15 s no ComfyUI), 1168 s do pedido ao vídeo pronto, perto de US$ 1,03 de geração (~US$ 1,20 com o
+    arranque e a espera da GPU).
   - `web` (só CPU): a fila por HTTP (`fila_api.py`), protegida pelo cabeçalho `X-Nuvem-Chave`. `POST /tarefas` devolve
     o id na hora; ninguém fica com conexão aberta esperando o vídeo. As saídas ficam num volume (`solo-render-saidas`)
     só até o agente baixar e apagar (ou 6 h, o que vier antes).
