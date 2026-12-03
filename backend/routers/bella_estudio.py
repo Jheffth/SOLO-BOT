@@ -381,22 +381,23 @@ def _da_modelo(modelo_id: str, midia_id: Optional[str] = None) -> None:
 
 @router.get("/estudio/modelo/{modelo_id}/galeria")
 def galeria_da_modelo(modelo_id: str, conta: Conta = Depends(admin_do_app)):
-    """As fotos de nível 0 da galeria de uma modelo (os vídeos dela não entram), a capa primeiro: `{id, capa}` de cada.
-    Só leitura. É de onde o `?modelo=<id>` do Dançar tira a foto; aqui a tela mostra todas para escolher uma."""
+    """As fotos da galeria de uma modelo, de todos os níveis (os vídeos dela não entram), a capa primeiro e depois
+    por nível: `{id, capa, nivel}` de cada. Só leitura. A tela mostra todas para escolher quem dança."""
     _da_modelo(modelo_id)
     _limitar(conta)
     galeria = fila_render.galeria_da_modelo(conta, modelo_id, fresca=True)
     if galeria is None:
         return {"ok": False, "nome": "", "fotos": [], "texto": "Não consegui a galeria desta modelo no Solo Models agora."}
-    return {"ok": True, "nome": galeria["nome"], "fotos": [{"id": i, "capa": i == galeria["capa"]} for i in galeria["fotos"]],
-            "texto": "" if galeria["fotos"] else "Esta modelo não tem fotos liberadas (nível 0) no Solo Models."}
+    return {"ok": True, "nome": galeria["nome"],
+            "fotos": [{"id": i, "capa": i == galeria["capa"], "nivel": galeria["niveis"].get(i, 0)} for i in galeria["fotos"]],
+            "texto": "" if galeria["fotos"] else "Esta modelo não tem fotos na galeria do Solo Models."}
 
 
 @router.get("/estudio/modelo/{modelo_id}/foto/{midia_id}")
 def foto_da_modelo(modelo_id: str, midia_id: str, miniatura: bool = Query(default=False),
                    conta: Conta = Depends(admin_do_app)):
-    """Uma foto da galeria da modelo (`?miniatura=true` para a tira do modal). Só as que estão na galeria de nível 0
-    dela. Sem limite por minuto: a tela pede uma miniatura por foto."""
+    """Uma foto da galeria da modelo (`?miniatura=true` para a tira do modal). Só as que estão na galeria dela.
+    Sem limite por minuto: a tela pede uma miniatura por foto."""
     _da_modelo(modelo_id, midia_id)
     foto = fila_render.midia_da_modelo(conta, modelo_id, midia_id, miniatura)
     if not foto:

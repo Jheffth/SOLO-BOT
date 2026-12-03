@@ -598,8 +598,8 @@ namespace Bella {
             } finally { baixando=false; }
         }
 
-        // ── A galeria de uma modelo (Solo Models), para o modal do Dançar escolher quem dança. Só as fotos: os vídeos
-        //    dela não entram. Ficam em Imagens\Solo Camarim\Modelos\<modelo>: "<id>-mini" (a tira) e "<id>" (a foto inteira). ──
+        // ── A galeria de uma modelo (Solo Models), para o modal do Dançar escolher quem dança. Só as fotos (de todos os
+        //    níveis): os vídeos dela não entram. Ficam em Imagens\Solo Camarim\Modelos\<modelo>: "<id>-mini" (a tira) e "<id>" (a foto inteira). ──
         static readonly Regex IdDeModelo=new Regex("^[A-Za-z0-9-]{1,36}$");
         static readonly Regex IdDeMidia=new Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$");
         int voltaDaGaleria;
@@ -629,7 +629,7 @@ namespace Bella {
                     string id=Texto(Em(f,"id"));
                     if(id==null || !IdDeMidia.IsMatch(id)) continue;
                     string mini=FotoGuardada(pasta,id+"-mini"), inteira=FotoGuardada(pasta,id);
-                    fotos.Add(new Dictionary<string,object> { {"id",id},{"capa",Em(f,"capa") is bool && (bool)Em(f,"capa")},
+                    fotos.Add(new Dictionary<string,object> { {"id",id},{"capa",Em(f,"capa") is bool && (bool)Em(f,"capa")},{"nivel",Inteiro(Em(f,"nivel"))},
                         {"mini",mini==null ? null : UrlDaModelo(modelo,mini)},{"url",inteira==null ? null : UrlDaModelo(modelo,inteira)} });
                 }
                 if(fotos.Count==0) texto=Texto(Em(r,"texto")) ?? "Esta modelo não tem fotos liberadas no Solo Models.";

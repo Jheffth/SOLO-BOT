@@ -828,9 +828,9 @@ def test_galeria_da_modelo_no_dancar_lista_as_fotos_e_usa_a_escolhida(admin, mon
     monkeypatch.setattr(models, "pacote", lambda conta, ident, fresco=False: {"nome": "Luna", "galeria": {"capa": f2}})
     pedidos = []
 
-    def catalogo(conta, perfil, tipo):
-        pedidos.append(tipo)
-        return [{"id": f1}, {"id": f2}]
+    def catalogo(conta, perfil, tipo, nivel_max=0):
+        pedidos.append((tipo, nivel_max))
+        return [{"id": f1, "nivel": 3}, {"id": f2, "nivel": 0}]
 
     def baixar(ident, tipo, miniatura=False):
         return {"base64": b64.b64encode(JPEG + ident.encode() + (b"-mini" if miniatura else b"")).decode(), "mime": "image/jpeg"}
@@ -838,13 +838,13 @@ def test_galeria_da_modelo_no_dancar_lista_as_fotos_e_usa_a_escolhida(admin, mon
     monkeypatch.setattr(models_galeria, "catalogo", catalogo)
     monkeypatch.setattr(models_galeria, "baixar", baixar)
     g = c.get("/api/bella/estudio/modelo/m-2/galeria", headers=h).json()
-    assert g["ok"] and g["nome"] == "Luna" and pedidos == ["imagem"]              # só as fotos: os vídeos nem são pedidos
-    assert g["fotos"] == [{"id": f2, "capa": True}, {"id": f1, "capa": False}]    # a capa primeiro
+    assert g["ok"] and g["nome"] == "Luna" and pedidos == [("imagem", 4)]         # só as fotos, de todos os níveis
+    assert g["fotos"] == [{"id": f2, "capa": True, "nivel": 0}, {"id": f1, "capa": False, "nivel": 3}]    # a capa primeiro
     mini = c.get(f"/api/bella/estudio/modelo/m-2/foto/{f1}?miniatura=true", headers=h)
     assert mini.status_code == 200 and mini.headers["content-type"] == "image/jpeg" and mini.content == JPEG + f1.encode() + b"-mini"
     assert c.get(f"/api/bella/estudio/modelo/m-2/foto/{f1}", headers=h).content == JPEG + f1.encode()
-    assert pedidos == ["imagem"]                                                  # as fotos usam a galeria já lida
-    # uma foto que não está na galeria de nível 0 dela não sai, nem para ver nem para usar
+    assert pedidos == [("imagem", 4)]                                             # as fotos usam a galeria já lida
+    # uma foto que não está na galeria dela não sai, nem para ver nem para usar
     assert c.get(f"/api/bella/estudio/modelo/m-2/foto/{f3}", headers=h).status_code == 404
     assert c.post(f"/api/bella/estudio/modelo/m-2/foto/{f3}", headers=h).json()["ok"] is False
     assert c.get("/api/bella/estudio/modelo/m-2/foto/nao-e-uuid", headers=h).status_code == 404
@@ -873,6 +873,25 @@ def test_galeria_da_modelo_no_dancar_lista_as_fotos_e_usa_a_escolhida(admin, mon
     fora = c.get("/api/bella/estudio/modelo/m-2/galeria", headers=h).json()
     assert fora["ok"] is False and fora["fotos"] == [] and "Solo Models" in fora["texto"]
     fila_render._GALERIAS.clear()
+
+def test_galeria_do_models_so_passa_do_nivel_0_quando_pedem(monkeypatch):
+    from nucleo import models_galeria
+    rotas = []
+    itens = [{"id": f"f{n}", "nivel": n, "tipo": "imagem"} for n in range(5)] + [{"id": "v0", "nivel": 0, "tipo": "video"}]
+
+    def requisicao(metodo, rota, conta, ident):
+        rotas.append(rota)
+        return itens
+
+    monkeypatch.setattr(models, "_requisicao", requisicao)
+    perfil = {"id": "m-2"}
+    assert [v["id"] for v in models_galeria.catalogo(None, perfil, "imagem")] == ["f0"]      # o padrão: só o nível 0
+    assert [v["id"] for v in models_galeria.catalogo(None, perfil)] == ["f0", "v0"]
+    assert [v["id"] for v in models_galeria.catalogo(None, perfil, "imagem", nivel_max=4)] == ["f0", "f1", "f2", "f3", "f4"]
+    assert [v["id"] for v in models_galeria.catalogo(None, perfil, "imagem", nivel_max=2)] == ["f0", "f1", "f2"]
+    models_galeria.catalogo(None, perfil, "imagem", nivel_max=9)                             # nunca pede além do 4
+    assert [r.split("nivel_max=")[1].split("&")[0] for r in rotas] == ["0", "0", "4", "2", "4"]
+
 
 def test_acao_dancar_traz_o_custo_da_nuvem(admin):
     c, h, cid = admin

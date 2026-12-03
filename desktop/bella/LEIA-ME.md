@@ -74,8 +74,8 @@ fora (pede confirmação se algo já foi escolhido). A janela se move arrastando
   trecho. O botão "Dançar (Animate 2)" do Estúdio abre o mesmo modal já na V2.
 - **Quem dança (foto):** já vem com a foto base atual, se houver. Dá para trocar por uma imagem da Galeria, um
   importado, um arquivo do PC (botão ou arrastar e soltar) ou uma modelo do catálogo. Escolhida a modelo, aparecem embaixo
-  **todas as fotos da galeria dela** no Solo Models (as de nível 0; os vídeos dela não entram): clicar numa escolhe
-  quem dança, e de início vale a capa. Corpo inteiro, rosto e mãos bem visíveis. A foto escolhida vale **só para aquela dança**: a foto base e o
+  **todas as fotos da galeria dela** no Solo Models (de todos os níveis, com o nível escrito nas que passam do
+  normal; os vídeos dela não entram): clicar numa escolhe quem dança, e de início vale a capa. Corpo inteiro, rosto e mãos bem visíveis. A foto escolhida vale **só para aquela dança**: a foto base e o
   vídeo base do Estúdio não mudam. Sem trocar a foto, vale a foto base e a dancinha vira o vídeo base, como no chat.
 - **Movimento (vídeo):** os vídeos importados do Instagram aparecem em miniaturas (clicar escolhe); também dá para
   trazer um do PC (botão ou arrastar e soltar) ou colar um link do Instagram. Os outros importados e os vídeos gerados

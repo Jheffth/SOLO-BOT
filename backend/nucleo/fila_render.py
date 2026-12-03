@@ -983,13 +983,18 @@ def base_da_modelo(db: Session, conta: Conta, modelo: Optional[str], virar_base:
     return p
 
 
-_GALERIAS = {}                 # (conta, modelo) → (quando, dados): a galeria de nível 0 da modelo, guardada por 5 min
+# A galeria que o Solo Camarim mostra para escolher quem dança traz todos os níveis de foto do Solo Models (0 a 4):
+# decisão do Arquiteto em 02/12/2026, e a tela é só da conta administradora. O Solo Models ainda corta para o nível 0
+# a modelo de classificação geral ou com o conteúdo adulto desligado. O que o bot escolhe sozinho (`base_da_modelo`,
+# a capa) e o que ele manda nas conversas continuam no nível 0.
+GALERIA_NIVEL_MAX = 4
+_GALERIAS = {}                 # (conta, modelo) → (quando, dados): a galeria da modelo, guardada por 5 min
 
 
 def galeria_da_modelo(conta: Conta, modelo: Optional[str], fresca: bool = False) -> Optional[dict]:
-    """As fotos de nível 0 de uma modelo do Solo Models, a capa primeiro (os vídeos dela não entram):
-    {"nome", "capa": id ou None, "fotos": [id, ...]}. None se o Solo Models não respondeu. É a mesma lista de onde o
-    `base_da_modelo` tira a foto; fica guardada por 5 min para as miniaturas não consultarem o Models uma a uma."""
+    """As fotos de uma modelo do Solo Models (níveis 0 a `GALERIA_NIVEL_MAX`; os vídeos dela não entram), a capa
+    primeiro e depois por nível: {"nome", "capa": id ou None, "fotos": [id, ...], "niveis": {id: nível}}. None se o
+    Solo Models não respondeu. Fica guardada por 5 min para as miniaturas não consultarem o Models uma a uma."""
     if not modelo:
         return None
     chave, agora = (conta.id, modelo), time.monotonic()
@@ -999,11 +1004,12 @@ def galeria_da_modelo(conta: Conta, modelo: Optional[str], fresca: bool = False)
     try:
         from nucleo import models, models_galeria
         perfil = models.pacote(conta, modelo)
-        fotos = [v["id"] for v in models_galeria.catalogo(conta, {**perfil, "id": modelo}, "imagem")]
+        itens = models_galeria.catalogo(conta, {**perfil, "id": modelo}, "imagem", nivel_max=GALERIA_NIVEL_MAX)
+        niveis = {v["id"]: v["nivel"] for v in itens}
         capa = (perfil.get("galeria") or {}).get("capa")
-        capa = capa if capa in fotos else None
-        dados = {"nome": (perfil.get("nome") or "modelo").strip(), "capa": capa,
-                 "fotos": ([capa] if capa else []) + [i for i in fotos if i != capa]}
+        capa = capa if capa in niveis else None
+        dados = {"nome": (perfil.get("nome") or "modelo").strip(), "capa": capa, "niveis": niveis,
+                 "fotos": ([capa] if capa else []) + sorted((i for i in niveis if i != capa), key=niveis.get)}
     except Exception:  # noqa: BLE001 — sem o Models, a tela só fica sem as fotos
         log.exception("Render: não consegui ler a galeria da modelo %s no Solo Models", modelo)
         return None
@@ -1012,8 +1018,8 @@ def galeria_da_modelo(conta: Conta, modelo: Optional[str], fresca: bool = False)
 
 
 def midia_da_modelo(conta: Conta, modelo: Optional[str], midia: str, miniatura: bool = False) -> Optional[dict]:
-    """Uma foto da galeria de nível 0 da modelo: {"base64", "mime"}. None se a foto não está na galeria dela (ou não é
-    de nível 0) ou se o Solo Models não entregou. Nada é gravado."""
+    """Uma foto da galeria da modelo (a mesma lista do `galeria_da_modelo`): {"base64", "mime"}. None se a foto não
+    está na galeria dela ou se o Solo Models não entregou. Nada é gravado."""
     galeria = galeria_da_modelo(conta, modelo)
     if not galeria or midia not in galeria["fotos"]:
         galeria = galeria_da_modelo(conta, modelo, fresca=True)      # a foto pode ter entrado na galeria agora
