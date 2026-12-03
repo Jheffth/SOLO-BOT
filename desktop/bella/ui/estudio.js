@@ -375,7 +375,9 @@
     }
     function recorte() {
       const max = limite(), ini = Number($("danca-ini").value), fim = Number($("danca-fim").value);
-      return dur > max + 0.05 ? { ini: ini, fim: fim, usa: Math.max(1, fim - ini), recortar: true } : { ini: 0, fim: dur, usa: dur, recortar: false };
+      // recorta quando o vídeo passa do limite ou quando a pessoa escolheu um trecho menor que ele
+      const mexido = dur > 0 && (ini > 0.05 || fim < dur - 0.05);
+      return dur > max + 0.05 || mexido ? { ini: ini, fim: fim, usa: Math.max(1, fim - ini), recortar: true } : { ini: 0, fim: dur, usa: dur, recortar: false };
     }
     function desenhar() {
       if (modal.hidden || !acao) return;
@@ -397,15 +399,17 @@
       $("danca-som").textContent = somLigado ? "som ligado" : "som desligado";
       $("danca-lado-video").classList.toggle("pronto", temVideo);
       const max = limite(), longo = temVideo && dur > max + 0.05, r = recorte();
-      $("danca-recorte").hidden = !longo;
-      if (longo) {
+      const comTrecho = temVideo && dur > 1.5;              // dá para usar só um pedaço do vídeo, mesmo dentro do limite
+      $("danca-recorte").hidden = !comTrecho;
+      if (comTrecho) {
         ["danca-ini", "danca-fim"].forEach(id => { $(id).max = dur.toFixed(1); });
         $("danca-ini-valor").textContent = relogio(r.ini); $("danca-fim-valor").textContent = relogio(r.fim);
       }
       $("danca-video-info").textContent = !temVideo ? "Um vídeo .mp4 de até 50 MB. A dança vai até " + max + " s."
         : !dur ? "Lendo o vídeo…"
         : longo ? "O vídeo tem " + dur.toFixed(1).replace(".", ",") + " s e o limite é " + max + " s: serão usados " + r.usa.toFixed(1).replace(".", ",") + " s, de " + relogio(r.ini) + " a " + relogio(r.fim) + ". Ajuste o início e o fim abaixo."
-        : "Duração: " + dur.toFixed(1).replace(".", ",") + " s.";
+        : r.recortar ? "O vídeo tem " + dur.toFixed(1).replace(".", ",") + " s: serão usados " + r.usa.toFixed(1).replace(".", ",") + " s, de " + relogio(r.ini) + " a " + relogio(r.fim) + "."
+        : "Duração: " + dur.toFixed(1).replace(".", ",") + " s. Para usar só um pedaço, ajuste o início e o fim abaixo.";
       // tempo e custo, pelo que o servidor informou
       const s = temVideo && dur ? r.usa : max / 2, onde2 = onde.valor();
       const segundos = d => { const p = acao.por_segundo && acao.por_segundo[d]; return p ? p.fixo + p.cada * s : (acao.estimado_s || {})[d]; };

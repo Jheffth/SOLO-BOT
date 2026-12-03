@@ -76,8 +76,9 @@ fora (pede confirmação se algo já foi escolhido).
 - **Movimento (vídeo):** da Galeria, dos importados, do PC (botão ou arrastar e soltar) ou de um link do Instagram.
   A prévia toca sem som (o botão no canto liga o som) e mostra a duração. O que vem do PC ou do link entra antes nos
   Importados e é escolhido sozinho.
-- **Vídeo maior que o limite (30 s):** o modal avisa e mostra dois controles, início e fim, para escolher o trecho;
-  o Camarim recorta com o FFmpeg antes de enviar.
+- **Trecho do vídeo:** dois controles, início e fim, escolhem o pedaço que será usado (por exemplo, só os primeiros
+  5 s). Se o vídeo passa do limite de 30 s, o modal avisa e o trecho já vem limitado. O Camarim recorta com o FFmpeg
+  antes de enviar.
 - **PC / Nuvem** dentro do modal, começando no padrão da conta, com o tempo previsto e, na nuvem, o custo estimado
   (segundos de GPU pelo preço do `RENDER.md`, mais a espera antes de a GPU desligar).
 - **Gerar** só habilita com os dois espaços prontos. Depois do clique mostra "Enviando…"; quando o servidor aceita,
