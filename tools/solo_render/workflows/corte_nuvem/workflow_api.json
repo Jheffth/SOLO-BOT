@@ -1,0 +1,493 @@
+{
+  "1": {
+    "inputs": {
+      "unet_name": "minimax_h3_ref2va_bf16.safetensors",
+      "weight_dtype": "default"
+    },
+    "class_type": "UNETLoader",
+    "_meta": {
+      "title": "1) Modelo MiniMax H3 Ref2VA (referencia)",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.0"
+    }
+  },
+  "2": {
+    "inputs": {
+      "lora_name": "minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors",
+      "strength_model": 1.0,
+      "model": [
+        "1",
+        0
+      ]
+    },
+    "class_type": "LoraLoaderModelOnly",
+    "_meta": {
+      "title": "2) LoRA Turbo ref2v 4 passos",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.0"
+    }
+  },
+  "3": {
+    "inputs": {
+      "lora_name": "MysticXXX_MMH3-V5-ref2va.safetensors",
+      "strength_model": 0.8,
+      "model": [
+        "2",
+        0
+      ]
+    },
+    "class_type": "LoraLoaderModelOnly",
+    "_meta": {
+      "title": "3) LoRA Mystic XXX v5 Ref2VA (0.8)",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.0"
+    }
+  },
+  "4": {
+    "inputs": {
+      "clip_name": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+      "type": "minimax",
+      "device": "default"
+    },
+    "class_type": "CLIPLoader",
+    "_meta": {
+      "title": "Encoder de texto (Qwen3-VL 32B)",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.0"
+    }
+  },
+  "5": {
+    "inputs": {
+      "vae_name": "minimax_h3_video_vae_fp16.safetensors"
+    },
+    "class_type": "VAELoader",
+    "_meta": {
+      "title": "VAE de video",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.0"
+    }
+  },
+  "6": {
+    "inputs": {
+      "vae_name": "minimax_h3_audio_vae_fp32.safetensors"
+    },
+    "class_type": "VAELoader",
+    "_meta": {
+      "title": "VAE de audio",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.0"
+    }
+  },
+  "7": {
+    "inputs": {
+      "image": "__IMAGEM__"
+    },
+    "class_type": "LoadImage",
+    "_meta": {
+      "title": "IMAGEM: 1o quadro do trecho (ultimo quadro do video anterior / foto base no /animafoto)",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.0"
+    }
+  },
+  "8": {
+    "inputs": {
+      "upscale_method": "lanczos",
+      "width": 736,
+      "height": 1280,
+      "crop": "center",
+      "image": [
+        "7",
+        0
+      ]
+    },
+    "class_type": "ImageScale",
+    "_meta": {
+      "title": "Ajustar ao video 736x1280 (corte central, sem deformar)",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.0"
+    }
+  },
+  "9": {
+    "inputs": {
+      "prompt": [
+        "22",
+        0
+      ],
+      "width": 736,
+      "height": 1280,
+      "length": 136,
+      "ref_image_size": "match",
+      "clip": [
+        "4",
+        0
+      ],
+      "vae": [
+        "5",
+        0
+      ],
+      "audio_vae": [
+        "6",
+        0
+      ],
+      "ref_images.ref_image_0": [
+        "20",
+        0
+      ],
+      "ref_images.ref_image_1": [
+        "8",
+        0
+      ]
+    },
+    "class_type": "MiniMaxH3ReferenceToVideo",
+    "_meta": {
+      "title": "Ref2VA: <Picture 1> = rosto (REF1), <Picture 2> = 1o quadro (cena)",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.0"
+    }
+  },
+  "10": {
+    "inputs": {
+      "noise_seed": 123456
+    },
+    "class_type": "RandomNoise",
+    "_meta": {
+      "title": "RandomNoise",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.0"
+    }
+  },
+  "11": {
+    "inputs": {
+      "model": [
+        "3",
+        0
+      ],
+      "conditioning": [
+        "41",
+        0
+      ]
+    },
+    "class_type": "BasicGuider",
+    "_meta": {
+      "title": "Basic Guider",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.0"
+    }
+  },
+  "12": {
+    "inputs": {
+      "sampler_name": "res_multistep"
+    },
+    "class_type": "KSamplerSelect",
+    "_meta": {
+      "title": "KSamplerSelect",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.0"
+    }
+  },
+  "13": {
+    "inputs": {
+      "scheduler": "simple",
+      "steps": 4,
+      "denoise": 1.0,
+      "model": [
+        "3",
+        0
+      ]
+    },
+    "class_type": "BasicScheduler",
+    "_meta": {
+      "title": "Passos (4 com Turbo ref2v)",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.0"
+    }
+  },
+  "14": {
+    "inputs": {
+      "noise": [
+        "10",
+        0
+      ],
+      "guider": [
+        "11",
+        0
+      ],
+      "sampler": [
+        "12",
+        0
+      ],
+      "sigmas": [
+        "13",
+        0
+      ],
+      "latent_image": [
+        "41",
+        2
+      ]
+    },
+    "class_type": "SamplerCustomAdvanced",
+    "_meta": {
+      "title": "SamplerCustomAdvanced",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.0"
+    }
+  },
+  "15": {
+    "inputs": {
+      "samples": [
+        "14",
+        0
+      ],
+      "vae": [
+        "5",
+        0
+      ]
+    },
+    "class_type": "VAEDecode",
+    "_meta": {
+      "title": "VAE Decode",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.0"
+    }
+  },
+  "16": {
+    "inputs": {
+      "samples": [
+        "14",
+        0
+      ],
+      "vae": [
+        "6",
+        0
+      ]
+    },
+    "class_type": "VAEDecodeAudio",
+    "_meta": {
+      "title": "VAE Decode Audio",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.0"
+    }
+  },
+  "17": {
+    "inputs": {
+      "fps": 24.0,
+      "bit_depth": "auto",
+      "color_space": "sRGB",
+      "chroma_subsampling": "auto",
+      "codec": "none",
+      "images": [
+        "43",
+        0
+      ],
+      "audio": [
+        "43",
+        1
+      ]
+    },
+    "class_type": "CreateVideo",
+    "_meta": {
+      "title": "Create Video",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.0"
+    }
+  },
+  "18": {
+    "inputs": {
+      "filename_prefix": "solo_render/corte_nuvem",
+      "format": "mp4",
+      "format.codec": "h264",
+      "format.codec.encoding": "auto",
+      "codec": "auto",
+      "video": [
+        "17",
+        0
+      ]
+    },
+    "class_type": "SaveVideo",
+    "_meta": {
+      "title": "Save Video",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.0"
+    }
+  },
+  "20": {
+    "inputs": {
+      "image": "__REF1__"
+    },
+    "class_type": "LoadImage",
+    "_meta": {
+      "title": "REF1: foto base da modelo (identidade, <Picture 1>)",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.0"
+    }
+  },
+  "21": {
+    "inputs": {
+      "frame_idx": 0,
+      "positive": [
+        "9",
+        0
+      ],
+      "latent": [
+        "9",
+        1
+      ],
+      "vae": [
+        "5",
+        0
+      ],
+      "audio_vae": [
+        "6",
+        0
+      ],
+      "image": [
+        "8",
+        0
+      ]
+    },
+    "class_type": "MiniMaxH3AddGuide",
+    "_meta": {
+      "title": "Add Guide: IMAGEM fixada no quadro 0",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.0"
+    }
+  },
+  "22": {
+    "inputs": {
+      "string_a": "<Picture 1> shows the woman's face and identity only. <Picture 2> is the first frame: the whole video is one continuous shot that starts from <Picture 2> and keeps its scene, people, pose, camera, framing, lighting and background; never cut to <Picture 1> or copy its pose, body position, framing or background; only her face follows <Picture 1>.",
+      "string_b": "__POSITIVO__",
+      "delimiter": " "
+    },
+    "class_type": "StringConcatenate",
+    "_meta": {
+      "title": "Prompt: texto fixo de identidade + acao do servidor",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.0"
+    }
+  },
+  "31": {
+    "class_type": "ImageFromBatch",
+    "inputs": {
+      "image": [
+        "43",
+        0
+      ],
+      "batch_index": -1,
+      "length": 1
+    },
+    "_meta": {
+      "title": "Último quadro"
+    }
+  },
+  "32": {
+    "class_type": "SaveImage",
+    "inputs": {
+      "images": [
+        "31",
+        0
+      ],
+      "filename_prefix": "solo_render/corte_nuvem_ultimo"
+    },
+    "_meta": {
+      "title": "Último quadro em PNG (semente do trecho seguinte)"
+    }
+  },
+  "40": {
+    "class_type": "MiniMaxH3MotionContextLoadLatent",
+    "_meta": {
+      "title": "Latente do trecho anterior (0 = sem)"
+    },
+    "inputs": {
+      "latent_path": "solo_render_latente",
+      "clip_index": 0,
+      "stock_format": false,
+      "folder": "output"
+    }
+  },
+  "41": {
+    "class_type": "MiniMaxH3MotionContext",
+    "_meta": {
+      "title": "H3 Motion Context"
+    },
+    "inputs": {
+      "conditioning": [
+        "21",
+        0
+      ],
+      "vae": [
+        "5",
+        0
+      ],
+      "latent": [
+        "9",
+        1
+      ],
+      "context_length": "22",
+      "audio_context_length": 18,
+      "hold": "pinned",
+      "geiru_drop": false,
+      "sound_release": 12,
+      "context_latent": [
+        "40",
+        0
+      ],
+      "audio_vae": [
+        "6",
+        0
+      ]
+    }
+  },
+  "42": {
+    "class_type": "MiniMaxH3MotionContextSaveLatent",
+    "_meta": {
+      "title": "Latente deste trecho"
+    },
+    "inputs": {
+      "latent": [
+        "14",
+        0
+      ],
+      "filename_prefix": "solo_render_latente/clip",
+      "clip_index": 1,
+      "pin_frames": [
+        "41",
+        1
+      ],
+      "prompt": [
+        "22",
+        0
+      ],
+      "geiru_drop": [
+        "41",
+        3
+      ]
+    }
+  },
+  "43": {
+    "class_type": "MiniMaxH3MotionContextTrim",
+    "_meta": {
+      "title": "Corta a cabeça carregada"
+    },
+    "inputs": {
+      "images": [
+        "15",
+        0
+      ],
+      "trim_frames": [
+        "41",
+        1
+      ],
+      "audio": [
+        "16",
+        0
+      ],
+      "fps": 24.0,
+      "level_first_frame": true,
+      "match_tail": true,
+      "geiru_drop": [
+        "41",
+        3
+      ]
+    }
+  }
+}

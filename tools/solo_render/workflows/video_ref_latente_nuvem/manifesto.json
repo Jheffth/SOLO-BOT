@@ -1,0 +1,87 @@
+{
+  "id": "video_ref_latente_nuvem",
+  "nome": "Vídeo com o rosto travado e continuação em latente, qualidade estúdio na nuvem (MiniMax H3 Ref2VA bf16, 736x1280)",
+  "tipo": "video",
+  "comando": "/estender",
+  "origem": "video_ref + ComfyUI-H3-Motion-Context v0.8.0 (NikoDemon80, GPL-3.0, uso interno)",
+  "tempo_estimado_s": 90,
+  "limite_s": 2000,
+  "campos": [
+    {
+      "id": "imagem",
+      "rotulo": "1º quadro do trecho (último quadro do vídeo anterior; no /animafoto, a foto base)",
+      "tipo": "imagem",
+      "no": "7",
+      "entrada": "image",
+      "obrigatorio": true
+    },
+    {
+      "id": "ref1",
+      "rotulo": "Foto base da modelo (referência de rosto, <Picture 1>)",
+      "tipo": "imagem",
+      "no": "20",
+      "entrada": "image",
+      "obrigatorio": false,
+      "papel": "rosto da modelo"
+    },
+    {
+      "id": "positivo",
+      "rotulo": "Prompt de movimento",
+      "tipo": "texto",
+      "no": "22",
+      "entrada": "string_b",
+      "obrigatorio": true
+    },
+    {
+      "id": "duracao",
+      "rotulo": "Duração (s)",
+      "tipo": "duracao",
+      "no": "9",
+      "entrada": "length",
+      "padrao": 6,
+      "fps": 24,
+      "mais": 14,
+      "min": 3,
+      "max": 15
+    },
+    {
+      "id": "seed",
+      "rotulo": "Seed",
+      "tipo": "seed",
+      "no": "10",
+      "entrada": "noise_seed",
+      "padrao": "aleatoria"
+    },
+    {
+      "id": "latente_salvar",
+      "rotulo": "Número deste trecho (latente salvo)",
+      "tipo": "latente_salvar",
+      "no": "42",
+      "entrada": "clip_index"
+    },
+    {
+      "id": "latente_carregar",
+      "rotulo": "Trecho anterior a continuar (0 = sem latente)",
+      "tipo": "latente_carregar",
+      "no": "40",
+      "entrada": "clip_index",
+      "padrao": 0
+    }
+  ],
+  "saida": {
+    "no": "18",
+    "tipo": "video",
+    "ultimo_quadro": "32"
+  },
+  "latente": {
+    "repete_primeiro_quadro": false,
+    "arquivo": "solo_render_latente/clip_{:05d}.safetensors",
+    "aceita_de": ["corte_nuvem"]
+  },
+  "acoes": [
+    {"comando": "animafoto", "nome": "Animar", "icone": "animar", "descricao": "Anima a foto base, fazendo o que o texto diz.", "pede": {"base": "foto", "texto": "obrigatorio", "duracao": true}},
+    {"comando": "estender", "nome": "Estender", "icone": "estender", "descricao": "O vídeo base segue, fazendo o que o texto diz.", "pede": {"base": "video", "texto": "obrigatorio", "duracao": true}},
+    {"comando": "continuar", "nome": "Continuar", "icone": "continuar", "descricao": "O vídeo base segue; a IA decide o que acontece.", "pede": {"base": "video", "texto": "opcional", "duracao": true}},
+    {"comando": "corte", "nome": "Corte de câmera", "icone": "camera", "descricao": "A mesma cena, vista de outro ângulo.", "pede": {"base": "video", "texto": "opcional", "duracao": true}}
+  ]
+}

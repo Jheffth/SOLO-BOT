@@ -324,7 +324,7 @@ def _ajuda_hub(db: Session, conta: Conta) -> Resposta:
         "▸ `/estilo GTA V` — a foto anexa vira arte nesse estilo (mesma pessoa, roupa e pose)",
         "▸ `/comfymode` — Modo ComfyUI: prompts em inglês com negative prompt (`ligar`, `desligar`, `status`)",
         *(["▸ `/autorender` — `/promptmodelo` gera a foto · `/render` (`cancelar N`, `local N`) · `/destino local|nuvem`",
-           "▸ `/fotoedit ...` · `/removeroupa ...` · `/animafoto [8s] ...` · `/estender [8s] ...` · `/continuar` IA · `/corte` · `/danca[2]` · `/base` (`voltar`, `limpar`, vídeo) · `/video`"] if conta.admin else []),
+           "▸ `/fotoedit` · `/removeroupa` · `/animafoto [8s] ...` · `/estender [8s] ...` · `/continuar` IA · `/corte` · `/danca[2]` · `/hd` · `/base` (`voltar`, `limpar`, vídeo) · `/video`"] if conta.admin else []),
         "    _A opção *Sem sensualização* (prompts neutros) fica no painel do Solo Bot._",
     ])
     bloco("🔊 VOZ DAS RESPOSTAS", [
@@ -680,6 +680,9 @@ def atender_texto(db: Session, canal: str, origem: str, texto: str,
                               "movimento com o Wan Animate 2, que lê o vídeo direto. O fundo vem do texto: escreva o "
                               "cenário depois do comando (`/danca2 num estúdio com luz neon`) ou deixe vazio para manter "
                               "o da foto. Roda só na nuvem; `/danca2 8s ...` limita a duração.")
+    if cmd == "/hd":
+        from nucleo import fila_render
+        return Resposta().diz(fila_render.pedir_hd(db, conta, canal, resto))
     if cmd == "/destino":
         from nucleo import fila_render
         return Resposta().diz(fila_render.comando_destino(db, conta, resto))

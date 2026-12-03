@@ -106,7 +106,8 @@ def _item(p: Optional[RenderPedido]) -> Optional[dict]:
             "rascunho": p.canal == fila_render.RASCUNHO, "destino": fila_render._destino(p),
             "foto_id": p.base_id if p.comando in ("danca", "danca2") else None,        # a foto de quem dançou
             # só roda na nuvem (Dançar com Animate 2): "Refazer no PC" vira refazer com o Dançar comum (animate1)
-            "so_nuvem": fila_render.so_nuvem(p.workflow)}
+            # (a Versão HD também só roda na nuvem, mas não tem o que refazer no PC: fica fora)
+            "so_nuvem": fila_render.so_nuvem(p.workflow) and p.comando != fila_render.HD}
 
 
 def _estimativa(db: Session, conta: Conta, p: RenderPedido) -> Optional[int]:
@@ -437,7 +438,7 @@ async def workflow_livre(workflow: str, request: Request, destino: Destino = Que
     aviso = fila_render.pedir_workflow(db, conta, "bella", workflow, acao["tipo"], texto, duracao, anexo, _mime(request),
                                        com_base=bool(acao["pede"].get("base")), destino=destino)
     r = _resposta(db, conta, aviso, antes)
-    r["ok"] = bool(r["pedido"] and r["pedido"]["comando"] == fila_render.WORKFLOW_LIVRE)
+    r["ok"] = bool(r["pedido"] and r["pedido"]["comando"] in (fila_render.WORKFLOW_LIVRE, fila_render.HD))
     return r
 
 

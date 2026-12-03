@@ -16,6 +16,7 @@ Plano, custos e o que fazer quando o crédito acaba: RENDER.md, seção "Nuvem (
 import json
 import os
 import subprocess
+import threading
 import time
 from pathlib import Path
 
@@ -24,6 +25,9 @@ import modal
 AQUI = Path(__file__).resolve().parent
 APP = "solo-render-nuvem"
 GPU = "RTX-PRO-6000"
+# Onde a GPU liga: None = a Modal escolhe onde houver vaga (o arranque mais rápido e sem acréscimo de preço). Decisão do
+# Arquiteto em 02/12/2026. Fixar região custa 1,15x a 1,75x; no teste desse dia a RTX PRO 6000 subiu em "jp" e "au".
+REGIAO = None
 COMFY = "/opt/ComfyUI"
 PASTA_SAIDAS = "/saidas"
 DICIONARIO = "solo-render-tarefas"
@@ -164,7 +168,7 @@ def _avisos_da_imagem() -> list:
         return []
 
 
-@app.cls(image=imagem, gpu=GPU, volumes={"/models": modelos, PASTA_SAIDAS: saidas}, scaledown_window=ESPERA_FECHAR_S,
+@app.cls(image=imagem, gpu=GPU, region=REGIAO, volumes={"/models": modelos, PASTA_SAIDAS: saidas}, scaledown_window=ESPERA_FECHAR_S,
          timeout=LIMITE_PEDIDO_S, startup_timeout=1200, max_containers=1)
 class Executor:
     """Um ComfyUI por contêiner, um pedido por vez. Sem pedido por 2 min, a GPU desliga e para de cobrar."""
@@ -191,8 +195,26 @@ class Executor:
         except Exception:  # noqa: BLE001 — com arquivo aberto o reload é recusado; vale a visão que já existe
             pass
         frio, self.frio = self.frio, False
-        r = self.rodador.rodar(workflow_api, entradas or {}, limite_s, ao_estado)
-        r["tempos"] = {"arranque_comfy_s": self.arranque_s if frio else 0, "geracao_s": r.pop("segundos"), "frio": frio}
+        pico, parar = [0], threading.Event()
+
+        def medir():                           # pico de VRAM do pedido (o ComfyUI é outro processo: vale o nvidia-smi)
+            while not parar.is_set():
+                try:
+                    usado = subprocess.run(["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"],
+                                           capture_output=True, text=True, timeout=10).stdout.split()
+                    pico[0] = max(pico[0], int(usado[0]))
+                except Exception:  # noqa: BLE001 — a medida nunca atrapalha o pedido
+                    pass
+                parar.wait(1.0)
+
+        medidor = threading.Thread(target=medir, daemon=True)
+        medidor.start()
+        try:
+            r = self.rodador.rodar(workflow_api, entradas or {}, limite_s, ao_estado)
+        finally:
+            parar.set()
+        r["tempos"] = {"arranque_comfy_s": self.arranque_s if frio else 0, "geracao_s": r.pop("segundos"), "frio": frio,
+                       "vram_pico_gb": round(pico[0] / 1024, 1), "regiao": os.environ.get("MODAL_REGION", "")}
         return r
 
     @modal.method()
@@ -336,6 +358,39 @@ def baixar_do_hf(repo: str, arquivo: str, pasta: str, nome: str = "") -> dict:
     shutil.move(baixado, destino)
     modelos.commit()
     return {"arquivo": str(destino.relative_to("/models")), "bytes": destino.stat().st_size}
+
+
+@app.local_entrypoint()
+def servir_pasta(pasta: str):
+    """modal run app.py::servir_pasta --pasta C:\\...\\fila — testa ESTE app.py sem publicar (o app de produção não muda).
+    Atende os pedidos que o teste_estudio.py (--pasta-direta) grava na pasta: `<nome>.pedido.json` com o workflow e as
+    entradas; a resposta sai em `<nome>.resposta.json` e os arquivos em `<nome>/`. Termina quando aparece o arquivo `fim`.
+    A GPU fica ligada entre um pedido e outro (até ESPERA_FECHAR_S parada), como em produção."""
+    raiz = Path(pasta)
+    raiz.mkdir(parents=True, exist_ok=True)
+    executor = Executor()
+    print(f"servindo {raiz} (crie o arquivo 'fim' para parar)")
+    while not (raiz / "fim").exists():
+        for arq in sorted(raiz.glob("*.pedido.json")):
+            nome = arq.name[:-len(".pedido.json")]
+            try:
+                pedido = json.loads(arq.read_text(encoding="utf-8"))
+                entradas = {n: (raiz / f).read_bytes() for n, f in (pedido.get("entradas") or {}).items()}
+                r = executor.executar.remote(pedido["workflow"], entradas, int(pedido.get("limite_s") or 3600))
+                (raiz / nome).mkdir(exist_ok=True)
+                arquivos = {}
+                for n, saida in enumerate(r["saidas"]):
+                    (raiz / nome / f"{n}.bin").write_bytes(saida["bytes"])
+                    arquivos[saida["nome"]] = f"{nome}/{n}.bin"
+                resposta = {"estado": "pronto", "arquivos": arquivos, "outputs": r["outputs"], "tempos": r["tempos"],
+                            "avisos": r["avisos"]}
+            except Exception as e:  # noqa: BLE001 — o teste lê o motivo na resposta
+                resposta = {"estado": "erro", "erro": f"{type(e).__name__}: {e}"[:1500]}
+            (raiz / f"{nome}.resposta.tmp").write_text(json.dumps(resposta, ensure_ascii=False), encoding="utf-8")
+            (raiz / f"{nome}.resposta.tmp").replace(raiz / f"{nome}.resposta.json")
+            arq.unlink()
+            print(nome, resposta["estado"], resposta.get("tempos") or resposta.get("erro"))
+        time.sleep(1)
 
 
 @app.local_entrypoint()

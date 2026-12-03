@@ -777,10 +777,13 @@ def test_alinhar_quadro_leva_o_png_as_cores_do_video(tmp_path):
     with Image.open(io.BytesIO(video_util.alinhar_quadro(claro.getvalue(), b))) as img:
         alinhado = np.asarray(img.convert("RGB"), dtype=np.float32)
     assert np.abs(alinhado.mean((0, 1)) - quadro.mean((0, 1))).max() < 2
+    # PNG de outro tamanho (trecho gerado noutra resolução: a corrente mudou de executor, ou o vídeo veio com /base):
+    # é redimensionado para o tamanho do vídeo final, em vez de ser descartado
     pequeno = io.BytesIO()
-    Image.new("RGB", (100, 100)).save(pequeno, "PNG")
-    with pytest.raises(ErroComfy):
-        video_util.alinhar_quadro(pequeno.getvalue(), b)
+    Image.fromarray(quadro.astype(np.uint8)).resize((quadro.shape[1] // 2, quadro.shape[0] // 2)).save(pequeno, "PNG")
+    with Image.open(io.BytesIO(video_util.alinhar_quadro(pequeno.getvalue(), b))) as img:
+        assert img.size == (quadro.shape[1], quadro.shape[0])
+        assert np.abs(np.asarray(img.convert("RGB"), dtype=np.float32).mean((0, 1)) - quadro.mean((0, 1))).max() < 3
 
 
 def test_trecho_seguinte_parte_do_png_do_ultimo_quadro(tmp_path):

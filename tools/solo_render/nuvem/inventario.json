@@ -1,5 +1,5 @@
 {
-  "gerado_em": "2026-12-02T21:20:58",
+  "gerado_em": "2026-12-02T22:49:09",
   "comfyui": {
     "pasta": "C:\\JEFFERSON\\IA\\ComfyUI",
     "url": "https://github.com/comfyanonymous/ComfyUI.git",
@@ -8,7 +8,7 @@
   },
   "workflows": {
     "adicionar": {
-      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem\\tools\\solo_render\\workflows\\adicionar\\workflow_api.json",
+      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\tools\\solo_render\\workflows\\adicionar\\workflow_api.json",
       "classes": [
         "CLIPLoader",
         "ImageScale",
@@ -33,7 +33,7 @@
       ]
     },
     "cena": {
-      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem\\tools\\solo_render\\workflows\\cena\\workflow_api.json",
+      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\tools\\solo_render\\workflows\\cena\\workflow_api.json",
       "classes": [
         "CLIPLoader",
         "ImageScale",
@@ -56,8 +56,48 @@
         "vae/qwen_image_2.1_vae_bf16.safetensors"
       ]
     },
+    "corte_nuvem": {
+      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\tools\\solo_render\\workflows\\corte_nuvem\\workflow_api.json",
+      "classes": [
+        "BasicGuider",
+        "BasicScheduler",
+        "CLIPLoader",
+        "CreateVideo",
+        "ImageFromBatch",
+        "ImageScale",
+        "KSamplerSelect",
+        "LoadImage",
+        "LoraLoaderModelOnly",
+        "MiniMaxH3AddGuide",
+        "MiniMaxH3MotionContext",
+        "MiniMaxH3MotionContextLoadLatent",
+        "MiniMaxH3MotionContextSaveLatent",
+        "MiniMaxH3MotionContextTrim",
+        "MiniMaxH3ReferenceToVideo",
+        "RandomNoise",
+        "SamplerCustomAdvanced",
+        "SaveImage",
+        "SaveVideo",
+        "StringConcatenate",
+        "UNETLoader",
+        "VAEDecode",
+        "VAEDecodeAudio",
+        "VAELoader"
+      ],
+      "nos_personalizados": [
+        "ComfyUI-H3-Motion-Context"
+      ],
+      "modelos": [
+        "diffusion_models/minimax_h3_ref2va_bf16.safetensors",
+        "loras/MysticXXX_MMH3-V5-ref2va.safetensors",
+        "loras/minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors",
+        "text_encoders/qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+        "vae/minimax_h3_audio_vae_fp32.safetensors",
+        "vae/minimax_h3_video_vae_fp16.safetensors"
+      ]
+    },
     "corte_quadro": {
-      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem\\tools\\solo_render\\workflows\\corte_quadro\\workflow_api.json",
+      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\tools\\solo_render\\workflows\\corte_quadro\\workflow_api.json",
       "classes": [
         "CLIPLoader",
         "ImageScaleToTotalPixels",
@@ -83,7 +123,7 @@
       ]
     },
     "danca": {
-      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem\\tools\\solo_render\\workflows\\danca\\workflow_api.json",
+      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\tools\\solo_render\\workflows\\danca\\workflow_api.json",
       "classes": [
         "BlockifyMask",
         "CLIPVisionLoader",
@@ -142,7 +182,7 @@
       ]
     },
     "danca2": {
-      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem\\tools\\solo_render\\workflows\\danca2\\workflow_api.json",
+      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\tools\\solo_render\\workflows\\danca2\\workflow_api.json",
       "classes": [
         "BasicScheduler",
         "CLIPLoader",
@@ -188,7 +228,7 @@
       ]
     },
     "danca_nuvem": {
-      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem\\tools\\solo_render\\workflows\\danca_nuvem\\workflow_api.json",
+      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\tools\\solo_render\\workflows\\danca_nuvem\\workflow_api.json",
       "classes": [
         "BlockifyMask",
         "CLIPVisionLoader",
@@ -243,7 +283,7 @@
       ]
     },
     "edicao": {
-      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem\\tools\\solo_render\\workflows\\edicao\\workflow_api.json",
+      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\tools\\solo_render\\workflows\\edicao\\workflow_api.json",
       "classes": [
         "CLIPLoader",
         "KSampler",
@@ -266,7 +306,7 @@
       ]
     },
     "modelo": {
-      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem\\tools\\solo_render\\workflows\\modelo\\workflow_api.json",
+      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\tools\\solo_render\\workflows\\modelo\\workflow_api.json",
       "classes": [
         "CLIPLoader",
         "EmptyHunyuanImageLatent",
@@ -291,8 +331,27 @@
         "vae/qwen_image_2.1_vae_bf16.safetensors"
       ]
     },
+    "upscale_nuvem": {
+      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\tools\\solo_render\\workflows\\upscale_nuvem\\workflow_api.json",
+      "classes": [
+        "CreateVideo",
+        "GetVideoComponents",
+        "LoadVideo",
+        "SaveVideo",
+        "SeedVR2LoadDiTModel",
+        "SeedVR2LoadVAEModel",
+        "SeedVR2VideoUpscaler"
+      ],
+      "nos_personalizados": [
+        "ComfyUI-SeedVR2_VideoUpscaler"
+      ],
+      "modelos": [
+        "SEEDVR2/ema_vae_fp16.safetensors",
+        "SEEDVR2/seedvr2_ema_3b_fp8_e4m3fn.safetensors"
+      ]
+    },
     "video_mystic": {
-      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem\\tools\\solo_render\\workflows\\video_mystic\\workflow_api.json",
+      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\tools\\solo_render\\workflows\\video_mystic\\workflow_api.json",
       "classes": [
         "BasicGuider",
         "BasicScheduler",
@@ -324,7 +383,7 @@
       ]
     },
     "video_quadro_final": {
-      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem\\tools\\solo_render\\workflows\\video_quadro_final\\workflow_api.json",
+      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\tools\\solo_render\\workflows\\video_quadro_final\\workflow_api.json",
       "classes": [
         "BasicGuider",
         "BasicScheduler",
@@ -354,7 +413,7 @@
       ]
     },
     "video_ref": {
-      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem\\tools\\solo_render\\workflows\\video_ref\\workflow_api.json",
+      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\tools\\solo_render\\workflows\\video_ref\\workflow_api.json",
       "classes": [
         "BasicGuider",
         "BasicScheduler",
@@ -388,7 +447,7 @@
       ]
     },
     "video_ref_latente": {
-      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem\\tools\\solo_render\\workflows\\video_ref_latente\\workflow_api.json",
+      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\tools\\solo_render\\workflows\\video_ref_latente\\workflow_api.json",
       "classes": [
         "BasicGuider",
         "BasicScheduler",
@@ -425,6 +484,80 @@
         "text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
         "vae/minimax_h3_audio_vae_fp32.safetensors",
         "vae/minimax_h3_video_vae_int8_convrot.safetensors"
+      ]
+    },
+    "video_ref_latente_nuvem": {
+      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\tools\\solo_render\\workflows\\video_ref_latente_nuvem\\workflow_api.json",
+      "classes": [
+        "BasicGuider",
+        "BasicScheduler",
+        "CLIPLoader",
+        "CreateVideo",
+        "ImageFromBatch",
+        "ImageScale",
+        "KSamplerSelect",
+        "LoadImage",
+        "LoraLoaderModelOnly",
+        "MiniMaxH3AddGuide",
+        "MiniMaxH3MotionContext",
+        "MiniMaxH3MotionContextLoadLatent",
+        "MiniMaxH3MotionContextSaveLatent",
+        "MiniMaxH3MotionContextTrim",
+        "MiniMaxH3ReferenceToVideo",
+        "RandomNoise",
+        "SamplerCustomAdvanced",
+        "SaveImage",
+        "SaveVideo",
+        "StringConcatenate",
+        "UNETLoader",
+        "VAEDecode",
+        "VAEDecodeAudio",
+        "VAELoader"
+      ],
+      "nos_personalizados": [
+        "ComfyUI-H3-Motion-Context"
+      ],
+      "modelos": [
+        "diffusion_models/minimax_h3_ref2va_bf16.safetensors",
+        "loras/MysticXXX_MMH3-V5-ref2va.safetensors",
+        "loras/minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors",
+        "text_encoders/qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+        "vae/minimax_h3_audio_vae_fp32.safetensors",
+        "vae/minimax_h3_video_vae_fp16.safetensors"
+      ]
+    },
+    "video_ref_nuvem": {
+      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\tools\\solo_render\\workflows\\video_ref_nuvem\\workflow_api.json",
+      "classes": [
+        "BasicGuider",
+        "BasicScheduler",
+        "CLIPLoader",
+        "CreateVideo",
+        "ImageFromBatch",
+        "ImageScale",
+        "KSamplerSelect",
+        "LoadImage",
+        "LoraLoaderModelOnly",
+        "MiniMaxH3AddGuide",
+        "MiniMaxH3ReferenceToVideo",
+        "RandomNoise",
+        "SamplerCustomAdvanced",
+        "SaveImage",
+        "SaveVideo",
+        "StringConcatenate",
+        "UNETLoader",
+        "VAEDecode",
+        "VAEDecodeAudio",
+        "VAELoader"
+      ],
+      "nos_personalizados": [],
+      "modelos": [
+        "diffusion_models/minimax_h3_ref2va_bf16.safetensors",
+        "loras/MysticXXX_MMH3-V5-ref2va.safetensors",
+        "loras/minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors",
+        "text_encoders/qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+        "vae/minimax_h3_audio_vae_fp32.safetensors",
+        "vae/minimax_h3_video_vae_fp16.safetensors"
       ]
     }
   },
@@ -474,6 +607,22 @@
         "video_quadro_final"
       ],
       "origem": "workflow"
+    },
+    {
+      "caminho": "diffusion_models/minimax_h3_ref2va_bf16.safetensors",
+      "bytes": 66280487368,
+      "usado_por": [
+        "corte_nuvem",
+        "video_ref_latente_nuvem",
+        "video_ref_nuvem"
+      ],
+      "origem": "hugging face (só na nuvem)",
+      "so_nuvem": true,
+      "hf": {
+        "repo": "Comfy-Org/MiniMax-H3",
+        "arquivo": "diffusion_models/minimax_h3_ref2va_bf16.safetensors",
+        "licenca": "minimax-h3-community (fora da UE, do Reino Unido, da Coreia do Sul e dos EUA)"
+      }
     },
     {
       "caminho": "diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors",
@@ -542,8 +691,11 @@
       "caminho": "loras/minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors",
       "bytes": 1956193000,
       "usado_por": [
+        "corte_nuvem",
         "video_ref",
-        "video_ref_latente"
+        "video_ref_latente",
+        "video_ref_latente_nuvem",
+        "video_ref_nuvem"
       ],
       "origem": "workflow"
     },
@@ -551,8 +703,11 @@
       "caminho": "loras/MysticXXX_MMH3-V5-ref2va.safetensors",
       "bytes": 138339432,
       "usado_por": [
+        "corte_nuvem",
         "video_ref",
-        "video_ref_latente"
+        "video_ref_latente",
+        "video_ref_latente_nuvem",
+        "video_ref_nuvem"
       ],
       "origem": "workflow"
     },
@@ -614,6 +769,38 @@
       "origem": "workflow"
     },
     {
+      "caminho": "SEEDVR2/ema_vae_fp16.safetensors",
+      "bytes": 501324814,
+      "usado_por": [
+        "upscale_nuvem"
+      ],
+      "origem": "workflow"
+    },
+    {
+      "caminho": "SEEDVR2/seedvr2_ema_3b_fp8_e4m3fn.safetensors",
+      "bytes": 3391544696,
+      "usado_por": [
+        "upscale_nuvem"
+      ],
+      "origem": "workflow"
+    },
+    {
+      "caminho": "text_encoders/qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+      "bytes": 27141342152,
+      "usado_por": [
+        "corte_nuvem",
+        "video_ref_latente_nuvem",
+        "video_ref_nuvem"
+      ],
+      "origem": "hugging face (só na nuvem)",
+      "so_nuvem": true,
+      "hf": {
+        "repo": "Comfy-Org/MiniMax-H3",
+        "arquivo": "text_encoders/qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+        "licenca": "apache-2.0 (Qwen3-VL-32B)"
+      }
+    },
+    {
       "caminho": "text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
       "bytes": 15687142551,
       "usado_por": [
@@ -671,12 +858,31 @@
       "caminho": "vae/minimax_h3_audio_vae_fp32.safetensors",
       "bytes": 605254808,
       "usado_por": [
+        "corte_nuvem",
         "video_mystic",
         "video_quadro_final",
         "video_ref",
-        "video_ref_latente"
+        "video_ref_latente",
+        "video_ref_latente_nuvem",
+        "video_ref_nuvem"
       ],
       "origem": "workflow"
+    },
+    {
+      "caminho": "vae/minimax_h3_video_vae_fp16.safetensors",
+      "bytes": 5207808496,
+      "usado_por": [
+        "corte_nuvem",
+        "video_ref_latente_nuvem",
+        "video_ref_nuvem"
+      ],
+      "origem": "hugging face (só na nuvem)",
+      "so_nuvem": true,
+      "hf": {
+        "repo": "Comfy-Org/MiniMax-H3",
+        "arquivo": "vae/minimax_h3_video_vae_fp16.safetensors",
+        "licenca": "minimax-h3-community (fora da UE, do Reino Unido, da Coreia do Sul e dos EUA)"
+      }
     },
     {
       "caminho": "vae/minimax_h3_video_vae_int8_convrot.safetensors",
@@ -804,14 +1010,6 @@
       "bytes": 630695648
     },
     {
-      "caminho": "SEEDVR2/ema_vae_fp16.safetensors",
-      "bytes": 501324814
-    },
-    {
-      "caminho": "SEEDVR2/seedvr2_ema_3b_fp8_e4m3fn.safetensors",
-      "bytes": 3391544696
-    },
-    {
       "caminho": "upscale_models/RealESRGAN_x4plus.pth",
       "bytes": 67040989
     }
@@ -876,7 +1074,9 @@
       "requirements": false,
       "sem_git": false,
       "usado_por": [
-        "video_ref_latente"
+        "corte_nuvem",
+        "video_ref_latente",
+        "video_ref_latente_nuvem"
       ]
     },
     {
@@ -937,7 +1137,9 @@
       "alterado_localmente": false,
       "requirements": true,
       "sem_git": false,
-      "usado_por": []
+      "usado_por": [
+        "upscale_nuvem"
+      ]
     },
     {
       "pasta": "ComfyUI-VideoHelperSuite",
@@ -1224,8 +1426,8 @@
     "yarl": "1.25.1",
     "zipp": "4.1.2"
   },
-  "total_bytes": 163960128362,
-  "total_gb": 152.7,
-  "so_nuvem_gb": 37.05,
+  "total_bytes": 266482635888,
+  "total_gb": 248.18,
+  "so_nuvem_gb": 128.9,
   "pasta_models_gb": 163.78
 }

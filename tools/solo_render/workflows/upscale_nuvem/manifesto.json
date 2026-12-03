@@ -1,0 +1,48 @@
+{
+  "id": "upscale_nuvem",
+  "nome": "Versão HD: o vídeo inteiro em 1080 de largura (SeedVR2 3B), só na nuvem",
+  "tipo": "video",
+  "comando": "/hd",
+  "origem": "upscale_seedvr2_video.json do ComfyUI do PC (ComfyUI-SeedVR2_VideoUpscaler), sem a troca de blocos",
+  "so_nuvem": true,
+  "tempo_estimado_s": 600,
+  "limite_s": 7200,
+  "acertar_cor": false,
+  "campos": [
+    {
+      "id": "video",
+      "rotulo": "Vídeo base inteiro (já emendado)",
+      "tipo": "video_base",
+      "no": "1",
+      "entrada": "file",
+      "obrigatorio": true
+    },
+    {
+      "id": "seed",
+      "rotulo": "Seed",
+      "tipo": "seed",
+      "no": "5",
+      "entrada": "seed",
+      "padrao": 42
+    }
+  ],
+  "saida": {
+    "no": "7",
+    "tipo": "video"
+  },
+  "acoes": [
+    {
+      "comando": "hd",
+      "nome": "Versão HD",
+      "icone": "hd",
+      "descricao": "O vídeo base inteiro em 1080 de largura (SeedVR2). O vídeo original não muda.",
+      "pede": {
+        "base": "video",
+        "video": false,
+        "foto": false,
+        "texto": "nao",
+        "duracao": false
+      }
+    }
+  ]
+}

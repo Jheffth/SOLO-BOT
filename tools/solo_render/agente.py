@@ -357,6 +357,11 @@ class Agente:
             elif wf.precisa_de_base():
                 foto_base = self._baixar_base(pid)
                 valores["imagem"] = self._enviar_base(pid, foto_base)
+            elif wf.campo_do_tipo("video_base"):     # o vídeo base inteiro entra no workflow (a Versão HD)
+                video_base = self._video_local(pedido.get("base_id")) or self._baixar_base(pid)
+                if video_base[4:8] != b"ftyp":
+                    raise ErroComfy("a base deste pedido não é um vídeo .mp4")
+                valores[wf.campo_do_tipo("video_base")] = self.comfy.enviar_imagem(video_base, f"base_{pid}.mp4")
             # continuação em latente: o trecho novo salva o próprio latente; o /estender continua do latente do base
             com_latente = False
             salvar, carregar = wf.campo_do_tipo("latente_salvar"), wf.campo_do_tipo("latente_carregar")
@@ -447,10 +452,21 @@ class Agente:
                 return local
         return self._latente_do_servidor(base_id, workflow, wf, pedido or {})
 
+    @staticmethod
+    def _mesmo_latente(do_base, workflow: str, wf=None) -> bool:
+        """O latente do trecho base serve a este workflow? Só o do MESMO workflow, ou o de um que o manifesto declara
+        em `latente.aceita_de` (mesmo modelo e mesma resolução: o trecho do corte e a continuação dele). Um latente de
+        outro modelo ou de outra resolução (PC × nuvem) nunca serve: o trecho nasce do último quadro em PNG."""
+        if not do_base or not workflow:
+            return False
+        aceitos = ((wf.manifesto.get("latente") or {}).get("aceita_de") or []) if wf else []
+        return do_base == workflow or do_base in aceitos
+
     def _latente_do_servidor(self, base_id, workflow: str, wf, pedido: dict) -> int:
         modelo = ((wf.manifesto.get("latente") or {}).get("arquivo") if wf else None)
         baixar = getattr(self.bot, "baixar_latente", None)
-        if not (modelo and baixar and pedido.get("base_latente") and pedido.get("base_workflow") == workflow):
+        if not (modelo and baixar and pedido.get("base_latente")
+                and self._mesmo_latente(pedido.get("base_workflow"), workflow, wf)):
             return 0
         try:
             st, dados = baixar(pedido["id"])
@@ -521,7 +537,8 @@ class Agente:
         try:
             for meta in sorted(Path(self.cfg["pasta_resultados"]).glob(f"*/render_{int(base_id)}.json")):
                 dados = json.loads(meta.read_text(encoding="utf-8"))
-                if dados.get("workflow") == workflow and int((dados.get("valores") or {}).get("latente") or 0) == int(base_id):
+                if (self._mesmo_latente(dados.get("workflow"), workflow, wf)
+                        and int((dados.get("valores") or {}).get("latente") or 0) == int(base_id)):
                     return int(base_id)
         except (OSError, ValueError, TypeError):
             log.warning("Não consegui ler a cópia local do pedido #%s", base_id, exc_info=True)

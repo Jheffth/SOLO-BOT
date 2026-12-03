@@ -93,15 +93,79 @@ WORKFLOW_NA_NUVEM = {"danca": "danca_nuvem"}
 _WORKFLOW_NO_PC = {nuvem: pc for pc, nuvem in WORKFLOW_NA_NUVEM.items()}
 
 
-def workflow_do_destino(workflow: Optional[str], destino: Optional[str]) -> Optional[str]:
-    """O workflow que roda em `destino`: a variante da nuvem na nuvem, o original no PC. Os outros não mudam."""
-    return (WORKFLOW_NA_NUVEM if destino == "nuvem" else _WORKFLOW_NO_PC).get(workflow, workflow)
+# Qualidade estúdio na nuvem (RENDER.md, "Qualidade estúdio na nuvem"): os vídeos com o H3 completo (bf16) e mais
+# resolução, que só cabem nos 96 GB. Diferente da dancinha, o resultado NÃO é o mesmo do PC: por isso a troca só vale com
+# a chave RENDER_NUVEM_ESTUDIO ligada (desligada por padrão). O trecho do /corte tem a própria variante.
+ESTUDIO_NA_NUVEM = {"video_ref": "video_ref_nuvem", "video_ref_latente": "video_ref_latente_nuvem"}
+CORTE_NA_NUVEM = "corte_nuvem"
+_ESTUDIO_NO_PC = {nuvem: pc for pc, nuvem in ESTUDIO_NA_NUVEM.items()}
+VARIANTES_ESTUDIO = frozenset(ESTUDIO_NA_NUVEM.values()) | {CORTE_NA_NUVEM}
+
+
+def estudio_na_nuvem() -> bool:
+    """A chave RENDER_NUVEM_ESTUDIO: os vídeos pedidos na nuvem usam as variantes de qualidade estúdio?"""
+    return bool(getattr(config, "RENDER_NUVEM_ESTUDIO", False))
+
+
+def variantes_da_nuvem() -> frozenset:
+    """Todas as pastas de workflow que são variante da nuvem de outro: nunca viram botão nem ação própria."""
+    return frozenset(WORKFLOW_NA_NUVEM.values()) | VARIANTES_ESTUDIO
+
+
+def _video_do_pc() -> str:
+    """O workflow de vídeo do PC para onde volta um trecho de corte da nuvem."""
+    return config.RENDER_VIDEO_WORKFLOW if config.RENDER_VIDEO_WORKFLOW in ESTUDIO_NA_NUVEM else "video_ref"
+
+
+def workflow_do_destino(workflow: Optional[str], destino: Optional[str], comando: Optional[str] = None,
+                        estudio: Optional[bool] = None) -> Optional[str]:
+    """O workflow que roda em `destino`: a variante da nuvem na nuvem, o original no PC. Os outros não mudam.
+    As variantes de qualidade estúdio só entram com a chave ligada (`estudio` força um lado, para a corrente que já
+    começou); o `comando` separa o trecho do /corte, que tem a própria variante."""
+    if destino == "nuvem":
+        if workflow in ESTUDIO_NA_NUVEM and (estudio_na_nuvem() if estudio is None else estudio):
+            return CORTE_NA_NUVEM if comando == "corte" else ESTUDIO_NA_NUVEM[workflow]
+        return WORKFLOW_NA_NUVEM.get(workflow, workflow)
+    if workflow == CORTE_NA_NUVEM:
+        return _video_do_pc()
+    return _ESTUDIO_NO_PC.get(workflow) or _WORKFLOW_NO_PC.get(workflow, workflow)
+
+
+def _seguir_corrente(p, base) -> None:
+    """Uma corrente continua no workflow em que começou. Na nuvem, o trecho novo de um vídeo que nasceu nas variantes de
+    qualidade estúdio segue nelas, e o de um vídeo que nasceu no workflow do PC (512x896) segue nele, mesmo que a chave
+    tenha mudado no meio: latente, resolução e modelo continuam os mesmos. Quando o executor muda (PC ↔ nuvem), o
+    pedido já está no workflow do executor novo; como ele é outro, o agente não carrega o latente e o trecho nasce do
+    último quadro em PNG (redimensionado pelo próprio workflow)."""
+    if p.comando not in ("estender", "continuar", "corte") or _destino(p) != "nuvem" or _destino(base) != "nuvem":
+        return
+    do_pc = workflow_do_destino(p.workflow, "local")
+    if do_pc not in ESTUDIO_NA_NUVEM:
+        return
+    if base.workflow in VARIANTES_ESTUDIO:
+        p.workflow = workflow_do_destino(do_pc, "nuvem", p.comando, estudio=True)
+    elif base.workflow in ESTUDIO_NA_NUVEM:
+        p.workflow = workflow_do_destino(do_pc, "nuvem", p.comando, estudio=False)
+
+
+def trava_o_rosto(workflow: Optional[str]) -> bool:
+    """Workflows que recebem a foto do rosto da modelo como ref1: o video_ref e as variantes dele."""
+    return (workflow or "").startswith("video_ref") or workflow == CORTE_NA_NUVEM
 
 
 # Workflows que só rodam na nuvem (o manifesto traz "so_nuvem": true): o modelo não cabe nem existe no PC. O pedido vai
 # para a nuvem mesmo com o padrão da conta em "local" ou com "local" no texto, e `/render local N` é recusado.
-SO_NUVEM_FIXO = ("danca2",)            # vale mesmo se a pasta dos manifestos não estiver à mão
+HD_WORKFLOW = "upscale_nuvem"          # a Versão HD (/hd): SeedVR2 no vídeo já emendado
+SO_NUVEM_FIXO = ("danca2", HD_WORKFLOW)            # vale mesmo se a pasta dos manifestos não estiver à mão
 SO_NUVEM_AVISO = "O Dançar com Animate 2 roda só na nuvem."
+HD_AVISO = "A Versão HD roda só na nuvem."
+
+
+def aviso_so_nuvem(workflow: Optional[str]) -> str:
+    """A frase que explica por que este workflow só roda na nuvem ("" se ele roda nos dois)."""
+    if not so_nuvem(workflow):
+        return ""
+    return HD_AVISO if workflow == HD_WORKFLOW else SO_NUVEM_AVISO
 
 
 @functools.lru_cache(maxsize=1)
@@ -156,7 +220,7 @@ def _por_destino(mapper, connection, pedido):      # noqa: ARG001 — assinatura
         pedido.destino = escolhido if escolhido in DESTINOS else "local"
     if so_nuvem(pedido.workflow):                  # só existe na nuvem: nem o padrão da conta nem "local" mudam isso
         pedido.destino = "nuvem"
-    pedido.workflow = workflow_do_destino(pedido.workflow, pedido.destino)
+    pedido.workflow = workflow_do_destino(pedido.workflow, pedido.destino, pedido.comando)
 
 
 def _destino(p) -> str:
@@ -388,7 +452,8 @@ def reservar(db: Session, destino: str = "local") -> Optional[RenderPedido]:
                 continue
             p.base_id = base.id
             p.modelo_id = base.modelo_id
-            if p.comando in COM_ROSTO and (p.workflow or "").startswith("video_ref"):   # video_ref e variantes
+            _seguir_corrente(p, base)
+            if p.comando in COM_ROSTO and trava_o_rosto(p.workflow):   # video_ref e variantes
                 _por_rosto(db, p, base)
         p.status, p.progresso = "rodando", 0
         p.reservado_ate = agora + timedelta(minutes=config.RENDER_RESERVA_MINUTOS)
@@ -563,6 +628,9 @@ def _avisar_pronto(db: Session, p: RenderPedido, midia: dict) -> bool:
     if p.comando == WORKFLOW_LIVRE:
         texto = (f"🎬 Vídeo pronto: *{titulo}*. Ele é o vídeo base." if (p.tipo or "imagem") == "video"
                  else f"📸 Imagem pronta: *{titulo}*. Ela é a foto base.")
+    if p.comando == HD:
+        texto = (f"✨ Versão HD pronta ({_total(p)} s): *{titulo}*. O vídeo base continua sendo o original: "
+                 "`/continuar` e `/estender` seguem dele.")
     if _destino(p) == "nuvem":
         texto += " ☁️ _Feito na nuvem._"
     return _entregar(db, p, texto, {**midia, "legenda": titulo[:100]})
@@ -579,6 +647,9 @@ def _avisar_erro(db: Session, p: RenderPedido) -> bool:
     if so_nuvem(p.workflow):          # no PC só existe o Animate 1: a oferta é refazer com ele, mesma foto e mesmo vídeo
         refazer = (f" O pedido ficou guardado: refaça no PC com o `/danca` (Animate 1), com a mesma foto e o mesmo "
                    f"vídeo: `/render danca {p.id}`.")
+    if p.comando == HD:               # só existe na nuvem: não há o que refazer no PC, e o vídeo original continua lá
+        return _entregar(db, p, f"⚠️ Não consegui fazer a versão HD de *{titulo}* na nuvem: {p.erro or 'erro desconhecido'}. "
+                                f"O vídeo original continua guardado; tente de novo com `/hd {p.base_id}`.")
     if p.comando in EDICOES:
         oque = {"fotoedit": "a edição", "removeroupa": "a edição", "addperson": "a pessoa nova",
                 "quadro_pessoa": "a pessoa no último quadro", "entrada": "a entrada da pessoa", "danca": "a dancinha", "danca2": "a dancinha (Animate 2)",
@@ -616,12 +687,14 @@ def mudar_destino(db: Session, conta: Conta, destino: str, alvo: str) -> str:
         return f"O pedido #{p.id} já terminou ({_ROTULOS.get(p.status, p.status)}): só dá para mudar um da fila ou com erro."
     if p.workflow in ENVIADOS + ("models", "quadro"):
         return f"O pedido #{p.id} não passa pelo ComfyUI."
+    if destino == "local" and p.workflow == HD_WORKFLOW:
+        return f"☁️ {HD_AVISO} O pedido #{p.id} não tem como rodar no PC; quando a nuvem voltar, peça de novo com `/hd`."
     if destino == "local" and so_nuvem(p.workflow):
         return (f"☁️ {SO_NUVEM_AVISO} Para refazer o pedido #{p.id} no PC com o `/danca` (Animate 1), com a mesma foto e "
                 f"o mesmo vídeo: `/render danca {p.id}`.")
     voltou = p.status == "erro"
     p.destino, p.status, p.erro, p.reservado_ate, p.progresso = destino, "pendente", None, None, 0
-    p.workflow = workflow_do_destino(p.workflow, destino)
+    p.workflow = workflow_do_destino(p.workflow, destino, p.comando)
     if voltou:
         p.tentativas = 0
     db.commit()
@@ -1542,6 +1615,47 @@ DANCA_MAX_S = 30
 WORKFLOW_LIVRE = "workflow"
 
 
+HD = "hd"                        # comando do pedido da Versão HD
+
+
+def pedir_hd(db: Session, conta: Conta, canal: Optional[str], alvo: str = "") -> str:
+    """/hd [N]: a Versão HD (SeedVR2, 1080 de largura) do vídeo base, ou do vídeo do pedido N. Roda SEMPRE na nuvem e é
+    aplicada no vídeo inteiro, já emendado, nunca trecho por trecho. O resultado é um vídeo avulso: não vira o vídeo
+    base, para o `/continuar` seguir do original (um trecho novo emendado num vídeo de 1080 perderia a nitidez)."""
+    if not conta.admin:
+        return "🔒 A sessão de edição do ComfyUI é só do Arquiteto, por enquanto."
+    alvo = (alvo or "").strip().lstrip("#")
+    destino, resto = separar_destino(alvo)
+    if destino:
+        alvo = resto.lstrip("#")
+    if destino == "local":
+        return f"☁️ {HD_AVISO} No PC o SeedVR2 nesse tamanho não cabe na memória."
+    if alvo and not alvo.isdigit():
+        return "✨ Use `/hd` (o vídeo base atual) ou `/hd 12` (o vídeo do pedido 12)."
+    video = db.get(RenderPedido, int(alvo)) if alvo else video_base_atual(db, conta)
+    if alvo and not (video and video.conta_id == conta.id and (video.tipo or "imagem") == "video" and video.status == "pronto"):
+        return "✨ Não achei esse vídeo pronto na sua conta."
+    if not video:
+        return "✨ Não há vídeo para a versão HD. Gere um com `/animafoto ...`."
+    if video.comando == HD:
+        return f"✨ O vídeo #{video.id} já é uma versão HD."
+    if not caminho(video):
+        return f"✨ O arquivo do vídeo #{video.id} já saiu do servidor."
+    if db.query(RenderPedido.id).filter(RenderPedido.conta_id == conta.id, RenderPedido.comando == HD,
+                                        RenderPedido.base_id == video.id, RenderPedido.status.in_(ESTADOS_ABERTOS)).first():
+        return f"✨ A versão HD do vídeo #{video.id} já está na fila."
+    p = RenderPedido(conta_id=conta.id, workflow=HD_WORKFLOW, comando=HD, tipo="video", prompt_solo_id="",
+                     usuario_solo_id="", titulo=("HD: " + (video.titulo or f"vídeo #{video.id}"))[:120], positivo="",
+                     video_total=_total(video) or None, base_id=video.id, modelo_id=video.modelo_id,
+                     canal=(canal or None) and canal[:16], seguinte=AVULSO, destino="nuvem")
+    db.add(p)
+    db.commit()
+    na_frente = db.query(RenderPedido).filter(RenderPedido.status.in_(ESTADOS_ABERTOS), RenderPedido.id < p.id).count()
+    fila = f" ({na_frente} na frente)" if na_frente else ""
+    return (f"✨ Versão HD `#{p.id}` do vídeo #{video.id} ({_total(video)} s) na fila{fila}, na nuvem. O vídeo original "
+            "não muda.")
+
+
 def pedir_workflow(db: Session, conta: Conta, canal: Optional[str], workflow: str, tipo: str, texto: str = "",
                    duracao: Optional[int] = None, ref: Optional[bytes] = None, mime: str = "",
                    com_base: bool = True, destino: Optional[str] = None) -> str:
@@ -1549,6 +1663,8 @@ def pedir_workflow(db: Session, conta: Conta, canal: Optional[str], workflow: st
         return "🔒 A sessão de edição do ComfyUI é só do Arquiteto, por enquanto."
     if not re.fullmatch(r"[a-z0-9_]{1,40}", workflow or ""):
         return "⚠️ Não conheço esse workflow."
+    if workflow == HD_WORKFLOW:               # o botão "Versão HD" do Camarim: o mesmo que o /hd
+        return pedir_hd(db, conta, canal, "local" if destino == "local" else "")
     texto = re.sub(r"\s+", " ", texto or "").strip()
     if _tem_termo_de_menor(texto):
         return "🚫 Não faço isso: o pedido tem termos que sugerem menor de idade."

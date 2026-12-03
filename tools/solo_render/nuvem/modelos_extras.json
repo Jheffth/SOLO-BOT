@@ -31,6 +31,27 @@
       "repo": "Comfy-Org/Wan-Animate-2",
       "arquivo": "text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors",
       "licenca": "apache-2.0"
+    },
+    {
+      "caminho": "diffusion_models/minimax_h3_ref2va_bf16.safetensors",
+      "bytes": 66280487368,
+      "repo": "Comfy-Org/MiniMax-H3",
+      "arquivo": "diffusion_models/minimax_h3_ref2va_bf16.safetensors",
+      "licenca": "minimax-h3-community (fora da UE, do Reino Unido, da Coreia do Sul e dos EUA)"
+    },
+    {
+      "caminho": "text_encoders/qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+      "bytes": 27141342152,
+      "repo": "Comfy-Org/MiniMax-H3",
+      "arquivo": "text_encoders/qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+      "licenca": "apache-2.0 (Qwen3-VL-32B)"
+    },
+    {
+      "caminho": "vae/minimax_h3_video_vae_fp16.safetensors",
+      "bytes": 5207808496,
+      "repo": "Comfy-Org/MiniMax-H3",
+      "arquivo": "vae/minimax_h3_video_vae_fp16.safetensors",
+      "licenca": "minimax-h3-community (fora da UE, do Reino Unido, da Coreia do Sul e dos EUA)"
     }
   ]
 }

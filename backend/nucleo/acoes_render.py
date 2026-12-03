@@ -107,7 +107,7 @@ def _estimativa(db: Session, conta: Conta, comando: str, m: dict, todos: dict) -
         declarado = m.get("tempo_estimado_s")
         return {"local": None, "nuvem": _media(db, conta, comando, "nuvem") or (int(declarado) if declarado else None)}
     for destino in fila_render.DESTINOS:
-        do_destino = todos.get(fila_render.workflow_do_destino(m["id"], destino), m)
+        do_destino = todos.get(fila_render.workflow_do_destino(m["id"], destino, comando), m)
         declarado = do_destino.get("tempo_estimado_s") if (destino == "local" or do_destino is not m) else None
         saida[destino] = _media(db, conta, comando, destino) or (int(declarado) if declarado else None)
     return saida
@@ -116,7 +116,7 @@ def _estimativa(db: Session, conta: Conta, comando: str, m: dict, todos: dict) -
 def listar(db: Session, conta: Conta) -> list:
     """As ações que o Camarim pode oferecer agora, na ordem dos workflows."""
     todos = {m["id"]: m for m in manifestos()}
-    variantes = set(fila_render.WORKFLOW_NA_NUVEM.values())
+    variantes = fila_render.variantes_da_nuvem()
     de_prompt = set(fila_render.WORKFLOWS.values())
     saida, vistos = [], set()
     for m in todos.values():
@@ -150,7 +150,7 @@ def listar(db: Session, conta: Conta) -> list:
                           "tipo": m.get("tipo") or "imagem", "pede": pede, "duracao": _duracao(m) if pede.get("duracao") else None,
                           # só na nuvem: a tela trava o seletor PC/Nuvem em Nuvem e explica por quê
                           "so_nuvem": fila_render.so_nuvem(m["id"]),
-                          "so_nuvem_dica": fila_render.SO_NUVEM_AVISO if fila_render.so_nuvem(m["id"]) else "",
+                          "so_nuvem_dica": fila_render.aviso_so_nuvem(m["id"]),
                           "estimado_s": _estimativa(db, conta, comando if conhecido else "workflow", m, todos),
                           "por_segundo": {d: {"fixo": v[0], "cada": v[1]} for d, v in POR_SEGUNDO.get(comando, {}).items()} or None,
                           "custo": CUSTO})
@@ -160,7 +160,7 @@ def listar(db: Session, conta: Conta) -> list:
 def do_workflow(workflow: str) -> Optional[dict]:
     """A ação "workflow" (genérica) de um workflow, ou None se ele não é oferecido assim."""
     m = next((x for x in manifestos() if x["id"] == workflow), None)
-    if not m or m["id"] in fila_render.WORKFLOW_NA_NUVEM.values() or m["id"] in INTERNOS + VIDEO \
+    if not m or m["id"] in fila_render.variantes_da_nuvem() or m["id"] in INTERNOS + VIDEO \
             or m["id"] in fila_render.WORKFLOWS.values() or any(v[0] == m["id"] for v in fila_render.EDICOES.values()):
         return None
     bloco = (m.get("acoes") or [None])[0] if isinstance(m.get("acoes"), list) else None

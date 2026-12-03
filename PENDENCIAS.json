@@ -455,6 +455,16 @@
       "status": "aguardando",
       "resultado": "Feito em 02/12/2026 (branch danca2): modelos baixados do Hugging Face direto para o volume (wan_animate_2_bf16 30,5 GB, umt5_xxl_fp8_e4m3fn_scaled 6,3 GB, Wan2_1_VAE_bf16 0,24 GB; Apache 2.0); workflow, manifesto (so_nuvem) e INFO; pedido sempre na nuvem, /render local N recusado, /render danca N refaz com o Animate 1 no PC; texto estruturado pela IA do /continuar com o filtro de conteúdo; /danca2 no bot e Dançar (Animate 2) no Camarim; testes automatizados. Teste real na nuvem com a mesma foto e o mesmo vídeo de 5 s: Animate 1 em 90 s (~US$ 0,09), Animate 2 em 449 s (~US$ 0,42), com rosto e roupa muito melhores, mas no enquadramento da foto e com o fundo da foto só em parte trocado pelo texto.",
       "falta": "Push, deploy e um pedido de ponta a ponta pelo bot e pelo Camarim; repetir o comparativo com uma foto de corpo inteiro; decidir se vale uma opção 480p (cerca de 3x mais rápida) para prévias; SeedVR2 no final e SCAIL-2 para dança em dupla."
+    },
+    {
+      "id": 46,
+      "grupo": "Solo Render na nuvem",
+      "titulo": "Qualidade estúdio na nuvem (H3 completo, 736x1280) e Versão HD (/hd)",
+      "descricao": "Variantes video_ref_nuvem, video_ref_latente_nuvem e corte_nuvem (MiniMax H3 Ref2VA bf16, Qwen3-VL int8, VAE fp16, 736x1280, turbo de 4 passos), ligadas pela chave RENDER_NUVEM_ESTUDIO (desligada por padrão). Regra da corrente: continua no workflow em que começou; ao mudar de executor, o trecho nasce do último quadro em PNG. Versão HD: workflow upscale_nuvem (SeedVR2, 1080 de largura, vídeo já emendado), comando /hd e botão Versão HD no Camarim, só na nuvem. Detalhes: RENDER.md, seção Qualidade estúdio na nuvem, e tools/solo_render/workflows/video_ref_nuvem/INFO.md.",
+      "responsavel": "Claude Code",
+      "status": "aguardando",
+      "resultado": "Feito em 02/12/2026 (branch estudio-nuvem): modelos só no volume da Modal (91,9 GiB novos); variantes, chave, regra da corrente, /hd e testes automatizados. Teste real na nuvem (mesma foto, prompt e seed, 6 s): int8 512x896 em 71,5 s com a GPU fria; bf16 512x896 em 103,9 s; bf16 736x1280 turbo 4 em ~98 s (~US$ 0,09 por trecho); turbo 8 em 127,8 s; 20 passos em 282,9 s. Corrente de 4 trechos em latente: mesmo rosto e cor estável, ~100 s por trecho, US$ 0,37.",
+      "falta": "Arquiteto olhar o lado a lado e aprovar; push e deploy; ligar RENDER_NUVEM_ESTUDIO=1 na VPS; teste real da Versão HD (não rodou: aguarda o ok de custo); modal deploy só se quiser o pico de VRAM nos tempos; o Save Latent aceita clip_index até 9999 (o número do pedido passa disso um dia)."
     }
   ],
   "descartados": [

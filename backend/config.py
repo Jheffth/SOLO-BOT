@@ -135,6 +135,10 @@ RENDER_VIDEO_TOTAL_MAX_S = _inteiro("RENDER_VIDEO_TOTAL_MAX_S", 0, 0, 3600)  # /
 RENDER_VIDEO_WORKFLOW = (_env("RENDER_VIDEO_WORKFLOW", "video_ref").strip().lower() or "video_ref")
 if not re.fullmatch(r"[a-z0-9_]{1,40}", RENDER_VIDEO_WORKFLOW):   # nome de pasta de workflow do agente
     RENDER_VIDEO_WORKFLOW = "video_ref"
+# Qualidade estúdio na nuvem: com 1, os vídeos pedidos na nuvem usam as variantes `video_ref_nuvem`,
+# `video_ref_latente_nuvem` e `corte_nuvem` (H3 completo e mais resolução). Desligada por padrão: o resultado é
+# diferente do do PC e cada trecho custa mais (RENDER.md, "Qualidade estúdio na nuvem").
+RENDER_NUVEM_ESTUDIO = _env("RENDER_NUVEM_ESTUDIO", "").strip().lower() in ("1", "true", "sim", "ligado", "on")
 
 # ── Sistemas conectados ───────────────────────────────────────────
 #

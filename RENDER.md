@@ -682,6 +682,7 @@ vídeo base em qualidade cheia continua sendo a cópia de quem gerou; o outro ex
 | `.env` da VPS | `SOLO_RENDER_NUVEM_CHAVE` | a mesma chave do Secret `solo-render-nuvem` |
 | `.env` da VPS | `SOLO_RENDER_RESULTADOS_DIAS` | opcional (padrão 14): dias que o agente da VPS guarda as cópias |
 | `.env` da VPS | `RENDER_TOKEN` | já existe; o agente da VPS usa o mesmo |
+| `.env` da VPS | `RENDER_NUVEM_ESTUDIO` | `1` liga as variantes de qualidade estúdio nos vídeos da nuvem (padrão: desligada) |
 | Modal Secret `solo-render-nuvem` | `SOLO_RENDER_NUVEM_CHAVE` | a chave que o endpoint exige |
 | Modal Secret `solo-render-hf` | `HF_TOKEN` | downloads do Hugging Face (opcional) |
 | `config.json` do PC | `pasta_saida_comfy` | latente indo e voltando entre PC e nuvem |
@@ -852,6 +853,70 @@ O que se vê nos quadros (a foto é da cintura para cima; o vídeo de referênci
   néon rosa acrescentado na parede. O fundo seguiu o texto pela metade. O Animate 1 mantém o quarto da foto, como
   sempre.
 - **Mesma seed:** duas rodadas do Animate 2 não saem idênticas (diferença média de 2,9 em 255); no Animate 1 saem.
+
+### Qualidade estúdio na nuvem (02/12/2026)
+
+Até aqui a nuvem rodava os mesmos workflows do PC: o ganho era só de velocidade. As variantes `video_ref_nuvem`,
+`video_ref_latente_nuvem` e `corte_nuvem` usam os 96 GB para gerar melhor: o **MiniMax H3 Ref2VA completo (bf16)** em
+**736x1280**, com o Qwen3-VL int8 e o VAE fp16. Mesmos nós e mesmo manifesto dos workflows do PC, que não mudaram.
+Detalhes, tabela do teste e compatibilidade das LoRAs: `tools/solo_render/workflows/video_ref_nuvem/INFO.md`.
+
+- **Chave:** `RENDER_NUVEM_ESTUDIO=1` no `.env` da VPS. **Desligada por padrão**: sem ela, tudo segue como antes. Com
+  ela, um pedido de vídeo que vai para a nuvem troca `video_ref` → `video_ref_nuvem`, `video_ref_latente` →
+  `video_ref_latente_nuvem` e o trecho do `/corte` → `corte_nuvem` (`ESTUDIO_NA_NUVEM` e `workflow_do_destino` em
+  `fila_render.py`). No PC nada muda; `/render local N` e `/render nuvem N` trocam junto. As variantes não viram botão
+  no Camarim (`fila_render.variantes_da_nuvem()`).
+- **A corrente continua no workflow em que começou** (`_seguir_corrente`, ao escolher a base): na nuvem, o trecho novo
+  de um vídeo que nasceu nas variantes segue nelas, e o de um vídeo que nasceu no workflow de 512x896 segue nele,
+  mesmo que a chave tenha mudado no meio. Assim o latente, a resolução e o modelo não mudam dentro da corrente.
+- **Mudou de executor (PC ↔ nuvem):** o workflow do trecho novo é outro, então o agente **não** carrega o latente
+  (`_mesmo_latente`: só o do mesmo workflow, ou o que o manifesto declara em `latente.aceita_de`) e o trecho nasce do
+  último quadro em PNG. O `ImageScale` do workflow leva esse quadro à resolução dele, e a emenda leva o trecho novo
+  ao tamanho do vídeo base (`video_util.emendar`). Um vídeo que começou em 512x896 continua em 512x896 mesmo com
+  trechos da variante: para ter 736x1280, comece o vídeo na nuvem com a chave ligada.
+- **PNG do último quadro de outro tamanho:** `video_util.alinhar_quadro` agora redimensiona o PNG para o tamanho do
+  vídeo final em vez de descartá-lo (era o aviso do pedido #335, com o PNG de 512x896 e o vídeo base de 720x1280).
+- **Âncora de cor e texto fixo do nó 22:** iguais. Na corrente de teste a cor não desviou.
+- **Modelos:** `minimax_h3_ref2va_bf16` (61,7 GiB), `qwen3vl_32b_minimax_h3_int8_convrot` (25,3 GiB) e
+  `minimax_h3_video_vae_fp16` (4,9 GiB), 91,9 GiB só no volume da Modal (`modelos_extras.json`). O inventário passou
+  a 16 workflows, 34 modelos e 248,2 GiB, dos quais ~129 GiB só existem no volume.
+
+**Teste real** (mesma foto, mesmo prompt, seed 3737, 6 s):
+
+| | Configuração | Geração | Pico de VRAM | Custo |
+|---|---|---|---|---|
+| a | `video_ref` de hoje (int8, 512x896, turbo 4) | 71,5 s com a GPU fria (~26 s quente) | 38,7 GB | ~US$ 0,09 fria |
+| b | bf16, 512x896, turbo 4 | 103,9 s | 93,7 GB | ~US$ 0,10 |
+| c | bf16, 736x1280, turbo 4 (**o padrão das variantes**) | 92 a 101 s | 94,5 GB | ~US$ 0,09 a 0,11 |
+| d | bf16, 736x1280, turbo de 8 passos | 127,8 s | 94,5 GB | ~US$ 0,12 |
+| d2 | bf16, 736x1280, 20 passos sem turbo | 282,9 s | 94,0 GB | ~US$ 0,27 |
+
+- O bf16 em 512x896 (b) quase não muda o vídeo; o ganho visível vem da resolução (c). Com 8 ou 20 passos a modelo
+  mexe menos e não segue tão bem o prompt, por mais tempo e custo.
+- **O custo por trecho sobe ~4x** em relação ao int8 com a GPU quente (~100 s contra ~26 s): o ComfyUI da nuvem relê
+  os ~92 GiB de modelos a cada pedido (`--cache-none`). Manter os modelos em memória entre pedidos é o próximo ganho.
+- Corrente de 4 trechos em latente (23,6 s de vídeo): mesmo rosto e cor estável, ~100 s por trecho, US$ 0,37.
+- **Resolução:** o H3 só aceita lados múltiplos de 32; 720x1280 falha no sampler. Por isso 736x1280.
+
+**Região e licença do H3.** A MiniMax H3 Community License (02/08/2026) concede o uso "worldwide, excluding" a União
+Europeia, o Reino Unido, a Coreia do Sul e os EUA; a restrição fala de onde o modelo é usado, sem dizer se conta o
+lugar da pessoa ou o do servidor. A Modal deixa fixar região (`region=` na função; acréscimo de 1,15x a 1,75x) e a
+RTX PRO 6000 subiu em `jp` (4 s) e `au` (5 s); em `ca` não veio GPU em 2 min. **Decisão do Arquiteto em 02/12/2026:
+não fixar região** (`REGIAO = None` no `app.py`): a Modal escolhe onde houver vaga, em geral `us-east`.
+
+**Testar o `app.py` sem publicar:** `modal run tools/solo_render/nuvem/app.py::servir_pasta --pasta <fila>` sobe um
+app temporário e atende os pedidos que o `nuvem/teste_estudio.py --pasta-direta <fila>` grava na pasta. O app de
+produção não muda. O `app.py` também passou a medir o pico de VRAM de cada pedido (`tempos.vram_pico_gb`); em
+produção isso só aparece depois de um `modal deploy`, que é opcional (não há nó novo na imagem).
+
+### Versão HD: `/hd` (02/12/2026; falta o teste real)
+
+`/hd` (o vídeo base) ou `/hd N` (o vídeo do pedido N) pede o workflow `upscale_nuvem`: SeedVR2 para 1080 de largura,
+aplicado no vídeo inteiro já emendado, nunca trecho por trecho. **Só na nuvem** (`so_nuvem` no manifesto): `/hd local`
+e `/render local N` são recusados. O resultado é um vídeo avulso e **não vira o vídeo base**; o `/continuar` segue do
+original. No Camarim, o botão "Versão HD" vem da lista de ações (`wf:upscale_nuvem`) e roda por
+`POST /estudio/workflow/upscale_nuvem`, que cai no mesmo `fila_render.pedir_hd`. Detalhes:
+`tools/solo_render/workflows/upscale_nuvem/INFO.md`. O teste real (vídeo de ~30 s: tempo, custo e rosto) não rodou.
 
 ### Quando o crédito acaba (ou a Modal falha)
 
