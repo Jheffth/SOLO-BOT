@@ -583,10 +583,25 @@ bot / Camarim ──▶ Solo Bot (VPS): RenderPedido.destino = local | nuvem
   No teste de 02/12/2026 isso matou um `/animafoto nuvem` no meio. Agora só reinicia o contêiner cuja imagem mudou.
 - O serviço `solo-render-nuvem` não tem `depends_on`: recriar o bot não recria o agente. Com o Solo Bot fora do ar
   por alguns segundos, o agente espera e tenta de novo.
-- Quando o agente da nuvem é mesmo encerrado no meio de um pedido (mudou algo em `tools/solo_render`), ele cancela a
-  tarefa na Modal, para a GPU não seguir cobrando, e devolve o pedido com `POST /api/render/{id}/devolver`: volta para
-  a fila na hora, sem contar tentativa. Se o Solo Bot não responder nesse instante, o pedido volta sozinho quando a
-  reserva vencer (`RENDER_RESERVA_MINUTOS`).
+- **Quando o agente da nuvem é mesmo encerrado no meio de um pedido** (mudou algo em `tools/solo_render`), a geração
+  **não se perde** (desde 03/12/2026). Antes ele cancelava a tarefa na Modal e o pedido recomeçava do zero: no #349
+  isso jogou fora 18 min de GPU. Agora:
+  - Ao mandar a tarefa para a nuvem, o agente anota o pedido em disco (`em_andamento.json`, ao lado da pasta de
+    resultados; na VPS, no volume `render-nuvem`): o pedido, o id da tarefa, a seed usada e a hora.
+  - Ao ser encerrado (`SIGTERM`, ou morto de vez), **não cancela nada**: a tarefa segue rodando na Modal.
+  - Ao subir, antes de pegar outro pedido, ele lê a anotação, avisa o Solo Bot (`/progresso`, que renova a reserva) e
+    volta a esperar a **mesma** tarefa (`retomar_pendente`). Refaz só a preparação (base e referências); nada é
+    enviado de novo à nuvem.
+  - A tarefa pronta fica guardada na nuvem até o Solo Bot receber o resultado (`manter_ate_liberar` no executor do
+    agente). Um reinício entre o fim da geração e a entrega também não perde nada: o agente baixa de novo e entrega.
+  - Se o Solo Bot estiver fora na hora da entrega (ele reinicia no mesmo deploy), o pedido da nuvem não vira erro: a
+    anotação fica e a entrega é refeita quando ele voltar.
+  - Se o pedido foi cancelado ou concluído enquanto o agente esteve fora (`/progresso` devolve 409), a tarefa sai da
+    nuvem e nada é entregue. A fila da nuvem guarda uma tarefa por até 6 h; depois disso não há o que retomar.
+  - Encerrado ainda na preparação (nada foi para a nuvem), o agente devolve o pedido com
+    `POST /api/render/{id}/devolver`, como antes; sem resposta do Solo Bot, ele volta quando a reserva vencer
+    (`RENDER_RESERVA_MINUTOS`).
+  - No PC nada muda: o ComfyUI local termina o que começou, e o pedido volta à fila quando a reserva vence.
 
 ### Destino: como escolher
 

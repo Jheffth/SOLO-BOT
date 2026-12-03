@@ -251,13 +251,15 @@ def criar_executor(cfg: dict):
     (no_ar, enviar_imagem, enfileirar, esperar, baixar, interromper)."""
     if cfg.get("executor") == "modal":
         from executor_modal import ExecutorModal
-        return ExecutorModal(cfg["nuvem_url"], cfg["nuvem_chave"], folga_arranque_s=float(cfg.get("nuvem_arranque_s") or 900))
+        return ExecutorModal(cfg["nuvem_url"], cfg["nuvem_chave"], folga_arranque_s=float(cfg.get("nuvem_arranque_s") or 900),
+                             manter_ate_liberar=True)        # a tarefa só sai da nuvem depois da entrega (ver _anotar)
     return Comfy(cfg["comfy_url"])
 
 
 # ── O agente ────────────────────────────────────────────────────────
 class Agente:
-    def __init__(self, cfg: dict, bot: SoloBot = None, comfy: Comfy = None, dormir=time.sleep, relogio=time.monotonic):
+    def __init__(self, cfg: dict, bot: SoloBot = None, comfy: Comfy = None, dormir=time.sleep, relogio=time.monotonic,
+                 agora=time.time):
         self.cfg = cfg
         self.na_nuvem = cfg.get("executor") == "modal"
         self.bot = bot or SoloBot(cfg["solo_bot_url"], cfg["render_token"],
@@ -265,20 +267,94 @@ class Agente:
         self.comfy = comfy or criar_executor(cfg)
         self.dormir, self.relogio = dormir, relogio
         self._abri_comfy = False
-        self._pedido_atual = None            # o pedido em andamento, para o agente da nuvem desfazer ao ser encerrado
+        self._pedido_atual = None            # o pedido em andamento (para o agente da nuvem saber o que fazer ao parar)
+        self.agora = agora                   # relógio de parede: o tempo gasto precisa atravessar um reinício
+        # O pedido que está na nuvem agora, em disco (na VPS, no volume /dados): sobrevive ao reinício do agente.
+        self._estado = Path(cfg["pasta_resultados"]).parent / "em_andamento.json"
+
+    # ── Retomada: o agente da nuvem reinicia sem perder o pedido que está na GPU ──
+    def _anotar(self, pedido: dict, tarefa: str, usados: dict, estimado: float) -> None:
+        """Guarda em disco o pedido que acabou de ir para a nuvem. Um deploy na VPS recria o contêiner do agente; o
+        arranque seguinte lê isto e volta a esperar a MESMA tarefa (`retomar_pendente`), em vez de cancelá-la e pagar
+        outra geração do zero (foi o que custou 18 min de GPU no pedido #349, em 03/12/2026)."""
+        if not self.na_nuvem:
+            return
+        try:
+            self._estado.parent.mkdir(parents=True, exist_ok=True)
+            parcial = self._estado.with_suffix(".parcial")
+            parcial.write_text(json.dumps({"pedido": pedido, "tarefa": tarefa, "usados": usados, "estimado": estimado,
+                                           "inicio": self.agora()}, ensure_ascii=False), encoding="utf-8")
+            os.replace(parcial, self._estado)
+        except (OSError, TypeError, ValueError):
+            log.warning("Não consegui anotar o pedido #%s para retomada", pedido.get("id"), exc_info=True)
+
+    def _ler_retomada(self):
+        if not (self.na_nuvem and self._estado.exists()):
+            return None
+        try:
+            estado = json.loads(self._estado.read_text(encoding="utf-8"))
+            if isinstance(estado, dict) and isinstance(estado.get("pedido"), dict) and estado["pedido"].get("id") and estado.get("tarefa"):
+                return estado
+        except (OSError, ValueError):
+            pass
+        log.warning("A anotação de retomada estava ilegível; descarto")
+        self._esquecer()
+        return None
+
+    def _esquecer(self) -> None:
+        try:
+            self._estado.unlink()
+        except OSError:
+            pass
+
+    def _fim_do_pedido(self) -> None:
+        """O resultado está no Solo Bot, ou o pedido acabou de vez: some a anotação e a tarefa sai da nuvem."""
+        self._esquecer()
+        liberar = getattr(self.comfy, "liberar", None)
+        if liberar:
+            try:
+                liberar()
+            except Exception:  # noqa: BLE001 — a faxina da nuvem apaga a tarefa em 6 h
+                log.warning("Não consegui apagar a tarefa na nuvem", exc_info=True)
+
+    def retomar_pendente(self) -> bool:
+        """Há um pedido anotado (o agente foi reiniciado no meio dele, ou o Solo Bot estava fora na hora da entrega):
+        volta a esperar a mesma tarefa na nuvem e entrega. True = tratado (entregue, falhou ou descartado); False = o
+        Solo Bot não respondeu agora (tenta de novo na próxima volta; a tarefa segue guardada na nuvem)."""
+        estado = self._ler_retomada()
+        if not estado:
+            return False
+        pedido, tarefa = estado["pedido"], estado["tarefa"]
+        pid = pedido["id"]
+        gasto = max(0.0, self.agora() - float(estado.get("inicio") or self.agora()))
+        st, _ = self.bot.progresso(pid, min(95, int(gasto / float(estado.get("estimado") or 120) * 100)))
+        if st in (404, 409):                 # cancelado, concluído ou devolvido enquanto o agente esteve fora
+            log.info("Pedido #%s não está mais rodando no Solo Bot (HTTP %s): descarto a tarefa da nuvem", pid, st)
+            self.comfy.retomar(tarefa)
+            self.comfy.interromper()
+            self._esquecer()
+            return True
+        if st != 200:
+            log.warning("Pedido #%s a retomar, mas o Solo Bot não respondeu (HTTP %s); a tarefa segue na nuvem", pid, st)
+            return False
+        log.info("Retomo o pedido #%s: a tarefa %s seguiu na nuvem enquanto o agente esteve fora (%d s)", pid, tarefa, gasto)
+        self._pedido_atual = pid
+        self.processar(pedido, retomada=estado)
+        self._pedido_atual = None
+        return True
 
     def ao_parar(self) -> bool:
-        """O agente foi encerrado (deploy na VPS, docker stop) no meio de um pedido da nuvem: cancela a tarefa na Modal,
-        para a GPU não seguir cobrando por um resultado que ninguém vai buscar, e devolve o pedido à fila. Se o Solo
-        Bot não responder agora, o pedido volta sozinho quando a reserva vencer. No PC não faz nada: o ComfyUI termina."""
+        """O agente foi encerrado (deploy na VPS, docker stop) no meio de um pedido da nuvem. Se a tarefa já está na
+        Modal, ela SEGUE rodando: o pedido está anotado em disco e o próximo arranque o retoma (`retomar_pendente`).
+        Se ainda estava preparando (nada foi para a nuvem), devolve o pedido à fila agora; sem resposta do Solo Bot,
+        ele volta sozinho quando a reserva vencer. No PC não faz nada: o ComfyUI termina. True = devolvido à fila."""
         pid = self._pedido_atual
         if not (self.na_nuvem and pid):
             return False
-        log.info("Agente encerrado no meio do pedido #%s: cancelo na nuvem e devolvo à fila", pid)
-        try:
-            self.comfy.interromper()
-        except Exception:  # noqa: BLE001
-            log.warning("Não consegui cancelar a tarefa do pedido #%s na nuvem", pid, exc_info=True)
+        if self._estado.exists():
+            log.info("Agente encerrado no meio do pedido #%s: a tarefa segue na nuvem e eu a retomo ao voltar", pid)
+            return False
+        log.info("Agente encerrado preparando o pedido #%s (nada foi para a nuvem): devolvo à fila", pid)
         try:
             devolver = getattr(self.bot, "devolver", None)
             st = devolver(pid)[0] if devolver else 0
@@ -297,6 +373,12 @@ class Agente:
             self._tentar_abrir_comfy()
             log.info("ComfyUI fora do ar em %s; espero", self.cfg["comfy_url"])
             return self.cfg["espera_comfy_fora_s"]
+        if self.na_nuvem and self._estado.exists():      # antes de pegar outro: o que já está pago na nuvem
+            if self.retomar_pendente():
+                return 0
+            if self._estado.exists():                    # o Solo Bot não respondeu: espera e tenta de novo
+                return self.cfg["espera_solo_bot_fora_s"]
+            # a anotação estava ilegível e foi descartada: segue para a fila
         status, pedido = self.bot.proximo()
         if status == 204:
             return self.cfg["espera_fila_vazia_s"]
@@ -326,12 +408,15 @@ class Agente:
         except OSError:
             log.exception("Não consegui abrir o ComfyUI")
 
-    def processar(self, pedido: dict):
+    def processar(self, pedido: dict, retomada: dict = None):
+        """`retomada` (só na nuvem): o pedido já tem uma tarefa na Modal, de antes de o agente reiniciar. A preparação
+        é refeita (a base, as referências), mas nada é enviado de novo: volta-se a esperar a mesma tarefa."""
         pid = pedido["id"]
         titulo = pedido.get("titulo") or "sem título"
         log.info("Pedido #%s (%s/%s): %s — tentativa %s", pid, pedido.get("comando", "modelo"), pedido.get("workflow"),
                  titulo, pedido.get("tentativa"))
         inicio = self.relogio()
+        ja_gasto = max(0.0, self.agora() - float(retomada.get("inicio") or self.agora())) if retomada else 0.0
         try:
             wf = Workflow(Path(self.cfg["pasta_workflows"]) / pedido["workflow"])
             valores = {"positivo": pedido.get("positivo"), "negativo": pedido.get("negativo"),
@@ -388,14 +473,19 @@ class Agente:
             limite = float(wf.manifesto.get("limite_s") or self.cfg["limite_geracao_s"])
             if hasattr(self.comfy, "limite_s"):      # a nuvem interrompe o ComfyUI de lá no mesmo prazo
                 self.comfy.limite_s = limite
-            prompt_id = self.comfy.enfileirar(pronto)
             estimado = float(wf.manifesto.get("tempo_estimado_s") or 120)
+            if retomada:
+                usados = retomada.get("usados") or usados        # a seed que a tarefa da nuvem usou de verdade
+                prompt_id = self.comfy.retomar(retomada["tarefa"])
+            else:
+                prompt_id = self.comfy.enfileirar(pronto)
+                self._anotar(pedido, prompt_id, usados, estimado)
             ultimo = [0.0]
 
             def ao_progredir(gasto):
                 if gasto - ultimo[0] >= self.cfg["aviso_progresso_s"]:
                     ultimo[0] = gasto
-                    st, _ = self.bot.progresso(pid, min(95, int(gasto / estimado * 100)))
+                    st, _ = self.bot.progresso(pid, min(95, int((gasto + ja_gasto) / estimado * 100)))
                     if st == 409:
                         log.warning("Pedido #%s foi cancelado no Solo Bot; interrompo o ComfyUI", pid)
                         self.comfy.interromper()
@@ -422,22 +512,27 @@ class Agente:
             else:
                 midia, mime = para_envio(original, wf.manifesto.get("envio") or {})
         except ErroAgente:
+            self._esquecer()                 # cancelado no Solo Bot: a tarefa já saiu da nuvem
             return
         except ErroComfy as e:
             log.error("Pedido #%s falhou: %s", pid, e)
             self.bot.falhar(pid, str(e))
+            self._fim_do_pedido()
             return
         except Exception as e:  # noqa: BLE001 — o laço nunca morre por causa de um pedido
             log.exception("Pedido #%s: erro inesperado", pid)
             self.bot.falhar(pid, f"erro inesperado no agente: {type(e).__name__}: {e}")
+            self._fim_do_pedido()
             return
-        segundos = round(self.relogio() - inicio, 1)
+        segundos = round(self.relogio() - inicio + ja_gasto, 1)
         if salvar:
             usados["latente"] = pid                  # o próximo /estender sabe que pode continuar daqui
         self._guardar(pid, pedido, original, usados, segundos, ultimo_png)
         if salvar:
             self._limpar_latentes(wf)
-        self._enviar(pid, midia, mime, usados.get("seed"), segundos, quadro)
+        if self._enviar(pid, midia, mime, usados.get("seed"), segundos, quadro) is None:
+            return                           # nuvem: o Solo Bot não respondeu; a anotação fica e a entrega é refeita
+        self._fim_do_pedido()
 
     def _latente_de(self, base_id, workflow: str, wf=None, pedido: dict = None) -> int:
         """O número do pedido base, se o latente dele pode continuar o vídeo; senão 0 (o trecho nasce do último quadro).
@@ -709,8 +804,10 @@ class Agente:
         return apagadas
 
     def _enviar(self, pid, foto: bytes, mime: str, seed, segundos, quadro=None):
+        """True = entregue; False = recusado ou falhou de vez (já avisado); None = só na nuvem: o Solo Bot não
+        respondeu em nenhuma tentativa (está reiniciando), e o resultado segue guardado na nuvem para a retomada."""
         b64 = base64.b64encode(foto).decode("ascii")
-        ultimo = None
+        ultimo, st = None, 0
         for tentativa in range(1, int(self.cfg["envio_tentativas"]) + 1):
             st, corpo = self.bot.concluir(pid, b64, mime, seed, segundos, **({"quadro_final": quadro} if quadro else {}))
             if st == 200:
@@ -726,6 +823,10 @@ class Agente:
             log.warning("Pedido #%s: envio %d falhou (%s); tento de novo", pid, tentativa, ultimo)
             if tentativa < int(self.cfg["envio_tentativas"]):
                 self.dormir(self.cfg["envio_espera_s"])
+        if self.na_nuvem and self._estado.exists() and (st == 0 or (st >= 500 and st != 502)):
+            log.warning("Pedido #%s: o Solo Bot não respondeu à entrega (%s); o resultado fica na nuvem e eu entrego "
+                        "quando ele voltar", pid, ultimo)
+            return None
         self.bot.falhar(pid, f"não consegui entregar a foto depois de {self.cfg['envio_tentativas']} tentativas ({ultimo}); "
                              "a cópia ficou no PC")
         return False

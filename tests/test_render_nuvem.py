@@ -489,34 +489,152 @@ def test_agente_na_nuvem_sem_credito_falha_com_mensagem_e_nao_some(tmp_path):
     assert (tipo, pid) == ("falhar", 8) and "Modal" in erro and "crédito do mês" in erro
 
 
-def test_agente_da_nuvem_encerrado_no_meio_cancela_na_modal_e_devolve_o_pedido(tmp_path):
-    """Um deploy na VPS recria o contêiner do agente (docker stop = SIGTERM): nada fica cobrando nem preso."""
-    modal = ModalDeMentira(tmp_path)
-    ex = _executor(modal)
-    bot = BotNuvem()
-    bot.devolvidos = []
-    bot.devolver = lambda pid: bot.devolvidos.append(pid) or (200, {"ok": True})
-    a = agente.Agente(_cfg(tmp_path, **CFG_NUVEM), bot, ex)
-    assert a.ao_parar() is False and bot.devolvidos == []                 # parado sem pedido: nada a desfazer
-    tarefa = ex.enfileirar(dict(WF_LATENTE))
-    a._pedido_atual = 7
-    assert a.ao_parar() is True
-    assert modal.cancelados == [f"fc-{tarefa}"] and bot.devolvidos == [7]
-    assert [k for k in modal.estado if k.startswith("t:")] == []          # a tarefa saiu da nuvem
-    # o Solo Bot caiu junto (o deploy recria os dois): a reserva vence e o pedido volta sozinho
-    bot.devolver = lambda pid: (0, None)
-    ex.enfileirar(dict(WF_LATENTE))
+# ── O agente da nuvem reiniciado no meio de um pedido (deploy na VPS): a tarefa segue na Modal e é retomada ──
+PEDIDO_NUVEM = {"id": 7, "workflow": "video_ref_latente", "comando": "animafoto", "positivo": "ela acena",
+                "titulo": "acena", "duracao": 6, "refs": 0, "tentativa": 1}
+
+
+class BotQueReinicia(BotNuvem):
+    """O Solo Bot visto pelo agente, com o que um deploy faz: fica fora do ar, ou já não tem o pedido rodando."""
+
+    def __init__(self, pedidos=()):
+        super().__init__(pedidos)
+        self.progressos, self.st_progresso, self.st_concluir, self.devolvidos = [], 200, 200, []
+
+    def progresso(self, pid, valor):
+        self.progressos.append((pid, valor))
+        return self.st_progresso, {}
+
+    def concluir(self, pid, b64, mime, seed=None, segundos=None, **k):
+        self.chamadas.append(("concluir", pid, mime, seed))
+        return self.st_concluir, ({"ok": True} if self.st_concluir == 200 else None)
+
+    def devolver(self, pid):
+        self.devolvidos.append(pid)
+        return 200, {"ok": True}
+
+
+def _agente_nuvem(tmp_path, modal, bot, dormir=None, **cfg):
+    """Um agente "recém-subido": executor novo (como um processo novo), a mesma pasta de dados (o volume da VPS)."""
+    ex = _executor(modal, manter_ate_liberar=True)
+
+    def trabalhar(_s):
+        if modal.fila:
+            modal.trabalhar()
+    return agente.Agente(_cfg(tmp_path, **CFG_NUVEM, **cfg), bot, ex, dormir=dormir or trabalhar), ex
+
+
+def _morrer(_s):
+    raise KeyboardInterrupt                # o SIGTERM do docker stop chega enquanto o agente espera a GPU
+
+
+def _tarefas(modal):
+    return [k for k in modal.estado if k.startswith("t:")]
+
+
+def test_agente_da_nuvem_reiniciado_no_meio_retoma_a_mesma_tarefa(tmp_path):
+    """Um deploy na VPS recria o contêiner do agente (docker stop = SIGTERM). A geração paga não se perde: a tarefa
+    segue na Modal, o pedido fica anotado em disco e o agente novo volta a esperar a MESMA tarefa."""
+    modal, bot = ModalDeMentira(tmp_path), BotQueReinicia([dict(PEDIDO_NUVEM)])
+    anotacao = tmp_path / "em_andamento.json"
+    velho, _ = _agente_nuvem(tmp_path, modal, bot, dormir=_morrer)
+    with pytest.raises(KeyboardInterrupt):
+        velho.uma_volta()
+    assert velho.ao_parar() is False                                   # nada é desfeito
+    assert modal.cancelados == [] and len(_tarefas(modal)) == 1 and bot.devolvidos == []
+    nota = json.loads(anotacao.read_text(encoding="utf-8"))
+    assert nota["pedido"]["id"] == 7 and f"t:{nota['tarefa']}" in modal.estado and isinstance(nota["usados"]["seed"], int)
+    # o agente novo: antes de pegar outro pedido, retoma o que já está na nuvem
+    bot.pedidos.append({**PEDIDO_NUVEM, "id": 8})
+    novo, _ = _agente_nuvem(tmp_path, modal, bot)
+    assert novo.uma_volta() == 0
+    assert len(modal.comfy.prompts) == 1                               # uma geração só: nada foi enviado de novo
+    assert [c for c in bot.chamadas if c[0] == "concluir"] == [("concluir", 7, "video/mp4", nota["usados"]["seed"])]
+    assert bot.progressos[0][0] == 7 and len(bot.pedidos) == 1         # avisou o Solo Bot e ainda não pegou o #8
+    assert not anotacao.exists() and _tarefas(modal) == []             # entregue: some a anotação e a tarefa da nuvem
+    meta = json.loads(next((tmp_path / "res").rglob("render_7.json")).read_text(encoding="utf-8"))
+    assert meta["valores"]["seed"] == nota["usados"]["seed"]           # a seed registrada é a que a nuvem usou
+    assert next((tmp_path / "res").rglob("render_7.mp4")).read_bytes() == MP4
+    assert novo.uma_volta() == 0 and len(modal.comfy.prompts) == 2     # agora sim, o pedido seguinte
+
+
+def test_agente_da_nuvem_morto_depois_de_a_gpu_terminar_ainda_entrega(tmp_path):
+    """O reinício cai entre o fim da geração e a entrega: o resultado continua guardado na nuvem até o Solo Bot receber."""
+    modal, bot = ModalDeMentira(tmp_path), BotQueReinicia([dict(PEDIDO_NUVEM)])
+    velho, _ = _agente_nuvem(tmp_path, modal, bot)
+    bot.concluir = lambda *a, **k: _morrer(0)                          # morre na hora de entregar
+    with pytest.raises(KeyboardInterrupt):
+        velho.uma_volta()
+    assert velho.ao_parar() is False and len(_tarefas(modal)) == 1     # baixou, mas a nuvem ainda guarda
+    del bot.concluir
+    novo, _ = _agente_nuvem(tmp_path, modal, bot)
+    assert novo.uma_volta() == 0
+    assert [c[:3] for c in bot.chamadas if c[0] == "concluir"] == [("concluir", 7, "video/mp4")]
+    assert len(modal.comfy.prompts) == 1 and _tarefas(modal) == [] and not (tmp_path / "em_andamento.json").exists()
+
+
+def test_retomada_descarta_o_pedido_que_nao_esta_mais_rodando_e_espera_o_solo_bot_voltar(tmp_path):
+    modal, bot = ModalDeMentira(tmp_path), BotQueReinicia([dict(PEDIDO_NUVEM)])
+    anotacao = tmp_path / "em_andamento.json"
+    velho, _ = _agente_nuvem(tmp_path, modal, bot, dormir=_morrer)
+    with pytest.raises(KeyboardInterrupt):
+        velho.uma_volta()
+    # o Solo Bot reinicia junto no deploy: sem resposta, o agente espera e não mexe em nada
+    bot.st_progresso = 0
+    novo, _ = _agente_nuvem(tmp_path, modal, bot)
+    assert novo.uma_volta() == novo.cfg["espera_solo_bot_fora_s"]
+    assert anotacao.exists() and len(_tarefas(modal)) == 1 and modal.cancelados == []
+    # o pedido foi cancelado (ou já concluído) enquanto o agente esteve fora: a tarefa sai da nuvem, nada é entregue
+    bot.st_progresso = 409
+    assert novo.uma_volta() == 0
+    assert len(modal.cancelados) == 1 and _tarefas(modal) == [] and not anotacao.exists()
+    assert not [c for c in bot.chamadas if c[0] in ("concluir", "falhar")]
+    # uma anotação ilegível não prende o agente
+    anotacao.write_text("{quebrado", encoding="utf-8")
+    assert novo.uma_volta() == novo.cfg["espera_fila_vazia_s"] and not anotacao.exists()
+
+
+def test_solo_bot_fora_na_hora_da_entrega_nao_perde_o_resultado_da_nuvem(tmp_path):
+    """O Solo Bot reiniciando bem na entrega: no agente da nuvem o pedido não vira erro; a entrega é refeita."""
+    modal, bot = ModalDeMentira(tmp_path), BotQueReinicia([dict(PEDIDO_NUVEM)])
+    a, _ = _agente_nuvem(tmp_path, modal, bot, envio_tentativas=2, envio_espera_s=0)
+    bot.st_concluir = 0
+    assert a.uma_volta() == 0
+    assert len([c for c in bot.chamadas if c[0] == "concluir"]) == 2 and not [c for c in bot.chamadas if c[0] == "falhar"]
+    assert (tmp_path / "em_andamento.json").exists() and len(_tarefas(modal)) == 1
+    bot.st_concluir = 200                                              # voltou
+    assert a.uma_volta() == 0
+    assert bot.chamadas[-1][:3] == ("concluir", 7, "video/mp4") and len(modal.comfy.prompts) == 1
+    assert not (tmp_path / "em_andamento.json").exists() and _tarefas(modal) == []
+    # um erro de verdade do Solo Bot (a mídia recusada) continua virando erro do pedido, sem ficar em laço
+    modal2, bot2 = ModalDeMentira(tmp_path / "b"), BotQueReinicia([dict(PEDIDO_NUVEM)])
+    b, _ = _agente_nuvem(tmp_path / "b", modal2, bot2, envio_tentativas=2, envio_espera_s=0)
+    bot2.st_concluir = 422
+    assert b.uma_volta() == 0
+    assert bot2.chamadas[-1][0] == "falhar" and not (tmp_path / "b" / "em_andamento.json").exists() and _tarefas(modal2) == []
+
+
+def test_agente_encerrado_antes_de_ir_para_a_nuvem_devolve_o_pedido_e_o_do_pc_nao_anota(tmp_path):
+    modal, bot = ModalDeMentira(tmp_path), BotQueReinicia()
+    a, ex = _agente_nuvem(tmp_path, modal, bot)
+    assert a.ao_parar() is False and bot.devolvidos == []                 # parado sem pedido: nada a fazer
+    a._pedido_atual = 7                                                   # ainda preparando: nada foi para a nuvem
+    assert a.ao_parar() is True and bot.devolvidos == [7] and modal.cancelados == []
+    bot.devolver = lambda pid: (0, None)                                  # o Solo Bot caiu junto: a reserva vence e ele volta
     assert a.ao_parar() is False
-    # no PC o agente não desfaz nada: o ComfyUI termina o que começou
-    local = agente.Agente(_cfg(tmp_path), bot, ex)
+    # no PC o agente não anota nem desfaz nada: o ComfyUI termina o que começou
+    local = agente.Agente(_cfg(tmp_path / "pc"), bot, ex)
+    local._anotar(dict(PEDIDO_NUVEM), "abc", {"seed": 1}, 120)
     local._pedido_atual = 7
-    assert local.ao_parar() is False
+    assert local.ao_parar() is False and not (tmp_path / "pc" / "em_andamento.json").exists()
     vistos = []
     solo = agente.SoloBot("http://x", "t")
     solo._pedir = lambda metodo, rota, corpo=None: vistos.append((metodo, rota)) or (200, {})
     solo.devolver(7)
     assert vistos == [("POST", "/7/devolver")]
-
+    # o executor do agente guarda a tarefa até a entrega; o dos testes avulsos apaga ao baixar, como sempre
+    assert agente.criar_executor(_cfg(tmp_path, **CFG_NUVEM)).manter_ate_liberar is True
+    assert executor_modal.ExecutorModal("https://nuvem.exemplo", CHAVE).manter_ate_liberar is False
 
 def test_pedido_devolvido_volta_para_a_fila_sem_contar_tentativa(cliente, banco):
     db, conta = banco

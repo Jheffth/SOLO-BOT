@@ -8,6 +8,9 @@ passo vira uma chamada ao endpoint da nuvem (nuvem/fila_api.py):
   enfileirar                  → POST /tarefas (devolve o id na hora)
   esperar                     → GET /tarefas/{id} de tempos em tempos; pronto, baixa tudo e apaga a tarefa da nuvem
   baixar / ler_arquivo        → entregam os bytes já baixados
+  retomar / liberar           → o agente da VPS reiniciou no meio do pedido (deploy): `retomar(id)` volta a esperar a
+                                MESMA tarefa, e a nuvem só a apaga em `liberar()`, depois que o Solo Bot recebeu o
+                                resultado (`manter_ate_liberar`). Sem isso, um deploy jogava fora a geração já paga.
 
 Só biblioteca padrão. Qualquer recusa da Modal (crédito do mês esgotado, GPU negada, endpoint fora) vira ErroComfy
 com texto claro: o pedido fica em erro no Solo Bot, com a oferta de refazer no PC.
@@ -32,7 +35,7 @@ class ExecutorModal:
     nome = "modal"
 
     def __init__(self, url: str, chave: str, timeout: float = 120, intervalo: float = 5.0, folga_arranque_s: float = 900,
-                 pedir=None):
+                 pedir=None, manter_ate_liberar: bool = False):
         if not url or not chave:
             raise ErroComfy("faltam nuvem_url e nuvem_chave (config.json ou SOLO_RENDER_NUVEM_URL / SOLO_RENDER_NUVEM_CHAVE)")
         self.url, self.chave, self.timeout = url.rstrip("/"), chave, timeout
@@ -41,6 +44,8 @@ class ExecutorModal:
         self._entradas, self._arquivos, self._tarefa = {}, {}, None
         self.ultimos_tempos, self.ultimos_avisos = {}, []
         self.limite_s = None                 # o agente grava aqui o limite do manifesto antes de enfileirar
+        # True (o agente): a tarefa pronta fica na nuvem até `liberar()`; False (os testes avulsos): some ao baixar
+        self.manter_ate_liberar = manter_ate_liberar
 
     # (status, json | bytes | None). Falha de rede vira status 0.
     def _http(self, metodo: str, rota: str, corpo=None, cru: bool = False):
@@ -103,6 +108,18 @@ class ExecutorModal:
         self._tarefa = resp["id"]
         return self._tarefa
 
+    def retomar(self, tarefa: str) -> str:
+        """Volta a acompanhar uma tarefa que já estava na nuvem (o agente reiniciou no meio do pedido). As entradas
+        preparadas de novo são descartadas: a tarefa já as recebeu."""
+        self._entradas, self._arquivos, self.ultimos_tempos, self.ultimos_avisos = {}, {}, {}, []
+        self._tarefa = tarefa
+        return tarefa
+
+    def liberar(self) -> None:
+        """O resultado já está no Solo Bot (ou o pedido acabou de vez): a tarefa pode sair da nuvem."""
+        if self._tarefa:
+            self._apagar(self._tarefa)
+
     def esperar(self, tarefa: str, limite_s: float, ao_progredir=None, intervalo=None, relogio=time.monotonic,
                 dormir=time.sleep) -> dict:
         """Espera o fim. Devolve algo com a cara do /history do ComfyUI ("outputs"), que o manifesto sabe ler."""
@@ -149,7 +166,8 @@ class ExecutorModal:
                      self.ultimos_tempos.get("geracao_s"), " (GPU fria)" if self.ultimos_tempos.get("frio") else "")
         for aviso in self.ultimos_avisos:
             log.warning("Nuvem: %s", aviso)
-        self._apagar(tarefa)                                    # nada do pedido fica guardado na Modal
+        if not self.manter_ate_liberar:
+            self._apagar(tarefa)                                # nada do pedido fica guardado na Modal
         return {"outputs": resp.get("outputs") or {}, "status": {"status_str": "success", "completed": True}}
 
     def baixar(self, item: dict) -> bytes:
