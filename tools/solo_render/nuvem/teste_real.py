@@ -5,17 +5,22 @@
     python teste_real.py --onde nuvem --workflow video_ref --imagem foto.jpg --positivo "she waves" --seed 3737 --duracao 6
     python teste_real.py --onde nuvem --workflow danca --imagem foto.jpg --video ref.mp4 --seed 42 --duracao 5
     python teste_real.py --comparar local.mp4 nuvem.mp4
+    python teste_real.py --onde nuvem --conta reserva --minimo   (pedido sem modelo: carrega e salva uma imagem)
 
 Usa o mesmo caminho do agente (manifesto → executor), sem passar pelo Solo Bot: nada entra na fila de ninguém.
 A saída vai para --saida (padrão: %LOCALAPPDATA%\\Solo\\Render\\testes), fora do repositório: é mídia privada.
 A chave da nuvem vem de %LOCALAPPDATA%\\Solo\\Render\\nuvem.json (ou SOLO_RENDER_NUVEM_URL / SOLO_RENDER_NUVEM_CHAVE).
+Com --conta reserva, a URL e a chave vêm de nuvem_reserva.json (a conta reserva da Modal), na mesma pasta.
+--minimo confere o caminho inteiro (endpoint, fila, GPU, ComfyUI) gastando o mínimo: um workflow sem modelo.
 --comparar precisa do PyAV e do numpy (use o Python do venv do ComfyUI).
 """
 import argparse
 import json
 import os
+import struct
 import sys
 import time
+import zlib
 from pathlib import Path
 
 AQUI = Path(__file__).resolve().parent
@@ -27,21 +32,52 @@ PASTA_DADOS = Path(os.getenv("LOCALAPPDATA") or Path.home()) / "Solo" / "Render"
 LATENTE_DE_TESTE = 99990                 # número de trecho que nenhum pedido real usa
 
 
-def executor(onde: str, comfy_url: str):
+def executor(onde: str, comfy_url: str, conta: str = "principal"):
     if onde == "local":
         return Comfy(comfy_url)
     from executor_modal import ExecutorModal
     dados = {}
-    arq = PASTA_DADOS / "nuvem.json"
+    arq = PASTA_DADOS / ("nuvem.json" if conta == "principal" else f"nuvem_{conta}.json")
     if arq.exists():
         dados = json.loads(arq.read_text(encoding="utf-8"))
+    if conta != "principal":                 # a reserva só lê o arquivo dela: nunca cai na principal por engano
+        return ExecutorModal(dados.get("nuvem_url", ""), dados.get("nuvem_chave", ""))
     return ExecutorModal(os.getenv("SOLO_RENDER_NUVEM_URL") or dados.get("nuvem_url", ""),
                          os.getenv("SOLO_RENDER_NUVEM_CHAVE") or dados.get("nuvem_chave", ""))
 
 
+def png_cinza(lado: int = 64) -> bytes:
+    """Um PNG cinza feito aqui mesmo (o pedido mínimo não precisa de foto nenhuma)."""
+    def bloco(tipo, dados):
+        return struct.pack(">I", len(dados)) + tipo + dados + struct.pack(">I", zlib.crc32(tipo + dados) & 0xFFFFFFFF)
+    linhas = b"".join(b"\x00" + b"\x80" * (lado * 3) for _ in range(lado))
+    return (b"\x89PNG\r\n\x1a\n" + bloco(b"IHDR", struct.pack(">IIBBBBB", lado, lado, 8, 2, 0, 0, 0))
+            + bloco(b"IDAT", zlib.compress(linhas)) + bloco(b"IEND", b""))
+
+
+def minimo(args) -> int:
+    """O pedido mais barato que passa por tudo: o endpoint recebe a imagem, a GPU liga, o ComfyUI sobe, carrega e salva."""
+    ex = executor("nuvem", args.comfy_url, args.conta)
+    if not ex.no_ar():
+        print(f"✘ a nuvem (conta {args.conta}) não respondeu")
+        return 1
+    inicio = time.monotonic()
+    nome = ex.enviar_imagem(png_cinza(), f"minimo_{int(time.time())}.png")
+    tarefa = ex.enfileirar({"1": {"class_type": "LoadImage", "inputs": {"image": nome}},
+                            "2": {"class_type": "SaveImage", "inputs": {"images": ["1", 0],
+                                                                        "filename_prefix": "solo_render/minimo"}}})
+    hist = ex.esperar(tarefa, 300, lambda s: None)
+    total = time.monotonic() - inicio
+    volta = ex.baixar(hist["outputs"]["2"]["images"][0])
+    resumo = {"conta": args.conta, "total_s": round(total, 1), "voltou_png": volta[:8] == b"\x89PNG\r\n\x1a\n",
+              "bytes": len(volta), "nuvem": ex.ultimos_tempos, "avisos": ex.ultimos_avisos}
+    print(json.dumps(resumo, ensure_ascii=False, indent=2))
+    return 0 if resumo["voltou_png"] else 1
+
+
 def rodar(args) -> int:
     wf = Workflow(AQUI.parent / "workflows" / args.workflow)
-    ex = executor(args.onde, args.comfy_url)
+    ex = executor(args.onde, args.comfy_url, args.conta)
     if not ex.no_ar():
         print(f"✘ {'ComfyUI local' if args.onde == 'local' else 'a nuvem'} não respondeu")
         return 1
@@ -128,6 +164,8 @@ def main(argv=None) -> int:
     ap.add_argument("--duracao", type=float)
     ap.add_argument("--comfy-url", default="http://127.0.0.1:8188")
     ap.add_argument("--saida", default=str(PASTA_DADOS / "testes"))
+    ap.add_argument("--conta", default="principal", help="conta da Modal: principal (nuvem.json) ou reserva")
+    ap.add_argument("--minimo", action="store_true", help="pedido sem modelo na nuvem (só confere o caminho)")
     args = ap.parse_args(argv)
     for fluxo in (sys.stdout, sys.stderr):
         try:
@@ -136,6 +174,8 @@ def main(argv=None) -> int:
             pass
     if args.comparar:
         return comparar(*args.comparar)
+    if args.minimo:
+        return minimo(args)
     if not (args.onde and args.workflow):
         ap.error("diga --onde e --workflow (ou --comparar A B)")
     return rodar(args)

@@ -323,8 +323,8 @@ def _ajuda_hub(db: Session, conta: Conta) -> Resposta:
         "▸ `/charactersheet2` — frente, lado e costas, informações e detalhes",
         "▸ `/estilo GTA V` — a foto anexa vira arte nesse estilo (mesma pessoa, roupa e pose)",
         "▸ `/comfymode` — Modo ComfyUI: prompts em inglês com negative prompt (`ligar`, `desligar`, `status`)",
-        *(["▸ `/autorender` — `/promptmodelo` gera a foto · `/render` (`cancelar N`, `local N`) · `/destino local|nuvem`",
-           "▸ `/fotoedit` · `/removeroupa` · `/animafoto [8s] ...` · `/estender [8s] ...` · `/continuar` IA · `/corte` · `/danca[2]` · `/hd` · `/base` (`voltar`, `limpar`, vídeo) · `/video`"] if conta.admin else []),
+        *(["▸ `/autorender` — `/promptmodelo` gera a foto · `/render` (`cancelar N`, `local N`) · `/destino local|nuvem` · `/nuvem`",
+           "▸ `/fotoedit` · `/removeroupa` · `/animafoto [8s]` · `/estender [8s]` · `/continuar` · `/corte` · `/danca[2]` · `/hd` · `/base` (`voltar`, `limpar`, vídeo) · `/video`"] if conta.admin else []),
         "    _A opção *Sem sensualização* (prompts neutros) fica no painel do Solo Bot._",
     ])
     bloco("🔊 VOZ DAS RESPOSTAS", [
@@ -686,6 +686,9 @@ def atender_texto(db: Session, canal: str, origem: str, texto: str,
     if cmd == "/destino":
         from nucleo import fila_render
         return Resposta().diz(fila_render.comando_destino(db, conta, resto))
+    if cmd == "/nuvem":
+        from nucleo import fila_render
+        return Resposta().diz(fila_render.comando_nuvem(db, conta, resto))
     if cmd == "/casal":
         return Resposta().diz("👫 Mande a foto da segunda pessoa com a legenda `/casal` e, se quiser, a ideia: `/casal "
                               "abraçados na praia ao pôr do sol`. A primeira pessoa é a da foto base; a IA monta o "

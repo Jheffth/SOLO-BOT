@@ -58,6 +58,10 @@ PADROES = {
     "nuvem_url": "",                         # executor modal: o endereço do endpoint (nuvem/app.py)
     "nuvem_chave": "",                       # executor modal: a chave do Secret solo-render-nuvem (nunca vai ao git)
     "nuvem_arranque_s": 900,                 # executor modal: folga para a GPU ligar e o ComfyUI subir
+    "nuvem_url_2": "",                       # executor modal: a conta reserva da Modal (vazio = só a principal, como antes)
+    "nuvem_chave_2": "",
+    "nuvem_ordem": "principal,reserva",      # com a reserva: a ordem em que as contas são usadas
+    "nuvem_teto_usd": 28,                    # com a reserva: gasto estimado por conta e por mês que a deixa "esgotada"
     "latente_enviar": True,                  # manda o latente de cada trecho ao Solo Bot (corrente que mistura PC e nuvem)
     "resultados_dias": 0,                    # apaga as cópias de resultados mais velhas que N dias (0 = guarda tudo, como no PC)
 }
@@ -65,7 +69,9 @@ EXECUTORES = ("comfy_local", "modal")
 # Variáveis de ambiente que valem mais que o config.json (na VPS o agente roda sem arquivo de configuração).
 DO_AMBIENTE = {"SOLO_RENDER_EXECUTOR": "executor", "SOLO_RENDER_NUVEM_URL": "nuvem_url",
                "SOLO_RENDER_NUVEM_CHAVE": "nuvem_chave", "SOLO_RENDER_SOLO_BOT_URL": "solo_bot_url",
-               "SOLO_RENDER_RESULTADOS": "pasta_resultados", "SOLO_RENDER_RESULTADOS_DIAS": "resultados_dias"}
+               "SOLO_RENDER_RESULTADOS": "pasta_resultados", "SOLO_RENDER_RESULTADOS_DIAS": "resultados_dias",
+               "SOLO_RENDER_NUVEM_URL_2": "nuvem_url_2", "SOLO_RENDER_NUVEM_CHAVE_2": "nuvem_chave_2",
+               "SOLO_RENDER_NUVEM_ORDEM": "nuvem_ordem", "SOLO_RENDER_NUVEM_TETO_USD": "nuvem_teto_usd"}
 
 
 class ErroAgente(Exception):
@@ -186,6 +192,10 @@ class SoloBot:
             corpo["quadro_final"] = quadro_final
         return self._pedir("POST", f"/{pid}/concluir", corpo)
 
+    def contas_nuvem(self, resumo: dict):
+        """O gasto estimado do mês de cada conta da Modal e qual está esgotada (o /nuvem do bot mostra isto)."""
+        return self._pedir("POST", "/nuvem/contas", resumo)
+
     def falhar(self, pid: int, erro: str):
         corpo = {"erro": (erro or "erro sem descrição")[:2000]}
         if self.definitivo:
@@ -250,9 +260,10 @@ def criar_executor(cfg: dict):
     """O executor escolhido no config: o ComfyUI deste PC ou a GPU da nuvem. Os dois têm o mesmo contrato
     (no_ar, enviar_imagem, enfileirar, esperar, baixar, interromper)."""
     if cfg.get("executor") == "modal":
-        from executor_modal import ExecutorModal
-        return ExecutorModal(cfg["nuvem_url"], cfg["nuvem_chave"], folga_arranque_s=float(cfg.get("nuvem_arranque_s") or 900),
-                             manter_ate_liberar=True)        # a tarefa só sai da nuvem depois da entrega (ver _anotar)
+        # a tarefa só sai da nuvem depois da entrega (ver _anotar). Com a conta reserva configurada, as duas contas e a
+        # trava de crédito (contas_nuvem.py); sem ela, o ExecutorModal de sempre.
+        import contas_nuvem
+        return contas_nuvem.criar(cfg, Path(cfg["pasta_resultados"]).parent)
     return Comfy(cfg["comfy_url"])
 
 
@@ -271,6 +282,8 @@ class Agente:
         self.agora = agora                   # relógio de parede: o tempo gasto precisa atravessar um reinício
         # O pedido que está na nuvem agora, em disco (na VPS, no volume /dados): sobrevive ao reinício do agente.
         self._estado = Path(cfg["pasta_resultados"]).parent / "em_andamento.json"
+        if hasattr(self.comfy, "relatar"):   # duas contas da Modal: o resumo de cada uma vai ao Solo Bot (o /nuvem)
+            self.comfy.relatar = getattr(self.bot, "contas_nuvem", None)
 
     # ── Retomada: o agente da nuvem reinicia sem perder o pedido que está na GPU ──
     def _anotar(self, pedido: dict, tarefa: str, usados: dict, estimado: float) -> None:
@@ -366,14 +379,17 @@ class Agente:
 
     # Uma volta do laço: devolve quantos segundos esperar antes da próxima.
     def uma_volta(self) -> float:
-        if not self.comfy.no_ar():
-            if self.na_nuvem:
-                log.info("A nuvem não respondeu em %s; espero", self.cfg.get("nuvem_url"))
-                return self.cfg["espera_comfy_fora_s"]
+        # Na nuvem, o endpoint só é consultado quando há o que fazer: cada consulta acorda o contêiner da fila na Modal,
+        # e a checagem a cada volta (10 s) o deixava ligado o dia inteiro (~US$ 0,17/dia por conta, visto no relatório de
+        # uso de 03/12/2026). No PC, como sempre: confere o ComfyUI antes (e o abre, se estiver fechado).
+        if not self.na_nuvem and not self.comfy.no_ar():
             self._tentar_abrir_comfy()
             log.info("ComfyUI fora do ar em %s; espero", self.cfg["comfy_url"])
             return self.cfg["espera_comfy_fora_s"]
         if self.na_nuvem and self._estado.exists():      # antes de pegar outro: o que já está pago na nuvem
+            if not self.comfy.no_ar():
+                log.info("A nuvem não respondeu em %s; espero", self.cfg.get("nuvem_url"))
+                return self.cfg["espera_comfy_fora_s"]
             if self.retomar_pendente():
                 return 0
             if self._estado.exists():                    # o Solo Bot não respondeu: espera e tenta de novo
@@ -390,6 +406,12 @@ class Agente:
             else:
                 log.warning("Não consegui buscar pedido (HTTP %s)", status)
             return self.cfg["espera_solo_bot_fora_s"]
+        if self.na_nuvem and not self.comfy.no_ar():     # a nuvem está fora: o pedido volta à fila sem contar tentativa
+            log.info("A nuvem não respondeu em %s; devolvo o pedido #%s e espero", self.cfg.get("nuvem_url"), pedido.get("id"))
+            devolver = getattr(self.bot, "devolver", None)
+            if devolver:
+                devolver(pedido.get("id"))
+            return self.cfg["espera_comfy_fora_s"]
         self._pedido_atual = pedido.get("id")
         self.processar(pedido)
         self._pedido_atual = None            # só chega aqui se o pedido terminou (pronto ou com erro avisado)
@@ -480,6 +502,8 @@ class Agente:
             else:
                 prompt_id = self.comfy.enfileirar(pronto)
                 self._anotar(pedido, prompt_id, usados, estimado)
+            if hasattr(self.comfy, "ao_trocar"):     # duas contas: o pedido mudou de conta (crédito) no meio da espera
+                self.comfy.ao_trocar = lambda nova: self._anotar(pedido, nova, usados, estimado)
             ultimo = [0.0]
 
             def ao_progredir(gasto):
@@ -833,6 +857,11 @@ class Agente:
 
     def rodar(self):
         log.info("Solo Render no ar: %s · ComfyUI %s", self.cfg["solo_bot_url"], self.cfg["comfy_url"])
+        informar = getattr(self.comfy, "informar", None)
+        if informar:                         # duas contas da Modal: o /nuvem já mostra o mês ao subir
+            log.info("Contas da nuvem na ordem %s, teto de US$ %.2f por conta no mês", ",".join(self.comfy.ordem),
+                     self.comfy.teto)
+            informar()
         while True:
             try:
                 espera = self.uma_volta()
@@ -853,11 +882,14 @@ def testar(cfg: dict) -> int:
         ok = False
         print(f"✘ Solo Bot: HTTP {st} — " + {0: "sem conexão", 403: "token errado", 503: "servidor sem RENDER_TOKEN"}.get(st, str(corpo)))
     if cfg.get("executor") == "modal":
-        if criar_executor(cfg).no_ar():
-            print(f"✔ Nuvem ok ({cfg['nuvem_url']}): a chave foi aceita (a GPU só liga quando chega pedido)")
-        else:
-            ok = False
-            print(f"✘ A nuvem não respondeu em {cfg['nuvem_url']} (endereço errado, chave errada ou app fora do ar)")
+        ex = criar_executor(cfg)
+        for nome, conta in (getattr(ex, "contas", None) or {"principal": ex}).items():
+            url = conta.url
+            if conta.no_ar():
+                print(f"✔ Nuvem ok, conta {nome} ({url}): a chave foi aceita (a GPU só liga quando chega pedido)")
+            else:
+                ok = False
+                print(f"✘ A nuvem não respondeu na conta {nome} ({url}): endereço errado, chave errada ou app fora do ar")
     else:
         comfy = Comfy(cfg["comfy_url"])
         if comfy.no_ar():

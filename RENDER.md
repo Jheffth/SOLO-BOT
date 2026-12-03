@@ -729,13 +729,17 @@ vídeo base em qualidade cheia continua sendo a cópia de quem gerou; o outro ex
 | `.env` da VPS | `SOLO_RENDER_RESULTADOS_DIAS` | opcional (padrão 14): dias que o agente da VPS guarda as cópias |
 | `.env` da VPS | `RENDER_TOKEN` | já existe; o agente da VPS usa o mesmo |
 | `.env` da VPS | `RENDER_NUVEM_ESTUDIO` | `1` liga as variantes de qualidade estúdio nos vídeos da nuvem (padrão: desligada) |
+| `.env` da VPS | `SOLO_RENDER_NUVEM_URL_2`, `SOLO_RENDER_NUVEM_CHAVE_2` | a conta reserva da Modal (ver "Conta reserva"); sem elas, só a principal |
+| `.env` da VPS | `SOLO_RENDER_NUVEM_ORDEM`, `SOLO_RENDER_NUVEM_TETO_USD` | opcionais: a ordem das contas (`principal,reserva`) e o teto estimado por conta no mês (`28`) |
 | Modal Secret `solo-render-nuvem` | `SOLO_RENDER_NUVEM_CHAVE` | a chave que o endpoint exige |
 | Modal Secret `solo-render-hf` | `HF_TOKEN` | downloads do Hugging Face (opcional) |
 | `config.json` do PC | `pasta_saida_comfy` | latente indo e voltando entre PC e nuvem |
 | `config.json` do PC | `executor`, `nuvem_url`, `nuvem_chave` | só para rodar o agente do PC contra a nuvem (testes) |
 | PC, `~/.modal.toml` | (token da Modal) | deploy e sincronização; nunca copiar nem comitar |
 
-A chave gerada no deploy está em `%LOCALAPPDATA%\Solo\Render\nuvem.json`, fora do repositório.
+A chave gerada no deploy está em `%LOCALAPPDATA%\Solo\Render\nuvem.json`, fora do repositório; a da conta reserva, em
+`nuvem_reserva.json`, na mesma pasta. O token de cada conta fica num perfil do `~/.modal.toml` (`reserva` para a
+reserva).
 
 ### Custos
 
@@ -752,6 +756,13 @@ perto de 8 h 50 min de GPU. A GPU cobra do instante em que liga até 120 s depoi
 | Envio dos modelos do PC para o volume | 115,65 GB a ~40 a 50 MB/s |
 
 Pedidos em sequência dividem o custo fixo: a GPU só desliga 120 s depois do último.
+
+**CPU e memória também cobram** (relatório de uso da principal, `modal billing report --show-resources`, 02 e 03/12/2026):
+de US$ 27,05 no mês, US$ 19,64 foram de GPU, **US$ 6,85 de memória** e US$ 0,50 de CPU. A memória (US$ 0,008 por
+GiB-hora) pesou nas variantes grandes e na Dança V2: no dia 03 ela foi 47% do valor da GPU, e numa hora da Dança V2
+chegou a 80%. Por isso a trava de crédito soma CPU e memória por cima da GPU (o app passou a medir as duas em cada
+pedido: `tempos.cpu_s` e `tempos.ram_gib_s`; sem a medida, +50%). Nas horas sem pedido a conta gastava US$ 0,0069/h:
+era o contêiner da fila acordado pelo agente (consertado; ver "Conta reserva").
 
 **Testes reais de 02/12/2026** (`nuvem/teste_real.py`: a mesma foto, o mesmo prompt e a mesma seed nos dois lados; os
 vídeos ficaram em `%LOCALAPPDATA%\Solo\Render\testes`). O custo é a conta dos segundos de GPU pelo preço acima; o
@@ -997,12 +1008,94 @@ servidor põe na fila o trecho (`comando = trecho`, rascunho) que anima o ângul
 da 1ª etapa, que é o que o projeto guardou; o Camarim troca um pelo outro e encaixa o trecho no espaço. Diferente dos
 outros modos, nada do começo do trecho é descartado: o primeiro quadro já é o ângulo novo.
 
+### Conta reserva (03/12/2026)
+
+Uma segunda conta da Modal (plano Starter, US$ 30/mês de crédito, limite de gasto US$ 0 no painel) com a mesma
+estrutura da principal: o app `solo-render-nuvem` (mesmo nome, outro workspace), o volume `solo-render-modelos`, o
+volume `solo-render-saidas` e os Secrets `solo-render-nuvem` (com uma chave **diferente** da principal) e
+`solo-render-hf`. Quando uma conta esgota o crédito, os pedidos vão para a outra sozinhos.
+
+**No PC: um perfil por conta.** O perfil ativo continua sendo o da principal; tudo da reserva leva o perfil
+explicitamente.
+
+```
+python -m modal token new --profile reserva --no-activate     (autoriza no navegador, com a conta NOVA)
+python -m modal profile list                                  (o reserva aponta para outro workspace)
+tools\solo_render\nuvem\publicar.py --perfil reserva --conferir   (só confere: LF, inventário, Secrets)
+tools\solo_render\nuvem\publicar.py --perfil reserva              (deploy na reserva)
+tools\solo_render\nuvem\sincronizar_modelos.py --perfil reserva --enviar      (os modelos do PC)
+tools\solo_render\nuvem\sincronizar_modelos.py --perfil reserva --baixar-hf   (os "só na nuvem", do Hugging Face)
+tools\solo_render\nuvem\sincronizar_modelos.py --perfil reserva               (tem que mostrar zero faltando)
+python -m modal run tools\solo_render\nuvem\app.py::imagem_ok      (com MODAL_PROFILE=reserva: confere a imagem só em CPU)
+tools\solo_render\nuvem\teste_real.py --onde nuvem --conta reserva --minimo   (um pedido sem modelo pelo endpoint)
+```
+
+(Tudo com o Python do `venv-nuvem`. Sem `--perfil`, vale o perfil ativo, como antes.)
+
+- `publicar.py` recusa o deploy se o `constraints.txt` estiver em CRLF (a Modal refaria a imagem inteira, ~8 min) ou
+  se faltar um dos Secrets na conta, e diz para qual workspace vai. Cada conta tem o próprio cache de imagem: o
+  primeiro deploy numa conta nova sempre monta tudo do zero.
+- `sincronizar_modelos.py --baixar-hf` chama o `baixar_do_hf` do app já publicado na conta, todos os arquivos de uma
+  vez (`spawn`, um contêiner só de CPU para cada): custa o mesmo que um por vez e termina antes.
+- `app.py::imagem_ok` (função `conferir_imagem`, sem GPU) mostra os avisos da montagem da imagem, a SageAttention e os
+  providers do ONNX: confere uma conta nova sem acordar a GPU.
+- A URL e a chave da reserva ficam em `%LOCALAPPDATA%\Solo\Render\nuvem_reserva.json`, fora do repositório (a da
+  principal continua em `nuvem.json`). `teste_real.py --conta reserva` só lê esse arquivo.
+
+**Na VPS: as duas contas no agente da nuvem** (`tools/solo_render/contas_nuvem.py`).
+
+| `.env` da VPS | Para quê |
+|---|---|
+| `SOLO_RENDER_NUVEM_URL`, `SOLO_RENDER_NUVEM_CHAVE` | a conta principal (como sempre) |
+| `SOLO_RENDER_NUVEM_URL_2`, `SOLO_RENDER_NUVEM_CHAVE_2` | a conta reserva; sem as duas, tudo funciona exatamente como antes (sem livro nem teto) |
+| `SOLO_RENDER_NUVEM_ORDEM` | opcional (padrão `principal,reserva`): a ordem em que as contas são usadas |
+| `SOLO_RENDER_NUVEM_TETO_USD` | opcional (padrão `28`): gasto estimado por conta e por mês que a deixa esgotada |
+
+- **Qual conta:** a primeira disponível da ORDEM. Os pedidos vão em sequência para a mesma conta, aproveitando a GPU
+  que já está ligada; a outra só entra quando a primeira esgota.
+- **A trava de crédito** (além do limite de gasto do painel): a cada pedido o agente soma o custo estimado na conta em
+  que ele rodou, no livro `contas_nuvem.json` do volume `render-nuvem` (ao lado do `em_andamento.json`; sobrevive ao
+  deploy). A conta: segundos de GPU (a geração; com a GPU fria, mais o arranque e os 120 s que ela espera antes de
+  desligar; com ela quente, o tempo parada desde o pedido anterior) × US$ 3,39/h, mais CPU e memória do contêiner (o
+  que o app mediu no pedido; sem a medida, +50%), mais a fila (0,125 núcleo). Erro ou cancelamento: o pior caso, o
+  tempo de parede inteiro com a GPU ligada. Os preços estão em `contas_nuvem.py`.
+- **Ao chegar no teto**, a conta fica "esgotada" até o dia 1º do mês seguinte (UTC) e os pedidos novos vão para a
+  próxima. O mês do livro vira sozinho: nada a zerar à mão.
+- **Se a Modal recusar por falta de crédito antes do teto** (o texto da recusa fala em spend limit, billing, credit,
+  quota... ou HTTP 402), a conta fica esgotada na hora e o MESMO pedido vai para a próxima conta, uma vez só. Vale
+  tanto para a recusa ao enviar quanto para a tarefa que morre na fila por crédito; nesse caso a anotação de retomada
+  passa a apontar para a tarefa nova. Uma recusa que não é de crédito (GPU indisponível, por exemplo) não troca de
+  conta: o pedido falha como antes.
+- **As duas esgotadas:** o comportamento de sempre, erro definitivo e a oferta `/render local N`. O agente nem chama a
+  Modal.
+- **Um pedido nunca roda nas duas.** O id da tarefa leva a conta na frente (`reserva:abc123`): a retomada depois de um
+  deploy espera a tarefa na conta em que ela está, mesmo que a ordem ou o livro tenham mudado. Sem resposta da conta
+  no meio da espera, o pedido falha; ele não é mandado de novo para a outra. Anotação de antes desta mudança (id sem
+  conta) = principal.
+- **A corrente pode mudar de conta.** O latente de cada trecho já passa pelo Solo Bot (ver "Latente na corrente que
+  mistura PC e nuvem") e viaja junto com o pedido: o trecho seguinte continua do latente em qualquer uma das contas.
+- **`/nuvem`** (só o admin): cada conta, o gasto estimado do mês, o teto, quantos pedidos e se está disponível ou
+  esgotada (e até quando). O agente manda esse resumo ao Solo Bot ao subir e a cada pedido
+  (`POST /api/render/nuvem/contas`, com o `RENDER_TOKEN`); o Solo Bot guarda a última foto em
+  `RENDER_DIR/nuvem_contas.json`. Se o mês virou depois do último resumo, o `/nuvem` já mostra as contas zeradas.
+- O `--teste` do agente confere as duas contas.
+
+**A fila da Modal não fica mais acordada sem pedido.** O agente da VPS chamava `/saude` a cada volta do laço (10 s
+com a fila vazia) e isso mantinha o contêiner `web` ligado o dia inteiro: no relatório de uso da principal, toda hora
+sem pedido custou US$ 0,0069 (0,125 núcleo de CPU e a memória), ~US$ 0,17/dia, ~US$ 5/mês por conta. Agora o agente
+da nuvem só fala com a Modal quando há pedido (ou uma retomada); se a nuvem não responde, o pedido volta à fila sem
+contar tentativa (`/devolver`). No PC nada muda.
+
 ### Quando o crédito acaba (ou a Modal falha)
 
-O limite de gasto da conta é US$ 0: acabou o crédito, a Modal para de aceitar carga. O pedido **não se perde**:
+O limite de gasto de cada conta é US$ 0: acabou o crédito, a Modal para de aceitar carga. O pedido **não se perde**:
 
-- O endpoint devolve erro, ou a tarefa morre; o agente da VPS marca o pedido com `definitivo: true` (uma tentativa
-  só, porque cada tentativa custaria crédito) e o texto do erro vai para o chat com a oferta: `/render local N`.
+- **Com a conta reserva configurada**, o pedido vai para a outra conta sozinho (ver "Conta reserva"); o agente também
+  deixa uma conta de lado quando o gasto estimado dela chega no teto, antes de a Modal recusar. `/nuvem` mostra qual
+  está disponível.
+- **Sem conta disponível** (ou sem a reserva): o endpoint devolve erro, ou a tarefa morre; o agente da VPS marca o
+  pedido com `definitivo: true` (uma tentativa só, porque cada tentativa custaria crédito) e o texto do erro vai para o
+  chat com a oferta: `/render local N`.
 - `/render local N` devolve o pedido à fila do PC, com tudo o que ele tinha (prompt, base, referências).
 - `/destino local` faz os próximos pedidos irem para o PC até o crédito voltar (dia 1º) ou até você aumentar o
   limite de gasto no painel da Modal.

@@ -49,6 +49,11 @@ services:
       SOLO_RENDER_TOKEN: ${RENDER_TOKEN:-}
       SOLO_RENDER_NUVEM_URL: ${SOLO_RENDER_NUVEM_URL:-}
       SOLO_RENDER_NUVEM_CHAVE: ${SOLO_RENDER_NUVEM_CHAVE:-}
+      # conta reserva da Modal (RENDER.md, "Conta reserva"): sem as duas _2, só a principal, como antes
+      SOLO_RENDER_NUVEM_URL_2: ${SOLO_RENDER_NUVEM_URL_2:-}
+      SOLO_RENDER_NUVEM_CHAVE_2: ${SOLO_RENDER_NUVEM_CHAVE_2:-}
+      SOLO_RENDER_NUVEM_ORDEM: ${SOLO_RENDER_NUVEM_ORDEM:-principal,reserva}
+      SOLO_RENDER_NUVEM_TETO_USD: ${SOLO_RENDER_NUVEM_TETO_USD:-28}
       SOLO_RENDER_RESULTADOS_DIAS: ${SOLO_RENDER_RESULTADOS_DIAS:-14}
     volumes:
       - render-nuvem:/dados                  # cópias em qualidade cheia (a base do /estender na nuvem) e o log

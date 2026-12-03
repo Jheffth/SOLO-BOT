@@ -61,6 +61,22 @@ def _conflito(erro: fila_render.ErroRender):
     return HTTPException(409, str(erro))
 
 
+class ContasNuvem(BaseModel):
+    """O resumo que o agente da nuvem manda quando usa duas contas da Modal (contas_nuvem.py)."""
+    mes: str = Field(max_length=7)
+    teto_usd: float = Field(ge=0, le=100000)
+    contas: list = Field(default_factory=list, max_length=10)
+    proxima: Optional[str] = Field(default=None, max_length=40)
+    em: Optional[str] = Field(default=None, max_length=40)
+
+
+@router.post("/nuvem/contas", dependencies=[Depends(_agente)])
+def contas_nuvem(corpo: ContasNuvem):
+    """O gasto estimado do mês em cada conta da Modal; o /nuvem do bot mostra."""
+    fila_render.guardar_contas_nuvem(corpo.model_dump())
+    return {"ok": True}
+
+
 @router.get("/{pedido_id}/base", dependencies=[Depends(_agente)])
 def base(pedido_id: int, db: Session = Depends(get_db)):
     """A base do pedido: a foto (/fotoedit, /animafoto) ou o vídeo a continuar (/estender)."""

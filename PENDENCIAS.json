@@ -1,5 +1,5 @@
 {
-  "atualizado_em": "2026-12-02",
+  "atualizado_em": "2026-12-03",
   "meta": {
     "objetivo": "US$ 3.000 por mês de ganhos com o ecossistema Solo (Solo Bot, Solo Models, conteúdo)",
     "compromisso": "Jefferson e Claude trabalham nisso sem descanso até atingir a meta.",
@@ -475,6 +475,16 @@
       "status": "aguardando",
       "resultado": "Feito em 03/12/2026 (branch estudio-nuvem): workflow, servidor (juntar_casal, modo corte do trecho, rota /estudio/casal), ponte em C# e tela do editor, testes automatizados e autoteste do Camarim. O workflow casal rodou de verdade no ComfyUI do PC.",
       "falta": "Arquiteto instalar o Camarim novo (Compilar.ps1) e testar de ponta a ponta no app: capturar dois quadros, Juntar casal, Animar e o Corte num espaço vazio. Decidir se a LoRA Unlocked entra no casal (no original ela fica desligada)."
+    },
+    {
+      "id": 48,
+      "grupo": "Solo Render",
+      "titulo": "Conta reserva da Modal e trava de crédito (duas contas no agente da nuvem)",
+      "descricao": "Segunda conta da Modal (Starter, US$ 30/mês, limite de gasto US$ 0) com a mesma estrutura da principal (app solo-render-nuvem, volumes, Secrets). O agente da VPS conhece as duas (SOLO_RENDER_NUVEM_URL_2, _CHAVE_2, _ORDEM, _TETO_USD): soma o custo estimado de cada pedido por conta e por mês num livro em disco, deixa a conta esgotada ao chegar no teto (até o dia 1º) e manda o mesmo pedido para a outra quando a Modal recusa por crédito, uma vez só. /nuvem mostra as contas (só o admin). Detalhes: RENDER.md, seção Conta reserva.",
+      "responsavel": "Claude Code",
+      "status": "em_andamento",
+      "resultado": "Código pronto em 03/12/2026 (branch nuvem-reserva): contas_nuvem.py (livro e troca de conta), agente, /nuvem no bot, publicar.py, sincronizar_modelos.py --perfil/--baixar-hf, teste_real.py --conta/--minimo e testes automatizados. O agente da nuvem deixou de manter a fila da Modal acordada sem pedido.",
+      "falta": "Montar a conta reserva (Secrets, deploy, volume) e um pedido mínimo de conferência; depois o Arquiteto põe as variáveis _2 no .env da VPS, faz o push e reinicia o agente da nuvem."
     }
   ],
   "descartados": [

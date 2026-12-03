@@ -200,8 +200,17 @@ class Executor:
             pass
         frio, self.frio = self.frio, False
         pico, parar = [0], threading.Event()
+        # CPU e memória do ComfyUI no pedido: a Modal cobra os dois por cima da GPU (no relatório de 03/12/2026 a
+        # memória chegou a 47% do valor da GPU). O agente da VPS usa isto para estimar o gasto de cada conta.
+        uso = {"ram_gib_s": 0.0, "ram_pico": 0, "cpu_s": None}
 
         def medir():                           # pico de VRAM do pedido (o ComfyUI é outro processo: vale o nvidia-smi)
+            try:
+                import psutil
+                comfy = psutil.Process(self.proc.pid)
+                cpu0, antes = sum(comfy.cpu_times()[:2]), time.monotonic()
+            except Exception:  # noqa: BLE001 — sem psutil, o agente usa a estimativa fixa
+                comfy = None
             while not parar.is_set():
                 try:
                     usado = subprocess.run(["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"],
@@ -209,6 +218,14 @@ class Executor:
                     pico[0] = max(pico[0], int(usado[0]))
                 except Exception:  # noqa: BLE001 — a medida nunca atrapalha o pedido
                     pass
+                if comfy:
+                    try:
+                        agora, rss = time.monotonic(), comfy.memory_info().rss
+                        uso["ram_gib_s"] += rss / 1024 ** 3 * (agora - antes)
+                        uso["ram_pico"], antes = max(uso["ram_pico"], rss), agora
+                        uso["cpu_s"] = sum(comfy.cpu_times()[:2]) - cpu0
+                    except Exception:  # noqa: BLE001
+                        pass
                 parar.wait(1.0)
 
         medidor = threading.Thread(target=medir, daemon=True)
@@ -219,6 +236,9 @@ class Executor:
             parar.set()
         r["tempos"] = {"arranque_comfy_s": self.arranque_s if frio else 0, "geracao_s": r.pop("segundos"), "frio": frio,
                        "vram_pico_gb": round(pico[0] / 1024, 1), "regiao": os.environ.get("MODAL_REGION", "")}
+        if uso["cpu_s"] is not None:
+            r["tempos"].update(cpu_s=round(uso["cpu_s"], 1), ram_gib_s=round(uso["ram_gib_s"], 1),
+                               ram_pico_gb=round(uso["ram_pico"] / 1024 ** 3, 1))
         return r
 
     @modal.method()
@@ -395,6 +415,40 @@ def servir_pasta(pasta: str):
             arq.unlink()
             print(nome, resposta["estado"], resposta.get("tempos") or resposta.get("erro"))
         time.sleep(1)
+
+
+@app.function(image=imagem, timeout=300)
+def conferir_imagem() -> dict:
+    """Só CPU, sem GPU (custa frações de centavo): o que a montagem da imagem anotou e se a SageAttention e o ONNX de
+    GPU ficaram instalados. Serve para conferir uma conta nova (ou um deploy) antes de gastar GPU."""
+    saida = {"avisos_da_imagem": _avisos_da_imagem()}
+    try:
+        import sageattention  # noqa: F401
+        saida["sage"] = True
+    except Exception as e:  # noqa: BLE001
+        saida["sage"] = f"{type(e).__name__}: {e}"[:200]
+    try:
+        saida["sage_commit"] = Path("/opt/solo/sage_commit.txt").read_text().strip()
+    except OSError:
+        saida["sage_commit"] = ""
+    try:
+        import onnxruntime as ort
+        saida["onnx"] = {"versao": str(ort.__version__), "providers": list(ort.get_available_providers())}
+    except Exception as e:  # noqa: BLE001
+        saida["onnx"] = f"{type(e).__name__}: {e}"[:200]
+    try:
+        import torch
+        saida["torch"] = str(torch.__version__)
+    except Exception as e:  # noqa: BLE001
+        saida["torch"] = f"{type(e).__name__}: {e}"[:200]
+    saida["nos"] = sorted(p.name for p in Path(COMFY, "custom_nodes").iterdir() if p.is_dir() and not p.name.startswith("__"))
+    return saida
+
+
+@app.local_entrypoint()
+def imagem_ok():
+    """modal run app.py::imagem_ok — confere a imagem só em CPU (ver conferir_imagem)."""
+    print(json.dumps(conferir_imagem.remote(), ensure_ascii=False, indent=2))
 
 
 @app.local_entrypoint()

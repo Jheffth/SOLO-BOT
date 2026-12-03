@@ -4,6 +4,8 @@
     python sincronizar_modelos.py                     (só mostra o que falta e o tamanho; não envia nada)
     python sincronizar_modelos.py --enviar            (envia o que falta)
     python sincronizar_modelos.py --enviar --workflow video_ref --workflow danca   (só os modelos desses workflows)
+    python sincronizar_modelos.py --perfil reserva --enviar      (a conta reserva da Modal; sem --perfil, o perfil ativo)
+    python sincronizar_modelos.py --perfil reserva --baixar-hf   (baixa do Hugging Face os "só na nuvem" que faltam)
 
 Compara com o volume pelo caminho e pelo tamanho: o que já está lá com o mesmo tamanho é pulado; tamanho diferente
 é enviado de novo. Cada arquivo sobe sozinho, então uma queda no meio só perde o arquivo que estava subindo.
@@ -11,6 +13,7 @@ Rode com o Python do ambiente do Solo Render na nuvem (%LOCALAPPDATA%\\Solo\\Ren
 """
 import argparse
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -36,6 +39,34 @@ def faltam_na_nuvem(inventario: dict, remoto: dict, workflows=None) -> list:
     return [m for m in inventario.get("modelos") or []
             if m.get("so_nuvem") and remoto.get(m["caminho"]) != m["bytes"]
             and (not workflows or set(workflows) & set(m.get("usado_por") or []))]
+
+
+def baixar_faltando(inventario: dict, remoto: dict, funcao, workflows=None, dizer=print) -> dict:
+    """Os modelos "só na nuvem" que faltam, baixados do Hugging Face pelo `baixar_do_hf` do app publicado (só CPU).
+    Todos de uma vez (`spawn`): cada um no seu contêiner, o custo é o mesmo de um por vez e termina antes."""
+    faltam = faltam_na_nuvem(inventario, remoto, workflows)
+    chamadas = []
+    for m in faltam:
+        hf = m.get("hf") or {}
+        pasta, nome = m["caminho"].rsplit("/", 1)
+        dizer(f"baixando do Hugging Face: {m['caminho']} ({gb(m['bytes'])}) de {hf.get('repo')}")
+        chamadas.append((m, funcao.spawn(repo=hf.get("repo"), arquivo=hf.get("arquivo"), pasta=pasta, nome=nome)))
+    baixados, erros = 0, []
+    for m, chamada in chamadas:
+        inicio = time.monotonic()
+        try:
+            r = chamada.get()
+        except Exception as e:  # noqa: BLE001 — um arquivo que falhou não derruba os outros
+            erros.append(m["caminho"])
+            dizer(f"✘ {m['caminho']}: {type(e).__name__}: {e}"[:300])
+            continue
+        if int(r.get("bytes") or 0) != m["bytes"]:
+            erros.append(m["caminho"])
+            dizer(f"✘ {m['caminho']}: chegou com {r.get('bytes')} bytes, o inventário diz {m['bytes']}")
+            continue
+        baixados += m["bytes"]
+        dizer(f"    ok {m['caminho']} (esperei {(time.monotonic() - inicio) / 60:.1f} min)")
+    return {"faltavam": len(faltam), "bytes_baixados": baixados, "erros": erros}
 
 
 def listar_remoto(volume) -> dict:
@@ -82,7 +113,12 @@ def main(argv=None) -> int:
     ap.add_argument("--inventario", default=str(AQUI / "inventario.json"))
     ap.add_argument("--enviar", action="store_true", help="sem isto, só mostra o plano")
     ap.add_argument("--workflow", action="append", default=[], help="só os modelos deste workflow (pode repetir)")
+    ap.add_argument("--perfil", default="", help="perfil da Modal (python -m modal profile list); sem isto, o ativo")
+    ap.add_argument("--baixar-hf", action="store_true",
+                    help="baixa do Hugging Face os modelos 'só na nuvem' que faltam (precisa do app publicado na conta)")
     args = ap.parse_args(argv)
+    if args.perfil:                          # antes de importar a modal: é na importação que ela lê o perfil
+        os.environ["MODAL_PROFILE"] = args.perfil
     for fluxo in (sys.stdout, sys.stderr):
         try:
             fluxo.reconfigure(encoding="utf-8", errors="replace")
@@ -92,9 +128,16 @@ def main(argv=None) -> int:
     inventario = json.loads(Path(args.inventario).read_text(encoding="utf-8"))
     volume = modal.Volume.from_name(VOLUME, create_if_missing=True, version=2)
     pasta = Path(inventario["comfyui"]["pasta"]) / "models"
+    print(f"Perfil da Modal: {os.environ.get('MODAL_PROFILE') or '(o ativo)'}")
     r = sincronizar(inventario, volume, pasta, args.workflow or None, args.enviar)
     if not args.enviar and r["faltavam"]:
         print("Nada foi enviado. Para enviar: acrescente --enviar.")
+    if args.baixar_hf:
+        funcao = modal.Function.from_name("solo-render-nuvem", "baixar_do_hf")
+        h = baixar_faltando(inventario, listar_remoto(volume), funcao, args.workflow or None)
+        print(f"Baixados do Hugging Face: {h['faltavam'] - len(h['erros'])} de {h['faltavam']} ({gb(h['bytes_baixados'])}).")
+        if h["erros"]:
+            return 1
     return 0
 
 

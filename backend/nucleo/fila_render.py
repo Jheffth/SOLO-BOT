@@ -254,6 +254,76 @@ def comando_destino(db: Session, conta: Conta, argumento: str = "") -> str:
     return "🖥️ Padrão: *local*. Os próximos pedidos rodam no ComfyUI do PC."
 
 
+# ── Contas da Modal (/nuvem) ────────────────────────────────────────
+# O agente da nuvem, quando usa as duas contas (principal e reserva), manda o gasto estimado de cada uma no mês
+# (tools/solo_render/contas_nuvem.py). O livro de verdade fica no volume do agente; aqui só a última foto dele.
+_MESES = ("janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro",
+          "novembro", "dezembro")
+
+
+def _arquivo_contas_nuvem() -> Path:
+    return Path(config.RENDER_DIR) / "nuvem_contas.json"
+
+
+def guardar_contas_nuvem(resumo: dict) -> None:
+    alvo = _arquivo_contas_nuvem()
+    alvo.parent.mkdir(parents=True, exist_ok=True)
+    parcial = alvo.with_suffix(".parcial")
+    parcial.write_text(json.dumps(resumo, ensure_ascii=False), encoding="utf-8")
+    parcial.replace(alvo)
+
+
+def _usd(valor) -> str:
+    return f"US$ {float(valor or 0):.2f}".replace(".", ",")
+
+
+def comando_nuvem(db: Session, conta: Conta, argumento: str = "") -> str:
+    """/nuvem (só o admin): cada conta da Modal, o gasto estimado do mês, o teto e se está disponível ou esgotada."""
+    if not conta.admin:
+        return "🔒 O /nuvem é só da conta administradora."
+    try:
+        resumo = json.loads(_arquivo_contas_nuvem().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        resumo = None
+    if not isinstance(resumo, dict) or not resumo.get("contas"):
+        import os
+        if not (os.getenv("SOLO_RENDER_NUVEM_URL_2") and os.getenv("SOLO_RENDER_NUVEM_CHAVE_2")):
+            return ("☁️ A nuvem usa uma conta só da Modal. A conta reserva e a trava de crédito ligam com "
+                    "`SOLO_RENDER_NUVEM_URL_2` e `SOLO_RENDER_NUVEM_CHAVE_2` no .env da VPS (RENDER.md, \"Conta reserva\").")
+        return "☁️ O agente da nuvem ainda não mandou o resumo das contas. Ele manda ao subir e a cada pedido."
+    mes_atual = datetime.utcnow().strftime("%Y-%m")
+    virou = resumo.get("mes") != mes_atual            # o mês virou depois do último pedido: tudo zera e volta
+    ano, mes = (int(x) for x in mes_atual.split("-"))
+    teto = float(resumo.get("teto_usd") or 0)
+    linhas = [f"☁️ *Contas da nuvem* ({_MESES[mes - 1]} de {ano}) · teto de {_usd(teto)} por conta"]
+    livres = []
+    for c in resumo["contas"]:
+        if not isinstance(c, dict):
+            continue
+        nome = str(c.get("nome") or "?")[:20]
+        gasto = 0.0 if virou else float(c.get("usd") or 0)
+        pedidos = 0 if virou else int(c.get("pedidos") or 0)
+        esgotada = bool(c.get("esgotada")) and not virou
+        if esgotada:
+            ate = str(c.get("ate") or "")
+            quando = f"{ate[8:10]}/{ate[5:7]}" if len(ate) >= 10 else "o dia 1º"
+            motivo = "chegou no teto" if c.get("motivo") == "teto" else "a Modal recusou por crédito"
+            estado = f"⛔ esgotada até {quando} ({motivo})"
+        else:
+            estado = "✅ disponível"
+            livres.append(nome)
+        linhas.append(f"▸ *{nome}*: {_usd(gasto)} de {_usd(teto)} · {pedidos} pedido(s) · {estado}")
+    if livres:
+        linhas.append(f"Os pedidos da nuvem vão para a conta *{livres[0]}*.")
+    else:
+        linhas.append("As duas contas estão esgotadas: os pedidos da nuvem voltam com erro e a oferta `/render local N`. "
+                      "Use `/destino local` até o dia 1º.")
+    if resumo.get("em") and not virou:
+        linhas.append(f"_Atualizado em {str(resumo['em'])[8:10]}/{str(resumo['em'])[5:7]} às {str(resumo['em'])[11:16]} "
+                      "(UTC). Estimativa do Solo Bot pelos segundos de GPU; o valor exato está no painel da Modal._")
+    return "\n".join(linhas)
+
+
 def _agora() -> datetime:
     return datetime.utcnow()
 
