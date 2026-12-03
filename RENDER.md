@@ -949,7 +949,8 @@ como no original). A Picture 1 define o formato da foto. Detalhes: `tools/solo_r
   foto pronta vira a **foto base**, para animar com o Animar.
 - **Chat:** foto com a legenda `/casal [nuvem] [ideia]` faz o mesmo.
 - **Editor:** "Capturar quadro" guarda o quadro que está na agulha (até dois, uma pessoa em cada; ficam no projeto,
-  em `capturas`). Com dois quadros, a caixinha do espaço vazio mostra "Juntar casal": os quadros vão por
+  em `capturas`). A tesoura "Recortar personagem" guarda só o retângulo arrastado em cima do vídeo, cortado do
+  arquivo na resolução original (`Ffmpeg.FiltroDeRecorte`): serve para separar duas pessoas do mesmo quadro. Com dois quadros, a caixinha do espaço vazio mostra "Juntar casal": os quadros vão por
   `POST /estudio/trecho/quadro` (a segunda pessoa) e `POST /estudio/casal?pessoa2=<id>` (a primeira, no corpo). O pedido
   é rascunho: a foto **não** vira a foto base; quando fica pronta, o Camarim a baixa e a põe naquele espaço (como o
   "+ imagem"), e o Animar faz o trecho.

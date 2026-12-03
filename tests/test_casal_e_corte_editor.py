@@ -91,6 +91,9 @@ def test_workflow_casal_segue_o_qwen21_casal_2_pessoas():
             api["10"]["inputs"]["scheduler"]) == (25, 1.0, "euler", "simple")
     no = api["9"]["inputs"]
     assert no["resolution"] == 1024 and no["images.image_1"] == ["7", 0] and no["images.image_2"] == ["8", 0]
+    # a foto sai sempre em pé (4:7), mesmo quando a pessoa 1 é um recorte estreito feito com a tesoura do editor
+    assert api["13"]["class_type"] == "EmptyHunyuanImageLatent" and api["10"]["inputs"]["latent_image"] == ["13", 0]
+    assert (api["13"]["inputs"]["width"], api["13"]["inputs"]["height"]) == (1536, 2688)     # o nó gera a METADE: 768x1344
     pronto, usados = wf.montar({"imagem": "solo_render/base_9.jpg", "ref1": "solo_render/ref1_9.jpg", "positivo": PROMPT})
     assert pronto["7"]["inputs"]["image"] == "solo_render/base_9.jpg" and pronto["8"]["inputs"]["image"] == "solo_render/ref1_9.jpg"
     assert pronto["9"]["inputs"]["prompt"] == PROMPT and "merged faces" in pronto["9"]["inputs"]["negative_prompt"]

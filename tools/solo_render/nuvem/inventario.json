@@ -1,5 +1,5 @@
 {
-  "gerado_em": "2026-12-03T00:14:51",
+  "gerado_em": "2026-12-03T08:34:57",
   "comfyui": {
     "pasta": "C:\\JEFFERSON\\IA\\ComfyUI",
     "url": "https://github.com/comfyanonymous/ComfyUI.git",
@@ -36,6 +36,7 @@
       "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\tools\\solo_render\\workflows\\casal\\workflow_api.json",
       "classes": [
         "CLIPLoader",
+        "EmptyHunyuanImageLatent",
         "KSampler",
         "LoadImage",
         "QwenImage21Cache",

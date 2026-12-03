@@ -173,7 +173,9 @@ do Estúdio também tem o seu botão **Editar**, ao lado do título “Vídeo ba
   rascunho: não vai para o chat nem para a Galeria. Se a geração falhar, **Esquecer o pedido** libera o espaço.
 - **Capturar quadro e Juntar casal:** o botão **Capturar quadro** guarda o quadro que está na tela (o da agulha). Dá
   para guardar dois, um de cada pessoa, do mesmo vídeo ou de vídeos diferentes do projeto; eles aparecem em “Quadros
-  capturados” (o × tira um). Com os dois, escolha um espaço vazio (ou o fim da linha), escreva a ideia do casal (pode
+  capturados”, com a miniatura de cada um (o × tira um). A tesoura **Recortar personagem** guarda só um pedaço do
+  quadro: arraste um retângulo em volta do personagem, em cima do vídeo (Esc cancela). O recorte sai do arquivo do
+  vídeo na resolução original, não da tela; assim dá para separar o homem e a mulher do mesmo quadro. Com os dois, escolha um espaço vazio (ou o fim da linha), escreva a ideia do casal (pode
   ficar em branco) e clique em **Juntar casal**: a IA monta o prompt e o workflow `casal` gera uma foto com as duas
   pessoas, que entra naquele espaço pronta para o **Animar**. No Estúdio o mesmo existe como o botão **Juntar casal**
   (a foto base + a foto da outra pessoa), e lá a foto pronta vira a foto base.

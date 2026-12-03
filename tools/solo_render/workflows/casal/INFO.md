@@ -16,13 +16,16 @@ e corte de câmera no editor".
 | **7** | LoadImage | `image` = `__IMAGEM__` | **pessoa 1** (campo `imagem`, Picture 1) |
 | **8** | LoadImage | `image` = `__REF1__` | **pessoa 2** (campo `ref1`, Picture 2) |
 | **9** | TextEncodeQwenImage21 | `prompt` = `__POSITIVO__`, `negative_prompt` = `__NEGATIVO__`, `resolution` 1024, `image_1` ← 7, `image_2` ← 8 | **prompt** |
-| **10** | KSampler | `seed`, 25 passos, CFG 1.0, euler / simple | **seed** |
+| 13 | EmptyHunyuanImageLatent | 1536x2688 (o nó gera a metade: 768x1344) | formato da foto (não existe no original) |
+| **10** | KSampler | `seed`, 25 passos, CFG 1.0, euler / simple, latente ← 13 | **seed** |
 | 11 / **12** | VAEDecode / SaveImage `solo_render/casal` | | **saída** |
 
 - **Sem LoRA**, como no original: lá a Unlocked e a Turbo estão desligadas "para preservar os rostos". A nota do
   workflow sugere ligar a Unlocked a 0,4–0,7 quando a cena pedir; isso não foi feito aqui.
-- **Tamanho da foto:** o nó 9 cria a imagem no formato da Picture 1, com cerca de 1 megapixel (`resolution` 1024). Um
-  quadro vertical de vídeo (512x896 ou 736x1280) dá uma foto de ~768x1344.
+- **Tamanho da foto: sempre 768x1344 (4:7).** No original, a foto nasce no formato da Picture 1 (o latente que o nó 9
+  devolve). Com a tesoura do editor a Picture 1 pode ser um recorte estreito de uma pessoa (256x832, por exemplo), e a
+  foto do casal saía numa tira de 576x1856, ruim para animar. O nó 13 fixa o formato; é a única diferença de lógica em
+  relação ao workflow do ComfyUI.
 - **Negativo padrão:** o do original ("lowres, blurry, deformed, bad anatomy, extra fingers, merged faces, text,
   watermark").
 - Modelos: os mesmos do `edicao` e do `adicionar`; nada novo no volume da nuvem.

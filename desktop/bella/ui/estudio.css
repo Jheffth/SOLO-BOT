@@ -471,7 +471,15 @@
 .ed-capturas[hidden] { display: none; }
 .ed-capturas small { color: var(--suave); font-size: 11.5px; flex: 1; min-width: 160px; }
 .ed-capturas-lista { display: inline-flex; gap: 10px; }
-.ed-captura { position: relative; width: 46px; height: 64px; border-radius: 8px; border: 1px solid var(--linha2); background: rgba(0,0,0,.3) center / cover no-repeat; display: inline-grid; align-items: end; }
+.ed-captura { position: relative; width: 46px; height: 64px; border-radius: 8px; border: 1px solid var(--linha2); background: rgba(0,0,0,.3) center / contain no-repeat; display: inline-grid; align-items: end; }
+/* A tesoura do editor: um retângulo arrastado em cima do vídeo recorta só um personagem do quadro */
+.ed-barra .btn svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; vertical-align: -2px; margin-right: 5px; }
+.ed-barra .btn.ativo { border-color: var(--dourado); color: var(--dourado); }
+.ed-recorte { position: absolute; inset: 0; z-index: 3; cursor: crosshair; background: rgba(0,0,0,.18); touch-action: none; user-select: none; }
+.ed-recorte[hidden] { display: none; }
+.ed-recorte span { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); padding: 5px 12px; border-radius: 999px; background: rgba(0,0,0,.72); color: #fff; font-size: 12px; white-space: nowrap; pointer-events: none; }
+.ed-recorte i { position: absolute; border: 2px solid var(--dourado); box-shadow: 0 0 0 9999px rgba(0,0,0,.45); border-radius: 3px; pointer-events: none; }
+.ed-recorte i[hidden] { display: none; }
 .ed-captura span { font-size: 9.5px; line-height: 1.5; text-align: center; color: #fff; background: rgba(0,0,0,.6); border-radius: 0 0 7px 7px; }
 .ed-captura button { position: absolute; top: -6px; right: -6px; width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--linha2); background: #1b1420; color: var(--tinta); font-size: 11px; line-height: 1; cursor: pointer; padding: 0; }
 .ed-captura button:hover { border-color: var(--dourado); color: var(--dourado); }

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob: https://midia.camarim.local; style-src 'self'; script-src 'self'; connect-src 'none'; media-src 'self' data: blob: https://midia.camarim.local https://avatar.camarim.local https://editor.camarim.local">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob: https://midia.camarim.local https://editor.camarim.local; style-src 'self'; script-src 'self'; connect-src 'none'; media-src 'self' data: blob: https://midia.camarim.local https://avatar.camarim.local https://editor.camarim.local">
 <title>Solo Camarim</title>
 <link rel="stylesheet" href="bella.css">
 <link rel="stylesheet" href="estudio.css">
@@ -703,7 +703,8 @@
           <div class="ed-rasc-topo"><span><b>Rascunhos</b><small>Projetos do editor guardados neste computador. Cada um fica separado: abra qualquer um para continuar.</small></span><button class="btn mini" id="ed-rasc-fechar" type="button">Fechar</button></div>
           <div class="ed-rasc-lista" id="ed-rasc-lista"></div>
         </div>
-        <div class="ed-palco"><video id="ed-video" muted playsinline preload="auto"></video><video id="ed-video-1" class="ed-cima" muted playsinline preload="auto" hidden></video></div>
+        <div class="ed-palco"><video id="ed-video" muted playsinline preload="auto"></video><video id="ed-video-1" class="ed-cima" muted playsinline preload="auto" hidden></video>
+          <div class="ed-recorte" id="ed-recorte" hidden><i id="ed-recorte-area" hidden></i><span>Arraste um retângulo em volta do personagem · Esc cancela</span></div></div>
         <div class="ed-barra">
           <button class="btn" id="ed-tocar" type="button" title="Tocar ou pausar a prévia (Espaço)">▶ Tocar</button>
           <b id="ed-tempo">0:00.0 / 0:00.0</b>
@@ -721,6 +722,7 @@
           <button class="btn mini" id="ed-desfazer" type="button" disabled title="Desfaz a última mudança (Ctrl + Z)">Desfazer</button>
           <button class="btn mini" id="ed-importar" type="button" title="Traz outro vídeo ou uma música do computador para este projeto, no ponto em que a agulha está">Trazer vídeo ou música</button>
           <button class="btn mini" id="ed-capturar" type="button" title="Guarda o quadro que está na tela agora. Com dois quadros (uma pessoa em cada), dá para Juntar casal num espaço vazio">Capturar quadro</button>
+          <button class="btn mini" id="ed-recortar" type="button" title="Recorta só um personagem do quadro que está na tela: arraste um retângulo em volta dele. O recorte sai do vídeo na resolução original e entra nos quadros capturados" aria-label="Recortar um personagem do quadro"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="7" r="2.6"/><circle cx="6" cy="17" r="2.6"/><path d="M8.3 8.5 20 17M8.3 15.5 20 7"/></svg>Recortar personagem</button>
         </div>
         <div class="ed-capturas" id="ed-capturas" hidden>
           <b>Quadros capturados</b>

@@ -123,8 +123,8 @@
         1
       ],
       "latent_image": [
-        "9",
-        2
+        "13",
+        0
       ]
     },
     "class_type": "KSampler",
@@ -163,6 +163,19 @@
     "class_type": "SaveImage",
     "_meta": {
       "title": "Save Image",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.0"
+    }
+  },
+  "13": {
+    "inputs": {
+      "width": 1536,
+      "height": 2688,
+      "batch_size": 1
+    },
+    "class_type": "EmptyHunyuanImageLatent",
+    "_meta": {
+      "title": "Formato da foto: METADE do que está aqui = 768x1344 (4:7), qualquer que seja o recorte da pessoa 1",
       "cnr_id": "comfy-core",
       "ver": "0.46.0"
     }

@@ -182,6 +182,10 @@ namespace Bella {
                 p.imagens.Add(new ImagemDeEspaco { trilha=0, a=2, arquivo=guardada }); projetos.Salvar(p);
                 Check(guardada=="imagem1.jpg" && File.Exists(Path.Combine(projetos.Pasta(p.id),guardada)) && projetos.Ler(p.id).imagens.Count==1 && projetos.AdicionarImagem(p,new byte[] { 1 })=="imagem2.jpg","imagem carregada num espaco fica guardada no projeto");
                 p.imagens[0].arquivo=@"..\fora.jpg"; Check(Recusa(()=>projetos.Salvar(p)),"imagem do projeto so pode ser um arquivo dele"); p.imagens.Clear();
+                // a tesoura do editor: o pedaço arrastado na tela vira um recorte do quadro, em frações dele
+                Check(Ffmpeg.FiltroDeRecorte(0.25,0.1,0.5,0.8)=="crop=trunc(iw*0.5):trunc(ih*0.8):trunc(iw*0.25):trunc(ih*0.1)","recorte do personagem em fracoes do quadro");
+                Check(Ffmpeg.FiltroDeRecorte(0.9,0.9,0.5,0.5)=="crop=trunc(iw*0.1):trunc(ih*0.1):trunc(iw*0.9):trunc(ih*0.9)","recorte que passa da borda fica dentro do quadro");
+                Check(Ffmpeg.FiltroDeRecorte(0.5,0.5,0.01,0.3)==null && Ffmpeg.FiltroDeRecorte(Double.NaN,0,1,1)==null,"recorte pequeno demais ou incompleto e recusado");
                 // quadros capturados para o Juntar casal: ficam no projeto, no máximo dois, e só com arquivos dele
                 p.capturas.Add(guardada); p.capturas.Add("imagem2.jpg"); projetos.Salvar(p);
                 Check(projetos.Ler(p.id).capturas.Count==2 && Editor.MaxCapturas==2,"os dois quadros capturados ficam guardados no projeto");
@@ -198,6 +202,13 @@ namespace Bella {
                     Check(feito.Item1==0 && File.Exists(fonte),"o FFmpeg do pacote gera o video de teste");
                     var medida=Ffmpeg.Ler(fonte,real).GetAwaiter().GetResult();
                     Check(Perto(medida.duracao,3,0.15) && medida.som && real.largura==160 && real.altura==120 && Perto(real.fps,24,0.5),"leitura de duracao, som, tamanho e quadros");
+                    // quadro do vídeo, a tesoura (só um pedaço dele) e uma FOTO lida pelo mesmo caminho (a imagem do espaço e a foto do casal)
+                    byte[] quadroInteiro=Ffmpeg.QuadroEm(fonte,1.0).GetAwaiter().GetResult();
+                    byte[] pedaco=Ffmpeg.QuadroEm(fonte,1.0,Ffmpeg.FiltroDeRecorte(0.5,0,0.5,1)).GetAwaiter().GetResult();
+                    Check(quadroInteiro!=null && pedaco!=null && pedaco.Length<quadroInteiro.Length,"a tesoura tira so um pedaco do quadro do video");
+                    string foto=Path.Combine(dir,"foto.jpg"); File.WriteAllBytes(foto,quadroInteiro);
+                    Check(Ffmpeg.QuadroEm(foto,0).GetAwaiter().GetResult()!=null,"uma foto .jpg entra no projeto (imagem do espaco e foto do casal)");
+                    File.Delete(foto);
                     real.fontes["fonte1.mp4"]=medida;
                     real.imagem.Add(new ClipeImagem { arquivo="fonte1.mp4", ini=0, fim=medida.duracao });
                     real.som.Add(new ClipeSom { arquivo="fonte1.mp4", ini=0, fim=medida.duracao, pos=0 });

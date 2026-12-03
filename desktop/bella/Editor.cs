@@ -438,14 +438,26 @@ namespace Bella {
             } catch { return null; }
             finally { try { if(File.Exists(jpg)) File.Delete(jpg); } catch { } }
         }
-        /// <summary>O quadro que está em `segundos` do vídeo, em JPEG de alta qualidade e no tamanho original. Null se não deu.</summary>
-        public static async Task<byte[]> QuadroEm(string video,double segundos) {
+        /// <summary>O filtro do FFmpeg que tira do quadro só o pedaço [x, y, w, h] (frações de 0 a 1 da largura e da altura).
+        /// Null se o pedaço não é válido (fora do quadro ou pequeno demais).</summary>
+        public static string FiltroDeRecorte(double x,double y,double w,double h) {
+            if(Double.IsNaN(x) || Double.IsNaN(y) || Double.IsNaN(w) || Double.IsNaN(h)) return null;
+            x=Math.Max(0,Math.Min(1,x)); y=Math.Max(0,Math.Min(1,y)); w=Math.Min(w,1-x); h=Math.Min(h,1-y);
+            if(w<0.02 || h<0.02) return null;
+            Func<double,string> n=v=>v.ToString("0.#####",CultureInfo.InvariantCulture);
+            return "crop=trunc(iw*"+n(w)+"):trunc(ih*"+n(h)+"):trunc(iw*"+n(x)+"):trunc(ih*"+n(y)+")";
+        }
+        /// <summary>O quadro que está em `segundos` do vídeo, em JPEG de alta qualidade e no tamanho original (com `filtro`,
+        /// só um pedaço dele: ver FiltroDeRecorte). Null se não deu.</summary>
+        public static async Task<byte[]> QuadroEm(string video,double segundos,string filtro=null) {
             if(!Disponivel) return null;
             string jpg=Path.Combine(Path.GetTempPath(),"camarim-quadro-"+Guid.NewGuid().ToString("N")+".jpg");
             try {
                 foreach(double recuo in new[] { 0.0,0.1,0.3 }) {          // no fim do arquivo pode não haver quadro exatamente ali
                     double t=Math.Max(0,segundos-recuo);
-                    var r=await Rodar("-ss "+t.ToString("0.###",CultureInfo.InvariantCulture)+" -i \""+video+"\" -an -frames:v 1 -q:v 1 -update 1 \""+jpg+"\"",null,60);
+                    // sem "-ss" no começo: com "-ss 0" este FFmpeg não entrega nada de uma imagem parada (foto .jpg ou .png),
+                    // e é por aqui que a foto carregada num espaço e a foto do casal entram no projeto
+                    var r=await Rodar((t>0.0005 ? "-ss "+t.ToString("0.###",CultureInfo.InvariantCulture)+" " : "")+"-i \""+video+"\" -an "+(filtro!=null ? "-vf \""+filtro+"\" " : "")+"-frames:v 1 -q:v 1 -update 1 \""+jpg+"\"",null,60);
                     if(r.Item1==0 && File.Exists(jpg)) {
                         var b=File.ReadAllBytes(jpg);
                         if(b.Length>3 && b[0]==0xFF && b[1]==0xD8) return b;
@@ -650,7 +662,7 @@ namespace Bella {
                     case "editor_imagem_espaco": await ImagemNoEspaco(Vista.Inteiro(d,"trilha") ?? 0,Numero(d,"a")); break;
                     case "editor_imagem_tirar": { int k=Vista.Inteiro(d,"trilha") ?? 0; double a=Numero(d,"a"); Mudar(p=>p.imagens.RemoveAll(x=>x.trilha==k && Math.Abs(x.a-a)<0.05)); break; }
                     case "editor_esquecer": { int id=Vista.Inteiro(d,"id") ?? 0; Mudar(p=>p.pendentes.RemoveAll(x=>x.id==id)); break; }
-                    case "editor_capturar": await Capturar(Numero(d,"t")); break;
+                    case "editor_capturar": await Capturar(Numero(d,"t"),Numero(d,"x"),Numero(d,"y"),Numero(d,"w"),Numero(d,"h")); break;
                     case "editor_captura_tirar": { int i=Vista.Inteiro(d,"i") ?? -1; Mudar(p=> { if(i>=0 && i<p.capturas.Count) p.capturas.RemoveAt(i); }); break; }
                     case "editor_casal": await JuntarCasal(Vista.Inteiro(d,"trilha") ?? 0,Numero(d,"a"),Vista.Texto(d,"texto"),Vista.Texto(d,"destino"),Vista.Texto(d,"lugar")); break;
                     case "editor_som": Mudar(p=>Edicao.AjustarSom(p,Vista.Inteiro(d,"i") ?? -1,d.ContainsKey("volume") ? (double?)Numero(d,"volume") : null,Vista.Logico(d,"mudo"),Vista.Logico(d,"apagar")==true)); break;
@@ -836,8 +848,12 @@ namespace Bella {
             });
         }
         /// <summary>Guarda o quadro que está na agulha (o da linha de cima, se ela cobre a de baixo ali). Com dois quadros
-        /// guardados, uma pessoa em cada, a caixinha do espaço vazio oferece o "Juntar casal".</summary>
-        async Task Capturar(double t) {
+        /// guardados, uma pessoa em cada, a caixinha do espaço vazio oferece o "Juntar casal". Com [x, y, w, h] (a tesoura da
+        /// tela: frações de 0 a 1 do quadro), guarda só esse pedaço, tirado do arquivo do vídeo na resolução original.</summary>
+        async Task Capturar(double t,double rx=Double.NaN,double ry=Double.NaN,double rw=Double.NaN,double rh=Double.NaN) {
+            bool recorte=!Double.IsNaN(rx) || !Double.IsNaN(ry) || !Double.IsNaN(rw) || !Double.IsNaN(rh);
+            string filtro=recorte ? Ffmpeg.FiltroDeRecorte(rx,ry,rw,rh) : null;
+            if(recorte && filtro==null) throw new InvalidOperationException("Arraste um retângulo maior em volta do personagem.");
             if(atual==null) throw new InvalidOperationException("Abra um vídeo no editor antes.");
             if(ocupado) throw new InvalidOperationException("Espere a renderização terminar.");
             if(Double.IsNaN(t)) throw new InvalidOperationException("Leve a agulha até o quadro que quer capturar.");
@@ -849,12 +865,12 @@ namespace Bella {
             byte[] jpg;
             try {
                 double quadro=1/Math.Max(1,atual.fps);
-                jpg=await Ffmpeg.QuadroEm(Path.Combine(Projetos.Pasta(atual.id),c.arquivo),Math.Max(c.ini,Math.Min(c.fim-quadro,c.ini+(t-c.pos))));
+                jpg=await Ffmpeg.QuadroEm(Path.Combine(Projetos.Pasta(atual.id),c.arquivo),Math.Max(c.ini,Math.Min(c.fim-quadro,c.ini+(t-c.pos))),filtro);
             } finally { ocupado=false; }
-            if(jpg==null) throw new InvalidOperationException("Não consegui tirar esse quadro do vídeo.");
+            if(jpg==null) throw new InvalidOperationException(recorte ? "Não consegui recortar esse pedaço do vídeo." : "Não consegui tirar esse quadro do vídeo.");
             Mudar(p=>p.capturas.Add(Projetos.AdicionarImagem(p,jpg)));
             tela.Postar(new {tipo="editor_resposta",ok=true,texto=atual.capturas.Count<MaxCapturas
-                ? "Quadro capturado (pessoa "+atual.capturas.Count+"). Leve a agulha até a outra pessoa e capture mais um."
+                ? (recorte ? "Personagem recortado" : "Quadro capturado")+" (pessoa "+atual.capturas.Count+"). Agora a outra pessoa: capture o quadro ou recorte com a tesoura."
                 : "Dois quadros capturados. Escolha um espaço vazio (ou o fim da linha), escreva a ideia e clique em Juntar casal."});
         }
         /// <summary>Juntar casal: os dois quadros capturados vão ao servidor, a IA monta o prompt pela ideia e o workflow

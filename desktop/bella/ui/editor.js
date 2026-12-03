@@ -11,7 +11,8 @@
                      | "editor_gerar" (trilha, a, texto, modo, duracao) | "editor_esquecer" (id)
                      | "editor_imagem_espaco" (trilha, a) | "editor_imagem_tirar" (trilha, a)
                      | "editor_importar" (t) | "editor_misturar" (i, opacidade)
-                     | "editor_capturar" (t) | "editor_captura_tirar" (i) | "editor_casal" (trilha, a, texto)
+                     | "editor_capturar" (t; com x, y, w, h de 0 a 1: só esse pedaço do quadro, a tesoura)
+                     | "editor_captura_tirar" (i) | "editor_casal" (trilha, a, texto)
                      | "editor_som" (i, volume, mudo, apagar) | "editor_desfazer" | "editor_base" | "editor_exportar"}
    C# → tela  {tipo: "editor_projeto" | "editor_progresso" | "editor_resposta"} */
 (function () {
@@ -110,6 +111,7 @@
     $("ed-fatiar").disabled = ocupado || !alvo || !p;
     $("ed-importar").disabled = ocupado || !(p && p._ffmpeg);
     $("ed-capturar").disabled = ocupado || !(p && p._ffmpeg) || ((p && p.capturas) || []).length >= 2;
+    $("ed-recortar").disabled = $("ed-capturar").disabled;
     $("ed-aparar-inicio").disabled = ocupado || !alvo || t < 0.05;
     $("ed-aparar-fim").disabled = ocupado || !alvo || t > dur - 0.05;
     $("ed-desfazer").disabled = ocupado || !(p && p._desfazer);
@@ -270,7 +272,7 @@
   }
   function sair() {
     parar(); sons.forEach(a => { a.pause(); }); video().pause(); vid(1).pause();
-    p = null; listar(false); confirmar(null); mostrar(false);
+    p = null; listar(false); confirmar(null); recortar(false); mostrar(false);
   }
   // ── Área de rascunhos: os projetos guardados, cada um separado; abre-se qualquer um a qualquer hora ──
   function listar(sim) { $("editor").classList.toggle("listando", sim); $("ed-rascunhos").hidden = !sim; }
@@ -381,7 +383,55 @@
     C.enviar("editor_casal", { trilha: espaco.trilha, a: espaco.a, texto: $("ed-gerar-texto").value, destino: C.onde ? C.onde.paraEnviar() : null, lugar: C.onde ? C.onde.valor() : null });
     $("ed-gerar-texto").value = ""; painelDoEspaco();
   };
-  $("ed-capturar").onclick = () => { if (ocupado || !p) return; parar(); resposta(""); C.enviar("editor_capturar", { t: t }); };
+  $("ed-capturar").onclick = () => { if (ocupado || !p) return; recortar(false); parar(); resposta(""); C.enviar("editor_capturar", { t: t }); };
+  // ── A tesoura: recorta só um personagem do quadro que está na tela. Arrasta-se um retângulo em cima do vídeo; o C#
+  //    tira o pedaço do próprio arquivo do vídeo, na resolução original (não é um print da tela) ──
+  let arrastoRecorte = null;
+  const palco = $("ed-recorte").parentNode;
+  const videoVisivel = () => { const cima = vid(1); return !cima.hidden && cima.videoWidth ? cima : video(); };
+  function areaDoVideo() {            // o retângulo que a imagem ocupa dentro do palco (o vídeo é ajustado sem deformar)
+    const v = videoVisivel(), fora = palco.getBoundingClientRect(), r = v.getBoundingClientRect();
+    if (!v.videoWidth || !v.videoHeight || !r.width || v.classList.contains("vazio")) return null;
+    const k = Math.min(r.width / v.videoWidth, r.height / v.videoHeight), w = v.videoWidth * k, h = v.videoHeight * k;
+    return { x: r.left - fora.left + (r.width - w) / 2, y: r.top - fora.top + (r.height - h) / 2, w: w, h: h };
+  }
+  function recortar(sim) {
+    arrastoRecorte = null; $("ed-recorte-area").hidden = true;
+    $("ed-recorte").hidden = !sim; $("ed-recortar").classList.toggle("ativo", !!sim);
+  }
+  const noVideo = (e, area) => {      // o ponteiro, preso dentro da imagem do vídeo, em px do palco
+    const fora = palco.getBoundingClientRect();
+    return { x: Math.max(area.x, Math.min(area.x + area.w, e.clientX - fora.left)), y: Math.max(area.y, Math.min(area.y + area.h, e.clientY - fora.top)) };
+  };
+  $("ed-recortar").onclick = () => {
+    if (ocupado || !p) return;
+    if (!$("ed-recorte").hidden) return recortar(false);
+    parar(); resposta("");
+    if (!areaDoVideo()) return resposta("Leve a agulha para dentro de um trecho de vídeo antes de recortar.", "erro");
+    recortar(true);
+  };
+  $("ed-recorte").addEventListener("pointerdown", e => {
+    const area = areaDoVideo(); if (!area) return recortar(false);
+    e.preventDefault(); $("ed-recorte").setPointerCapture(e.pointerId);
+    arrastoRecorte = { area: area, a: noVideo(e, area) };
+  });
+  $("ed-recorte").addEventListener("pointermove", e => {
+    const r = arrastoRecorte; if (!r) return;
+    const b = noVideo(e, r.area), marca = $("ed-recorte-area");
+    marca.hidden = false;
+    marca.style.left = Math.min(r.a.x, b.x) + "px"; marca.style.top = Math.min(r.a.y, b.y) + "px";
+    marca.style.width = Math.abs(b.x - r.a.x) + "px"; marca.style.height = Math.abs(b.y - r.a.y) + "px";
+  });
+  $("ed-recorte").addEventListener("pointerup", e => {
+    const r = arrastoRecorte; if (!r) return;
+    const b = noVideo(e, r.area), area = r.area;
+    const x = (Math.min(r.a.x, b.x) - area.x) / area.w, y = (Math.min(r.a.y, b.y) - area.y) / area.h;
+    const w = Math.abs(b.x - r.a.x) / area.w, h = Math.abs(b.y - r.a.y) / area.h;
+    recortar(false);
+    if (w < 0.04 || h < 0.04) return resposta("Arraste um retângulo maior em volta do personagem.", "erro");
+    C.enviar("editor_capturar", { t: t, x: x, y: y, w: w, h: h });
+  });
+  $("ed-recorte").addEventListener("pointercancel", () => recortar(false));
   $("ed-gerar-texto").addEventListener("input", painelDoEspaco);
   $("ed-gerar-dur").addEventListener("change", painelDoEspaco);
   $("ed-gerar-texto").addEventListener("keydown", e => {         // Enter: Estender se há texto; em branco, Continuar
@@ -421,6 +471,7 @@
   trilhas.addEventListener("pointermove", e => { if (buscando) buscar(e); });
   trilhas.addEventListener("pointerup", () => { buscando = false; });
   document.addEventListener("keydown", e => {
+    if (e.key === "Escape" && !$("editor").hidden && !$("ed-recorte").hidden) { e.preventDefault(); e.stopPropagation(); recortar(false); return; }
     if ($("editor").hidden || !p || /INPUT|TEXTAREA|SELECT/.test((e.target.tagName || ""))) return;
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z") { e.preventDefault(); if (!$("ed-desfazer").disabled) $("ed-desfazer").click(); return; }      // Ctrl + Z desfaz
     if (e.ctrlKey || e.metaKey || e.altKey) return;
