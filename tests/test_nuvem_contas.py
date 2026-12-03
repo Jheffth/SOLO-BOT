@@ -215,7 +215,8 @@ def test_virada_do_mes_libera_as_contas(tmp_path):
     assert ex.disponiveis() == [] and ex.resumo()["contas"][0]["ate"] == "2027-01-01"
     relogio.t = datetime(2027, 1, 1, 0, 0, tzinfo=timezone.utc).timestamp()           # dia 1º, 00:00 UTC
     assert ex.disponiveis() == ["principal", "reserva"]
-    assert ex.livro.conta("principal") == {"usd": 0.0, "pedidos": 0, "gpu_s": 0.0, "esgotada": False, "motivo": ""}
+    assert ex.livro.conta("principal") == {"usd": 0.0, "pedidos": 0, "gpu_s": 0.0, "esgotada": False, "motivo": "",
+                                                 "base_usd": 0.0}
     assert ex.resumo()["mes"] == "2027-01" and ex.resumo()["contas"][0]["ate"] == "2027-02-01"
     ex.livro.somar("principal", "principal:x", 0.01, 1)
     assert set(json.loads((tmp_path / "contas_nuvem.json").read_text(encoding="utf-8"))["meses"]) == {"2026-12", "2027-01"}

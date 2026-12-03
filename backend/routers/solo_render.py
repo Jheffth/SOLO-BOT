@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 import config
 from database import RenderPedido, get_db
-from nucleo import fila_render
+from nucleo import admin_nuvem, fila_render
 from seguranca import iguais
 
 router = APIRouter(prefix="/api/render", tags=["solo render"])
@@ -45,6 +45,8 @@ def proximo(corpo: Optional[Pergunta] = None, db: Session = Depends(get_db)):
     """O pedido mais antigo do destino do agente, já reservado; 204 quando a fila está vazia.
     O agente do PC manda {"destino": "local"} (ou nada, como antes); o da nuvem, {"destino": "nuvem"}."""
     destino = corpo.destino if corpo and corpo.destino in fila_render.DESTINOS else "local"
+    # o agente está vivo (aba Admin); o do PC só pede pedido com o ComfyUI no ar
+    admin_nuvem.sinal(destino, comfy=True if destino == "local" else None)
     p = fila_render.reservar(db, destino)
     if not p:
         return Response(status_code=204)
@@ -72,8 +74,31 @@ class ContasNuvem(BaseModel):
 
 @router.post("/nuvem/contas", dependencies=[Depends(_agente)])
 def contas_nuvem(corpo: ContasNuvem):
-    """O gasto estimado do mês em cada conta da Modal; o /nuvem do bot mostra."""
+    """O gasto estimado do mês em cada conta da Modal; o /nuvem do bot e a aba Admin do Camarim mostram."""
+    admin_nuvem.sinal("nuvem")
+    anterior = admin_nuvem.ler_resumo()
     fila_render.guardar_contas_nuvem(corpo.model_dump())
+    admin_nuvem.ao_receber_resumo(anterior, corpo.model_dump())
+    return {"ok": True}
+
+
+@router.get("/nuvem/config", dependencies=[Depends(_agente)])
+def config_nuvem():
+    """O que o dono decidiu na aba Admin (ou no /nuvem): a escolha manual da conta, os tetos e as contas marcadas como
+    disponíveis. O agente da nuvem lê antes de mandar cada pedido novo."""
+    admin_nuvem.sinal("nuvem")
+    return admin_nuvem.config_para_agente()
+
+
+class Sinal(BaseModel):
+    destino: str = Field(default="local", max_length=8)
+    comfy: Optional[bool] = None
+
+
+@router.post("/sinal", dependencies=[Depends(_agente)])
+def sinal(corpo: Sinal):
+    """O agente está vivo mas não vai pedir pedido agora (o do PC, com o ComfyUI fora do ar)."""
+    admin_nuvem.sinal(corpo.destino, corpo.comfy)
     return {"ok": True}
 
 
@@ -133,6 +158,7 @@ def progresso(pedido_id: int, corpo: Progresso, db: Session = Depends(get_db)):
         p = fila_render.progresso(db, pedido_id, corpo.progresso)
     except fila_render.ErroRender as e:
         raise _conflito(e)
+    admin_nuvem.sinal(fila_render._destino(p))          # gerando: o agente não pede outro, mas está vivo
     return {"ok": True, "reservado_ate": p.reservado_ate.isoformat() + "Z"}
 
 

@@ -1094,6 +1094,7 @@ crédito, nada cobrado. A hora em curso ainda podia não estar fechada no relat�
   esgotada (e até quando). O agente manda esse resumo ao Solo Bot ao subir e a cada pedido
   (`POST /api/render/nuvem/contas`, com o `RENDER_TOKEN`); o Solo Bot guarda a última foto em
   `RENDER_DIR/nuvem_contas.json`. Se o mês virou depois do último resumo, o `/nuvem` já mostra as contas zeradas.
+  Mostra também a escolha manual (ver "Aba Admin"); `/nuvem auto`, `/nuvem principal` e `/nuvem reserva` trocam.
 - O `--teste` do agente confere as duas contas.
 
 **A fila da Modal não fica mais acordada sem pedido.** O agente da VPS chamava `/saude` a cada volta do laço (10 s
@@ -1133,16 +1134,77 @@ antes dela, nas duas contas: nenhum `min_containers` nem `buffer_containers` (0,
    120 s: menos de US$ 0,01). Risco a conferir no teste: um pedido de outro workflow logo depois de uma variante de
    94,5 GB de pico (o `/free` antes dele cobre).
 
+### Aba Admin do Camarim (03/12/2026)
+
+O Camarim vai ser vendido: custos, créditos e contas da Modal e o estado dos servidores são **só do dono**. Nenhum
+cliente vê isso, nem pela tela nem chamando a API.
+
+**Quem é admin (no servidor).** O campo `contas.admin`, o mesmo do `/nuvem` e do Solo Render no chat. Ele liga no
+cadastro e no login quando o e-mail ou o usuário está em `ADMIN_EMAILS` no `.env` do servidor (`seguranca.eh_admin`);
+nada disso mora no app desktop. As rotas novas ficam em `/api/bella/admin/*` (`routers/bella_admin.py`) e passam pela
+mesma dependência do Estúdio (`admin_do_app`): acha a **conta** dona da `X-Bella-Chave` e responde 403 se ela não for
+admin. Uma chave válida de outra conta recebe 403. Quando vier o login por usuário, troca-se só essa dependência.
+
+| Rota | O quê |
+|---|---|
+| `GET /api/bella/admin/nuvem` | o painel: contas, escolha, servidores, fila, histórico e os erros recentes da nuvem com o texto inteiro |
+| `POST /api/bella/admin/nuvem/escolha` `{escolha: auto\|principal\|reserva}` | a conta dos próximos pedidos de nuvem |
+| `POST /api/bella/admin/nuvem/disponivel` `{conta, confirmar: true}` | marcar uma conta esgotada como disponível |
+| `POST /api/bella/admin/nuvem/teto` `{conta, teto_usd, confirmar: true}` | o teto do mês daquela conta, sem mexer no .env |
+
+Sem `confirmar: true` os dois últimos respondem 409 (a tela pede a confirmação antes).
+
+**O que saiu de fora da aba Admin** (para todos, inclusive o dono):
+
+- `GET /estudio/acoes` não traz mais o `custo` da nuvem, e o modal do Dançar mostra só o tempo previsto (antes, "cerca
+  de US$ 0,20 (com a espera da GPU)").
+- O seletor PC/Nuvem dizia "GPU da nuvem: mais rápida, gasta crédito da Modal." (dica do Estúdio) e "A GPU da nuvem
+  (Modal): mais rápida, gasta crédito" (dica dos cinco seletores); agora "GPU da nuvem: mais rápida".
+- `POST /estudio/destino` devolvia o texto do `/destino` do chat ("rodam na GPU da Modal... gasta crédito da Modal");
+  agora um texto próprio, sem provedor nem crédito.
+- O erro dos pedidos da nuvem no Estúdio (`erros`, `fila`, resultados) passa por `fila_render.erro_para_cliente`: se
+  fala do provedor, de crédito, de conta (principal/reserva) ou de valores, vira "a nuvem não conseguiu gerar este
+  pedido agora". O mesmo no aviso do chat para quem não é admin.
+- `GET /estudio/estado` ganhou só `admin: true|false` (a aba aparece com `true`); nenhum valor de custo ou de conta.
+  O Estúdio continua só da conta administradora (403 para as outras), como antes.
+- A marca ☁️ de "rodou na nuvem" continua para todos.
+
+**A aba** (`desktop/bella/ui/admin.js`, `admin.css`; a ponte em `Estudio.cs`, ações `admin_*`):
+
+- **Contas da nuvem:** para cada conta, o gasto estimado do mês, o teto, quantos pedidos, disponível ou esgotada (e até
+  quando, e por quê), o último uso e qual recebe os pedidos agora. Botões: **Marcar como disponível** (só na esgotada,
+  com confirmação), **Ajustar teto** (com confirmação) e **Painel de uso ↗**, que abre no navegador o painel daquela
+  conta na Modal (só o link, `https://modal.com/settings/<workspace>/usage`, tirado do endereço do endpoint; a ponte só
+  abre https no `modal.com`).
+- **Escolha manual:** Automático (padrão) / Principal / Reserva. Fica no servidor (`RENDER_DIR/nuvem_admin.json`) e o
+  agente da nuvem lê antes de cada pedido novo (`GET /api/render/nuvem/config`) e, parado, a cada minuto. Um pedido em
+  andamento nunca muda de conta. Forçar uma conta esgotada: a tela avisa e os pedidos seguem a ordem automática.
+- **Marcar como disponível:** o agente tira a marca de esgotada e o teto volta a contar a partir do gasto daquele
+  momento (`base_usd` no livro); cada clique vale uma vez. O cálculo de custo e a trava não mudaram.
+- **Servidores:** agente do PC (online pelo último contato, o que está gerando e se o ComfyUI local respondeu), agente
+  da nuvem (online e o que está gerando) e a fila por destino. Vem do que o servidor já sabe: o último `/proximo`,
+  `/progresso` ou `/nuvem/*` de cada agente (online = contato nos últimos 150 s) e os pedidos `rodando` no banco. O
+  agente do PC com o ComfyUI fechado manda `POST /api/render/sinal {comfy: false}`. Nada acorda GPU. O último contato
+  fica na memória do servidor: logo depois de um reinício dele, os agentes aparecem offline até o próximo contato
+  (10 s).
+- **Histórico:** as últimas trocas de conta, com data, motivo (teto, recusa por crédito, escolha manual, marcada como
+  disponível, teto ajustado) e quem fez. As automáticas o servidor vê no resumo que o agente manda (a conta da vez mudou
+  porque a anterior esgotou).
+- A tela consulta a cada 20 s só com a aba à vista. Modo demonstração: `index.html?demo=admin`.
+
 ### Quando o crédito acaba (ou a Modal falha)
 
 O limite de gasto de cada conta é US$ 0: acabou o crédito, a Modal para de aceitar carga. O pedido **não se perde**:
 
 - **Com a conta reserva configurada**, o pedido vai para a outra conta sozinho (ver "Conta reserva"); o agente também
-  deixa uma conta de lado quando o gasto estimado dela chega no teto, antes de a Modal recusar. `/nuvem` mostra qual
-  está disponível.
+  deixa uma conta de lado quando o gasto estimado dela chega no teto, antes de a Modal recusar. `/nuvem` e a aba Admin
+  do Camarim mostram qual está disponível. Pôs crédito numa conta esgotada? **Marcar como disponível** na aba Admin
+  (ou suba o teto dela ali, sem mexer no .env).
 - **Sem conta disponível** (ou sem a reserva): o endpoint devolve erro, ou a tarefa morre; o agente da VPS marca o
   pedido com `definitivo: true` (uma tentativa só, porque cada tentativa custaria crédito) e o texto do erro vai para o
   chat com a oferta: `/render local N`.
+- O cliente não vê o motivo: no Camarim (e no chat de quem não é admin) o erro sai como "a nuvem não conseguiu gerar
+  este pedido agora", sem provedor, crédito nem conta. O texto inteiro fica na aba Admin (erros recentes da nuvem).
 - `/render local N` devolve o pedido à fila do PC, com tudo o que ele tinha (prompt, base, referências).
 - `/destino local` faz os próximos pedidos irem para o PC até o crédito voltar (dia 1º) ou até você aumentar o
   limite de gasto no painel da Modal.

@@ -101,7 +101,9 @@ def _item(p: Optional[RenderPedido]) -> Optional[dict]:
         return None
     return {"id": p.id, "comando": p.comando or "modelo", "tipo": p.tipo or "imagem", "status": p.status,
             "progresso": p.progresso or 0, "titulo": p.titulo or "", "duracao": p.duracao,
-            "video_total": fila_render._total(p) or None, "modelo_id": p.modelo_id or None, "erro": p.erro,
+            "video_total": fila_render._total(p) or None, "modelo_id": p.modelo_id or None,
+            # o erro da nuvem sem provedor, crédito ou conta: isso fica só na aba Admin (/api/bella/admin/nuvem)
+            "erro": fila_render.erro_para_cliente(p.erro),
             "seed": p.seed, "segundos": p.segundos, "tem_arquivo": bool(fila_render.caminho(p)),
             "criado_em": _data(p.criado_em), "concluido_em": _data(p.concluido_em),
             "rascunho": p.canal == fila_render.RASCUNHO, "destino": fila_render._destino(p),
@@ -183,7 +185,8 @@ def estado(modelos: bool = Query(default=False), conta: Conta = Depends(admin_do
                                            RenderPedido.criado_em > datetime.utcnow() - timedelta(hours=24),
                                            RenderPedido.workflow.notin_(FORA_DA_GALERIA))
              .order_by(RenderPedido.id.desc()).limit(6).all())
-    return {"base": _item(fila_render.base_atual(db, conta)), "video_base": _item(video),
+    # `admin` só diz se a aba Admin aparece; os dados dela (custos, contas da Modal, servidores) vêm de /api/bella/admin/*
+    return {"admin": bool(conta.admin), "base": _item(fila_render.base_atual(db, conta)), "video_base": _item(video),
             "destino": fila_render.destino_da_conta(conta), "erros": [_item(p) for p in erros],
             "autorender": fila_render.ligado(conta), "servidor_pronto": bool(config.RENDER_TOKEN),
             "modelo": _modelo(conta, modelos),
@@ -373,9 +376,12 @@ class Padrao(BaseModel):
 def destino_padrao(p: Padrao, conta: Conta = Depends(admin_do_app), db: Session = Depends(get_db)):
     """O mesmo que o /destino do chat: onde os pedidos rodam quando a tela não diz."""
     _limitar(conta)
-    aviso = fila_render.comando_destino(db, conta, p.destino)
+    fila_render.comando_destino(db, conta, p.destino)
     atual = fila_render.destino_da_conta(conta)
-    return {"ok": atual == p.destino, "destino": atual, "texto": _sem_marcacao(aviso)}
+    # o texto do chat fala do provedor e do crédito da nuvem; no Camarim isso é só da aba Admin
+    texto = ("Padrão: nuvem. Os próximos pedidos rodam na GPU da nuvem, mesmo com o PC desligado." if atual == "nuvem"
+             else "Padrão: PC. Os próximos pedidos rodam no ComfyUI deste PC.")
+    return {"ok": atual == p.destino, "destino": atual, "texto": texto}
 
 
 class Refazer(BaseModel):

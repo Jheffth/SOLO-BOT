@@ -230,6 +230,13 @@ namespace Bella {
         /// <summary>Animar, Editar e Estender exigem texto; só Continuar e Corte aceitam vazio (a IA decide).</summary>
         public static bool ExigeTexto(string comando) { return comando=="animafoto" || comando=="fotoedit" || comando=="estender"; }
         public static bool TemDuracao(string comando) { return comando!="fotoedit"; }
+        /// <summary>Aba Admin: o link do painel de uso de uma conta da nuvem só abre se for https no site da Modal.</summary>
+        public static bool PainelPermitido(string texto,out Uri url) {
+            url=null;
+            if(String.IsNullOrEmpty(texto) || !Uri.TryCreate(texto,UriKind.Absolute,out url)) return false;
+            if(url.Scheme!=Uri.UriSchemeHttps || !String.Equals(url.Host,"modal.com",StringComparison.OrdinalIgnoreCase) || !String.IsNullOrEmpty(url.UserInfo)) { url=null; return false; }
+            return true;
+        }
         public static string Validar(string comando,string texto,int? duracao) {
             if(Array.IndexOf(Acoes,comando)<0) return "Ação desconhecida.";
             if(ExigeTexto(comando) && String.IsNullOrWhiteSpace(texto)) return "Escreva o que deve acontecer antes de enviar.";
@@ -332,6 +339,7 @@ namespace Bella {
             string acao=Vista.Texto(d,"acao") ?? "";
             if(acao.StartsWith("editor_",StringComparison.Ordinal)) { await Editor.Receber(d); return true; }
             if(acao=="pagina") { pagina=Vista.Texto(d,"nome") ?? "conversa"; if(pagina!="vozes") await PararGravacao(true); return true; }
+            if(acao.StartsWith("admin_",StringComparison.Ordinal)) { await Admin(acao,d); return true; }
             if(!acao.StartsWith("estudio_",StringComparison.Ordinal) && !acao.StartsWith("galeria_",StringComparison.Ordinal)
                 && !acao.StartsWith("vozes_",StringComparison.Ordinal) && !acao.StartsWith("midia_",StringComparison.Ordinal)
                 && !acao.StartsWith("criar_",StringComparison.Ordinal) && !acao.StartsWith("importar_",StringComparison.Ordinal)) return false;
@@ -397,6 +405,47 @@ namespace Bella {
             catch(Exception e) { tela.Postar(new {tipo="estudio_resposta",pedido=acao,ok=false,texto=e.Message}); }
             return true;
         }
+        // ── Aba Admin (só a conta dona; o servidor responde 403 a qualquer outra e a aba some) ──
+        Dictionary<string,object> ultimoAdmin;
+        async Task Admin(string acao,Dictionary<string,object> d) {
+            try {
+                Dictionary<string,object> r;
+                string conta=Vista.Texto(d,"conta");
+                switch(acao) {
+                    case "admin_consultar":
+                        using(var c=Novo()) ultimoAdmin=await c.Ler("/api/bella/admin/nuvem");
+                        if(!encerrado) tela.Postar(new {tipo="admin_estado",dados=ultimoAdmin});
+                        return;
+                    case "admin_painel": AbrirPainel(conta); return;
+                    case "admin_escolha": using(var c=Novo()) r=await c.Mandar("/api/bella/admin/nuvem/escolha",new {escolha=Vista.Texto(d,"escolha")},40); break;
+                    case "admin_disponivel": using(var c=Novo()) r=await c.Mandar("/api/bella/admin/nuvem/disponivel",new {conta=conta,confirmar=true},40); break;
+                    case "admin_teto": {
+                        object v; double teto=d!=null && d.TryGetValue("teto",out v) && v!=null && !(v is string) && !(v is bool) ? Convert.ToDouble(v) : 0;
+                        using(var c=Novo()) r=await c.Mandar("/api/bella/admin/nuvem/teto",new {conta=conta,teto_usd=teto,confirmar=true},40);
+                        break;
+                    }
+                    default: return;
+                }
+                var painel=Obj(Em(r,"painel"));
+                if(painel!=null) ultimoAdmin=painel;
+                tela.Postar(new {tipo="admin_resposta",ok=Em(r,"ok") is bool && (bool)Em(r,"ok"),texto=Texto(Em(r,"texto")),aviso=Texto(Em(r,"aviso")),dados=painel});
+            } catch(EstudioNegado e) { tela.Postar(new {tipo="admin_negado",texto=e.Message}); }
+            catch(UnauthorizedAccessException e) { tela.Postar(new {tipo="admin_negado",texto=e.Message}); }
+            catch(Exception e) { tela.Postar(new {tipo="admin_resposta",ok=false,texto=e.Message}); }
+        }
+        /// <summary>O painel de uso da conta na nuvem, no navegador: só o link que o servidor mandou, e só se for do site
+        /// da Modal (https://modal.com/...). Nenhuma chave ou token vai junto.</summary>
+        void AbrirPainel(string conta) {
+            var lista=Em(ultimoAdmin,"contas");
+            foreach(var c in Itens(lista)) {
+                if(Texto(Em(c,"nome"))!=conta) continue;
+                Uri url;
+                if(RegrasEstudio.PainelPermitido(Texto(Em(c,"painel")),out url))
+                    Process.Start(new ProcessStartInfo { FileName=url.AbsoluteUri, UseShellExecute=true });
+                return;
+            }
+        }
+
         void Bloquear(string texto) {
             negado=true;
             tela.Postar(new {tipo="estudio_bloqueado",texto=texto});

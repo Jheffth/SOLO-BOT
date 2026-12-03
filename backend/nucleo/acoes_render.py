@@ -43,9 +43,7 @@ BASE = {"estender": "video", "continuar": "video", "corte": "video"}       # par
 POR_SEGUNDO = {"danca": {"local": (0, 222), "nuvem": (60, 25)},
                # Animate 2 em 720x1280 (teste de 02/12/2026): 5 s de vídeo levaram 449 s de geração na nuvem
                "danca2": {"nuvem": (60, 90)}}
-# Quanto custa a nuvem (RENDER.md, "Custos", preços da Modal em 02/12/2026): a GPU cobra por segundo e ainda fica
-# ligada 120 s depois do último pedido. No PC não há custo por pedido.
-CUSTO = {"nuvem": {"por_s": 0.000942, "espera": 0.11, "moeda": "US$"}}
+# Custo da nuvem não sai mais nas ações (03/12/2026): o Camarim vai ser vendido e custo é do dono (aba Admin).
 
 
 def pasta() -> Path:
@@ -152,8 +150,7 @@ def listar(db: Session, conta: Conta) -> list:
                           "so_nuvem": fila_render.so_nuvem(m["id"]),
                           "so_nuvem_dica": fila_render.aviso_so_nuvem(m["id"]),
                           "estimado_s": _estimativa(db, conta, comando if conhecido else "workflow", m, todos),
-                          "por_segundo": {d: {"fixo": v[0], "cada": v[1]} for d, v in POR_SEGUNDO.get(comando, {}).items()} or None,
-                          "custo": CUSTO})
+                          "por_segundo": {d: {"fixo": v[0], "cada": v[1]} for d, v in POR_SEGUNDO.get(comando, {}).items()} or None})
     return sorted(saida, key=lambda a: ORDEM.index(a["id"]) if a["id"] in ORDEM else len(ORDEM))
 
 

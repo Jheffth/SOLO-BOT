@@ -34,7 +34,7 @@
     const pintar = () => {
       todos().forEach(seg => seg.querySelectorAll("button").forEach(b => b.setAttribute("aria-checked", String(b.dataset.destino === valor()))));
       document.querySelectorAll("#est-destino button").forEach(b => b.setAttribute("aria-checked", String(b.dataset.destino === padrao)));
-      const dica = $("est-onde-dica"); if (dica) dica.textContent = valor() === "nuvem" ? "GPU da nuvem: mais rápida, gasta crédito da Modal." : "O ComfyUI deste PC.";
+      const dica = $("est-onde-dica"); if (dica) dica.textContent = valor() === "nuvem" ? "GPU da nuvem: mais rápida." : "O ComfyUI deste PC.";
       ouvintes.forEach(f => f(valor()));
     };
     const ouvintes = [];
@@ -541,11 +541,10 @@
         : longo ? "O vídeo tem " + dur.toFixed(1).replace(".", ",") + " s e o limite é " + max + " s: serão usados " + r.usa.toFixed(1).replace(".", ",") + " s, de " + relogio(r.ini) + " a " + relogio(r.fim) + ". Ajuste o início e o fim abaixo."
         : r.recortar ? "O vídeo tem " + dur.toFixed(1).replace(".", ",") + " s: serão usados " + r.usa.toFixed(1).replace(".", ",") + " s, de " + relogio(r.ini) + " a " + relogio(r.fim) + "."
         : "Duração: " + dur.toFixed(1).replace(".", ",") + " s. Para usar só um pedaço, ajuste o início e o fim abaixo.";
-      // tempo e custo, pelo que o servidor informou
+      // o tempo previsto, pelo que o servidor informou (custo da nuvem só na aba Admin)
       const s = temVideo && dur ? r.usa : max / 2, onde2 = soNuvem() ? "nuvem" : onde.valor();
       const segundos = d => { const p = acao.por_segundo && acao.por_segundo[d]; return p ? p.fixo + p.cada * s : (acao.estimado_s || {})[d]; };
-      const custo = d => { const c = acao.custo && acao.custo[d], t = segundos(d); return c && t != null ? " · cerca de " + (c.moeda || "US$") + " " + (c.por_s * t + (c.espera || 0)).toFixed(2).replace(".", ",") + " (com a espera da GPU)" : d === "local" ? " · sem custo por pedido" : ""; };
-      const frase = d => segundos(d) != null ? (d === "nuvem" ? "Na nuvem" : "No PC") + ": cerca de " + tempo(segundos(d)).replace("~", "") + custo(d) : "";
+      const frase = d => segundos(d) != null ? (d === "nuvem" ? "Na nuvem" : "No PC") + ": cerca de " + tempo(segundos(d)).replace("~", "") : "";
       $("danca-tempo").textContent = (temVideo && dur ? "" : "Para um vídeo de " + Math.round(s) + " s. ") + frase(onde2) + ".";
       $("danca-tempo").title = soNuvem() ? "" : frase(onde2 === "nuvem" ? "local" : "nuvem");
       const falta = !temFoto ? "Falta a foto de quem dança." : !temVideo ? "Falta o vídeo do movimento." : !dur ? "Lendo o vídeo…" : "";
@@ -807,7 +806,7 @@
     window.camarim.demoEstudio = { resultados: resultados, urls: urls };
     C.receptores.estudio_estado({ dados: {
       base: resultados[3], video_base: null, autorender: true, servidor_pronto: true, destino: "local",
-      erros: new URLSearchParams(location.search).get("erro") ? [Object.assign(item(45, "continuar", "video", "continuação automática", { duracao: 6, destino: "nuvem" }), { status: "erro", erro: "a Modal recusou o pedido: o crédito deste mês acabou" })] : [],
+      erros: new URLSearchParams(location.search).get("erro") ? [Object.assign(item(45, "continuar", "video", "continuação automática", { duracao: 6, destino: "nuvem" }), { status: "erro", erro: "a nuvem não conseguiu gerar este pedido agora" })] : [],
       modelo: { id: "m1", nome: "Bella", erro: null, catalogo: [{ id: "m1", nome: "Bella" }, { id: "m2", nome: "Kellen Iara" }, { id: "m3", nome: "Luna" }] },
       fila: [Object.assign(item(43, "corte", "video", "corte: close no rosto dela", { duracao: 8, destino: "nuvem" }), { status: "rodando", progresso: 62, estimado_s: 240, restante_s: 91 }),
         Object.assign(item(44, "fotoedit", "imagem", "de vestido vermelho na varanda"), { status: "pendente", progresso: 0, estimado_s: 150, restante_s: 150 })],
@@ -819,9 +818,9 @@
     C.receptores.estudio_acoes({ destino: "local", acoes: [acao("animafoto", "Animar", "animar", pede("foto", "obrigatorio")), acao("estender", "Estender", "estender", pede("video", "obrigatorio")),
       acao("continuar", "Continuar", "continuar", pede("video", "opcional")), acao("corte", "Corte de câmera", "camera", pede("video", "opcional")),
       acao("fotoedit", "Editar foto", "editar", pede("foto", "obrigatorio", { duracao: false }), { duracao: null, tipo: "imagem" }),
-      acao("danca", "Dançar", "danca", pede("foto", "nao", { video: true }), { como: "danca", workflow: "danca", descricao: "A modelo da foto base repete o movimento do vídeo de referência.", duracao: { min: 1, max: 30, padrao: 15 }, estimado_s: { local: 1200, nuvem: 150 }, por_segundo: { local: { fixo: 0, cada: 222 }, nuvem: { fixo: 60, cada: 25 } }, custo: { nuvem: { por_s: 0.000942, espera: 0.11, moeda: "US$" } } })] });
+      acao("danca", "Dançar", "danca", pede("foto", "nao", { video: true }), { como: "danca", workflow: "danca", descricao: "A modelo da foto base repete o movimento do vídeo de referência.", duracao: { min: 1, max: 30, padrao: 15 }, estimado_s: { local: 1200, nuvem: 150 }, por_segundo: { local: { fixo: 0, cada: 222 }, nuvem: { fixo: 60, cada: 25 } } })] });
     acoes.push(acao("danca2", "Dançar (Animate 2)", "danca", pede("foto", "nao", { video: true, cenario: true }), { como: "danca", workflow: "danca2", so_nuvem: true, so_nuvem_dica: "O Dançar com Animate 2 roda só na nuvem.",
-      descricao: "A pessoa da foto repete o movimento do vídeo (Animate 2). O cenário vem do texto.", duracao: { min: 1, max: 30, padrao: 30 }, estimado_s: { local: null, nuvem: 300 }, por_segundo: { nuvem: { fixo: 60, cada: 90 } }, custo: { nuvem: { por_s: 0.000942, espera: 0.11, moeda: "US$" } } }));
+      descricao: "A pessoa da foto repete o movimento do vídeo (Animate 2). O cenário vem do texto.", duracao: { min: 1, max: 30, padrao: 30 }, estimado_s: { local: null, nuvem: 300 }, por_segundo: { nuvem: { fixo: 60, cada: 90 } } }));
     desenharAcoes();
     if (new URLSearchParams(location.search).get("form") === "danca2") setTimeout(() => danca.abrir(acoes.find(a => a.id === "danca2")), 300);
     if (new URLSearchParams(location.search).get("form") === "danca") setTimeout(() => { onde.doServidor("nuvem"); danca.abrir(acoes.find(a => a.id === "danca")); }, 300);

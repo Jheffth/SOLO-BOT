@@ -50,7 +50,7 @@
   if (ponteReal) window.chrome.webview.addEventListener("message", e => receber(e.data));
 
   // ── Navegação lateral: Conversa · Estúdio · Prompts · Galeria · Vozes · Comandos · Configurações ──
-  const PAGINAS = ["conversa", "estudio", "prompts", "galeria", "vozes", "comandos", "config"];
+  const PAGINAS = ["conversa", "estudio", "prompts", "galeria", "vozes", "comandos", "admin", "config"];   // admin: só com a aba à vista (admin.js)
   let paginaAtual = "conversa";
   const aoTrocarPagina = [];
   function irPara(nome, silencioso) {

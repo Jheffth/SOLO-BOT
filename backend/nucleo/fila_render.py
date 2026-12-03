@@ -281,6 +281,16 @@ def comando_nuvem(db: Session, conta: Conta, argumento: str = "") -> str:
     """/nuvem (só o admin): cada conta da Modal, o gasto estimado do mês, o teto e se está disponível ou esgotada."""
     if not conta.admin:
         return "🔒 O /nuvem é só da conta administradora."
+    from nucleo import admin_nuvem
+    arg = _sem_acento((argumento or "").strip().lower())
+    if arg in ("automatico", "auto") + admin_nuvem.CONTAS:          # /nuvem auto | principal | reserva: a escolha manual
+        nova = "auto" if arg.startswith("auto") else arg
+        aviso = admin_nuvem.escolher(nova, conta.nome or "admin")
+        feito = ("☁️ Conta da nuvem: *automática* (a primeira disponível da ordem)." if nova == "auto" else
+                 f"☁️ Conta da nuvem: *{nova}* nos próximos pedidos. O pedido em andamento não muda de conta.")
+        return feito + (f"\n⚠️ {aviso}" if aviso else "")
+    if arg:
+        return "Use `/nuvem` (as contas), `/nuvem auto`, `/nuvem principal` ou `/nuvem reserva`."
     try:
         resumo = json.loads(_arquivo_contas_nuvem().read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -312,9 +322,16 @@ def comando_nuvem(db: Session, conta: Conta, argumento: str = "") -> str:
         else:
             estado = "✅ disponível"
             livres.append(nome)
-        linhas.append(f"▸ *{nome}*: {_usd(gasto)} de {_usd(teto)} · {pedidos} pedido(s) · {estado}")
+        teto_conta = float(c.get("teto_usd") or teto)          # o teto ajustado na aba Admin vale só para esta conta
+        linhas.append(f"▸ *{nome}*: {_usd(gasto)} de {_usd(teto_conta)} · {pedidos} pedido(s) · {estado}")
+    escolha = admin_nuvem.escolha()
+    linhas.append("Escolha: *automática*" if escolha == "auto" else
+                  f"Escolha manual: *{escolha}*" + ("" if escolha in livres else " (esgotada: vale a ordem automática)"))
     if livres:
-        linhas.append(f"Os pedidos da nuvem vão para a conta *{livres[0]}*.")
+        # a escolha manual vale já no próximo pedido; sem ela, a que o agente disse que é a da vez
+        vez = escolha if escolha in livres else (
+            resumo.get("proxima") if resumo.get("proxima") in livres and not virou else livres[0])
+        linhas.append(f"Os pedidos da nuvem vão para a conta *{vez}*.")
     else:
         linhas.append("As duas contas estão esgotadas: os pedidos da nuvem voltam com erro e a oferta `/render local N`. "
                       "Use `/destino local` até o dia 1º.")
@@ -742,10 +759,27 @@ def _avisar_pronto(db: Session, p: RenderPedido, midia: dict) -> bool:
     return _entregar(db, p, texto, {**midia, "legenda": titulo[:100]})
 
 
+# Termos que só o dono deve ver num erro da nuvem: o provedor, o crédito, as contas e valores.
+_DO_DONO = ("modal", "crédito", "credito", "credit", "spend", "billing", "quota", "conta principal", "conta reserva",
+            "principal recusou", "reserva recusou", "us$", "limite de gasto")
+ERRO_NUVEM_CLIENTE = "a nuvem não conseguiu gerar este pedido agora"
+
+
+def erro_para_cliente(erro: Optional[str]) -> Optional[str]:
+    """O erro de um pedido como um cliente pode ver: sem o nome do provedor da nuvem, crédito, contas ou valores (isso
+    é da aba Admin do Camarim e do /nuvem). Os outros erros (o ComfyUI, a foto recusada) passam como estão."""
+    if not erro:
+        return erro
+    baixo = erro.lower()
+    return ERRO_NUVEM_CLIENTE if any(t in baixo for t in _DO_DONO) else erro
+
+
 def _avisar_erro(db: Session, p: RenderPedido) -> bool:
     if p.comando in LIVRES:           # o erro aparece no próprio Camarim
         return False
     titulo = p.titulo or "seu prompt"
+    dono = db.get(Conta, p.conta_id)
+    erro = (p.erro if dono and dono.admin else erro_para_cliente(p.erro)) or "erro desconhecido"
     nuvem = _destino(p) == "nuvem"
     onde = "na nuvem" if nuvem else "no ComfyUI"
     # nada se perde: o pedido fica guardado em 'erro' e volta para a fila do PC com um comando
@@ -754,16 +788,16 @@ def _avisar_erro(db: Session, p: RenderPedido) -> bool:
         refazer = (f" O pedido ficou guardado: refaça no PC com o `/danca` (Animate 1), com a mesma foto e o mesmo "
                    f"vídeo: `/render danca {p.id}`.")
     if p.comando == HD:               # só existe na nuvem: não há o que refazer no PC, e o vídeo original continua lá
-        return _entregar(db, p, f"⚠️ Não consegui fazer a versão HD de *{titulo}* na nuvem: {p.erro or 'erro desconhecido'}. "
+        return _entregar(db, p, f"⚠️ Não consegui fazer a versão HD de *{titulo}* na nuvem: {erro}. "
                                 f"O vídeo original continua guardado; tente de novo com `/hd {p.base_id}`.")
     if p.comando == CASAL:
-        return _entregar(db, p, f"⚠️ Não consegui juntar o casal *{titulo}* {onde}: {p.erro or 'erro desconhecido'}.{refazer}")
+        return _entregar(db, p, f"⚠️ Não consegui juntar o casal *{titulo}* {onde}: {erro}.{refazer}")
     if p.comando in EDICOES:
         oque = {"fotoedit": "a edição", "removeroupa": "a edição", "addperson": "a pessoa nova",
                 "quadro_pessoa": "a pessoa no último quadro", "entrada": "a entrada da pessoa", "danca": "a dancinha", "danca2": "a dancinha (Animate 2)",
                 "quadro_corte": "a câmera nova", "corte": "o trecho do corte de câmera", "estender": "a extensão do vídeo", "continuar": "a continuação do vídeo"}.get(p.comando, "o vídeo")
-        return _entregar(db, p, f"⚠️ Não consegui fazer {oque} *{titulo}* {onde}: {p.erro or 'erro desconhecido'}.{refazer}")
-    return _entregar(db, p, f"⚠️ Não consegui gerar a foto de *{titulo}* {onde}: {p.erro or 'erro desconhecido'}. "
+        return _entregar(db, p, f"⚠️ Não consegui fazer {oque} *{titulo}* {onde}: {erro}.{refazer}")
+    return _entregar(db, p, f"⚠️ Não consegui gerar a foto de *{titulo}* {onde}: {erro}. "
                             f"O prompt continua salvo no Solo Prompts.{refazer}")
 
 

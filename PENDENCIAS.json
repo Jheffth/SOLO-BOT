@@ -485,6 +485,16 @@
       "status": "aguardando",
       "resultado": "Feito em 03/12/2026 (branch nuvem-reserva): contas_nuvem.py (livro do gasto e troca de conta), agente, /nuvem no bot, publicar.py, sincronizar_modelos.py --perfil/--baixar-hf, teste_real.py --conta/--minimo e testes automatizados; o agente da nuvem deixou de manter a fila da Modal acordada sem pedido. Conta reserva montada: Secrets, deploy, volume completo (34 arquivos, 248,2 GiB: 119,3 do PC e 128,9 do Hugging Face) e um pedido mínimo pelo endpoint (38,5 s). Gasto da montagem: US$ 0,22 medidos, US$ 0,14 do crédito.",
       "falta": "Arquiteto: pôr SOLO_RENDER_NUVEM_URL_2 e SOLO_RENDER_NUVEM_CHAVE_2 (de nuvem_reserva.json) no .env da VPS, fazer o push do branch e recriar o agente da nuvem; depois conferir o /nuvem. Decidir as propostas de economia do RENDER.md (scaledown de 60 s e modelos guardados entre pedidos)."
+    },
+    {
+      "id": 49,
+      "grupo": "Solo Camarim",
+      "titulo": "Aba Admin no Camarim (créditos, servidores e troca manual de conta)",
+      "descricao": "O Camarim vai ser vendido: custos, créditos e contas da Modal e o estado dos servidores só para a conta dona. Rotas /api/bella/admin/* (403 para quem não é admin, mesmo com a X-Bella-Chave), aba Admin (contas, servidores, fila, histórico, escolha manual Automático/Principal/Reserva, marcar como disponível, ajustar teto, link do painel da Modal) e /nuvem auto|principal|reserva no bot. Custo e crédito saíram do resto do Camarim. Detalhes: RENDER.md, seção Aba Admin do Camarim.",
+      "responsavel": "Claude Code",
+      "status": "aguardando",
+      "resultado": "Feito em 03/12/2026 (branch camarim-admin): admin_nuvem.py e bella_admin.py no servidor, a escolha, o teto e o 'disponível' lidos pelo agente da nuvem (contas_nuvem.py), sinal de vida dos agentes, aba Admin (admin.js, admin.css e a ponte em Estudio.cs), testes automatizados e o autoteste do Camarim compilado.",
+      "falta": "Arquiteto: push, deploy na VPS (o agente da nuvem é recriado junto), reiniciar o agente do PC com o código novo e instalar o Camarim novo (Compilar.ps1); depois abrir a aba Admin e conferir."
     }
   ],
   "descartados": [

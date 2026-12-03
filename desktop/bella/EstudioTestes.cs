@@ -44,6 +44,11 @@ namespace Bella {
             foreach(string comando in new[] { "continuar","corte" })
                 Check(!RegrasEstudio.ExigeTexto(comando) && RegrasEstudio.Validar(comando,"",6)==null,comando+" aceita vazio");
             Check(RegrasEstudio.Validar("render","cancelar 1",null)!=null && RegrasEstudio.Validar("removeroupa","tudo",null)!=null,"so as cinco acoes da tela");
+            Uri painel;
+            Check(RegrasEstudio.PainelPermitido("https://modal.com/settings/ws/usage",out painel) && painel.Host=="modal.com","admin: painel da Modal abre");
+            Check(!RegrasEstudio.PainelPermitido("http://modal.com/x",out painel) && !RegrasEstudio.PainelPermitido("https://modal.com.evil.io/x",out painel)
+                && !RegrasEstudio.PainelPermitido("https://u:s@modal.com/x",out painel) && !RegrasEstudio.PainelPermitido("file:///c:/x",out painel)
+                && !RegrasEstudio.PainelPermitido(null,out painel),"admin: outro link nao abre");
             Check(RegrasEstudio.Validar("animafoto","x",2)!=null && RegrasEstudio.Validar("animafoto","x",16)!=null
                 && RegrasEstudio.Validar("animafoto","x",3)==null && RegrasEstudio.Validar("animafoto","x",15)==null,"duracao de 3 a 15 segundos");
             Check(RegrasEstudio.Validar("fotoedit","x",99)==null && !RegrasEstudio.TemDuracao("fotoedit"),"editar foto ignora duracao");

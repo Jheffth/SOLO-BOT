@@ -192,6 +192,15 @@ class SoloBot:
             corpo["quadro_final"] = quadro_final
         return self._pedir("POST", f"/{pid}/concluir", corpo)
 
+    def config_nuvem(self):
+        """(status, dict): o que o dono decidiu na aba Admin do Camarim: a escolha manual da conta, os tetos e as contas
+        marcadas como disponíveis."""
+        return self._pedir("GET", "/nuvem/config")
+
+    def sinal(self, comfy: bool = None):
+        """Vivo, sem pedir pedido (o PC com o ComfyUI fora do ar): a aba Admin mostra o agente online e o ComfyUI fora."""
+        return self._pedir("POST", "/sinal", {"destino": self.destino, "comfy": comfy})
+
     def contas_nuvem(self, resumo: dict):
         """O gasto estimado do mês de cada conta da Modal e qual está esgotada (o /nuvem do bot mostra isto)."""
         return self._pedir("POST", "/nuvem/contas", resumo)
@@ -284,6 +293,23 @@ class Agente:
         self._estado = Path(cfg["pasta_resultados"]).parent / "em_andamento.json"
         if hasattr(self.comfy, "relatar"):   # duas contas da Modal: o resumo de cada uma vai ao Solo Bot (o /nuvem)
             self.comfy.relatar = getattr(self.bot, "contas_nuvem", None)
+        self._ultima_config = None           # quando o agente da nuvem leu a configuração das contas pela última vez
+
+    def _sincronizar_contas(self, agora_mesmo: bool = False) -> None:
+        """Duas contas da Modal: lê do Solo Bot a escolha manual, os tetos e as contas marcadas como disponíveis (aba
+        Admin do Camarim, /nuvem). Antes de cada pedido novo e, parado, a cada minuto. Só fala com o Solo Bot."""
+        aplicar, ler = getattr(self.comfy, "aplicar", None), getattr(self.bot, "config_nuvem", None)
+        if not (aplicar and ler):
+            return
+        if not agora_mesmo and self._ultima_config is not None and self.relogio() - self._ultima_config < 60:
+            return
+        self._ultima_config = self.relogio()
+        try:
+            st, cfg = ler()
+            if st == 200 and isinstance(cfg, dict) and aplicar(cfg):
+                self.comfy.informar()
+        except Exception:  # noqa: BLE001 — sem a configuração, vale a última lida (ou a automática)
+            log.warning("Não consegui ler a configuração das contas da nuvem", exc_info=True)
 
     # ── Retomada: o agente da nuvem reinicia sem perder o pedido que está na GPU ──
     def _anotar(self, pedido: dict, tarefa: str, usados: dict, estimado: float) -> None:
@@ -383,9 +409,14 @@ class Agente:
         # e a checagem a cada volta (10 s) o deixava ligado o dia inteiro (~US$ 0,17/dia por conta, visto no relatório de
         # uso de 03/12/2026). No PC, como sempre: confere o ComfyUI antes (e o abre, se estiver fechado).
         if not self.na_nuvem and not self.comfy.no_ar():
+            sinal = getattr(self.bot, "sinal", None)
+            if sinal:                        # vivo, com o ComfyUI fora: a aba Admin mostra isso
+                sinal(False)
             self._tentar_abrir_comfy()
             log.info("ComfyUI fora do ar em %s; espero", self.cfg["comfy_url"])
             return self.cfg["espera_comfy_fora_s"]
+        if self.na_nuvem:
+            self._sincronizar_contas()
         if self.na_nuvem and self._estado.exists():      # antes de pegar outro: o que já está pago na nuvem
             if not self.comfy.no_ar():
                 log.info("A nuvem não respondeu em %s; espero", self.cfg.get("nuvem_url"))
@@ -406,6 +437,8 @@ class Agente:
             else:
                 log.warning("Não consegui buscar pedido (HTTP %s)", status)
             return self.cfg["espera_solo_bot_fora_s"]
+        if self.na_nuvem:                    # a escolha manual de conta vale a partir deste pedido
+            self._sincronizar_contas(agora_mesmo=True)
         if self.na_nuvem and not self.comfy.no_ar():     # a nuvem está fora: o pedido volta à fila sem contar tentativa
             log.info("A nuvem não respondeu em %s; devolvo o pedido #%s e espero", self.cfg.get("nuvem_url"), pedido.get("id"))
             devolver = getattr(self.bot, "devolver", None)

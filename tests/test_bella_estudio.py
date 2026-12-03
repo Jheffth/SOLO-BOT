@@ -587,7 +587,10 @@ def test_erro_da_nuvem_aparece_no_estado_e_volta_para_o_pc(admin):
     finally:
         db.close()
     erros = c.get("/api/bella/estudio/estado", headers=h).json()["erros"]
-    assert [(e["id"], e["destino"], e["status"]) for e in erros] == [(pid, "nuvem", "erro")] and "crédito" in erros[0]["erro"]
+    assert [(e["id"], e["destino"], e["status"]) for e in erros] == [(pid, "nuvem", "erro")]
+    # fora da aba Admin, o erro da nuvem não fala do provedor nem do crédito; o texto inteiro fica na aba Admin
+    assert erros[0]["erro"] == fila_render.ERRO_NUVEM_CLIENTE
+    assert "crédito" in c.get("/api/bella/admin/nuvem", headers=h).json()["erros_nuvem"][0]["erro"]
     feito = c.post("/api/bella/estudio/refazer", json={"id": pid}, headers=h).json()
     assert feito["ok"] and feito["pedido"]["destino"] == "local" and feito["pedido"]["status"] == "pendente"
     assert c.get("/api/bella/estudio/estado", headers=h).json()["erros"] == []
@@ -893,10 +896,13 @@ def test_galeria_do_models_so_passa_do_nivel_0_quando_pedem(monkeypatch):
     assert [r.split("nivel_max=")[1].split("&")[0] for r in rotas] == ["0", "0", "4", "2", "4"]
 
 
-def test_acao_dancar_traz_o_custo_da_nuvem(admin):
+def test_acoes_nao_trazem_custo_da_nuvem(admin):
+    """O Camarim vai ser vendido: custo da nuvem é só da aba Admin (o tempo previsto continua)."""
     c, h, cid = admin
-    danca = next(a for a in c.get("/api/bella/estudio/acoes", headers=h).json()["acoes"] if a["id"] == "danca")
-    assert danca["custo"]["nuvem"]["por_s"] > 0 and danca["custo"]["nuvem"]["espera"] > 0 and danca["duracao"]["max"] == fila_render.DANCA_MAX_S
+    acoes = c.get("/api/bella/estudio/acoes", headers=h).json()["acoes"]
+    danca = next(a for a in acoes if a["id"] == "danca")
+    assert all("custo" not in a for a in acoes) and danca["duracao"]["max"] == fila_render.DANCA_MAX_S
+    assert danca["por_segundo"]["nuvem"]["cada"] > 0
 
 
 # ── Dançar com Animate 2: o mesmo modal, com cenário, sempre na nuvem ──

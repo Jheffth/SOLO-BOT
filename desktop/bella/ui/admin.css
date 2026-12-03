@@ -1,0 +1,56 @@
+/* Solo Camarim — aba Admin (só a conta dona): contas da nuvem, servidores e histórico. */
+.pg-admin .pagina-topo { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.pg-admin .pagina-topo > .btn { flex: none; align-self: center; }
+.pg-admin .btn.mini { flex: 0 0 auto; height: 30px; padding: 0 11px; font-size: 11.5px; line-height: 1; border-radius: 9px; }
+.adm-grade { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+.adm-bloco { display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: 16px; background: var(--sup); border: 1px solid var(--linha); min-width: 0; }
+.adm-largo { grid-column: 1 / -1; }
+.adm-bloco h3 { font: 650 13px var(--fonte-titulo); letter-spacing: .08em; text-transform: uppercase; color: var(--dourado); }
+.adm-bloco h3.adm-sub { margin-top: 6px; }
+.adm-bloco .ajuda { margin: 0; }
+.adm-quando { font-size: 11.5px; color: var(--apagado); }
+
+.adm-escolha { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: 12.5px; color: var(--suave); }
+.adm-escolha .ajuda { flex-basis: 100%; }
+.adm-escolha .adm-alerta { color: var(--ambar); }
+
+.adm-contas { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.adm-conta, .adm-servidor { display: flex; flex-direction: column; gap: 9px; padding: 14px; border-radius: 13px; background: rgba(0,0,0,.18); border: 1px solid var(--linha); }
+.adm-conta.vez { border-color: rgba(232,194,122,.45); box-shadow: 0 0 0 1px rgba(232,194,122,.12) inset; }
+.adm-conta.esgotada { border-color: rgba(240,138,138,.3); }
+.adm-conta-topo { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.adm-conta-topo b { font: 650 14px var(--fonte-titulo); margin-right: auto; }
+.adm-selo { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--linha2); color: var(--suave); white-space: nowrap; }
+.adm-selo.sim { color: #c9efd8; background: rgba(111,207,151,.1); border-color: rgba(111,207,151,.35); }
+.adm-selo.nao { color: #f9d2d2; background: rgba(240,138,138,.1); border-color: rgba(240,138,138,.35); }
+.adm-selo.vez { color: #1c150c; background: var(--dourado); border-color: transparent; }
+.adm-valores { display: flex; align-items: baseline; gap: 8px; }
+.adm-gasto { font: 700 22px var(--fonte-titulo); font-variant-numeric: tabular-nums; }
+.adm-de { font-size: 12px; color: var(--suave); }
+.adm-barra { height: 6px; border-radius: 999px; background: rgba(255,244,230,.07); overflow: hidden; }
+.adm-barra i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--dourado-forte), var(--dourado)); transition: width .3s ease; }
+.adm-barra.cheia i { background: linear-gradient(90deg, #d97a6a, var(--rosa)); }
+.adm-dados { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 3px 12px; font-size: 12px; }
+.adm-dados dt { color: var(--apagado); }
+.adm-dados dd { color: var(--tinta); overflow-wrap: anywhere; }
+.adm-confirma { font-size: 12px; color: var(--tinta); padding: 8px 10px; border-radius: 10px; background: rgba(232,194,122,.07); border: 1px solid rgba(232,194,122,.3); }
+.adm-teto { margin: 0; }
+.adm-teto input { max-width: 140px; font-family: var(--fonte); font-size: 13.5px; background: rgba(0,0,0,.22); }
+.adm-conta .botoes { display: flex; flex-wrap: wrap; gap: 6px; }
+.btn.link { color: var(--dourado); }
+
+.adm-servidores { display: flex; flex-direction: column; gap: 10px; }
+.adm-ponto { width: 8px; height: 8px; border-radius: 50%; background: var(--apagado); flex: none; }
+.adm-ponto.on { background: var(--esmeralda); box-shadow: 0 0 0 3px rgba(111,207,151,.15); }
+.adm-ponto.off { background: var(--rosa); }
+.adm-fila { display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--suave); }
+.adm-fila b { color: var(--tinta); font-weight: 600; padding: 3px 9px; border-radius: 999px; background: rgba(255,244,230,.05); border: 1px solid var(--linha); }
+
+.adm-historico { list-style: none; display: flex; flex-direction: column; gap: 6px; font-size: 12px; user-select: text; }
+.adm-historico li { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 8px; }
+.adm-historico li.est-nada { display: block; text-align: left; padding: 4px 0; }
+.adm-historico time { color: var(--apagado); font-variant-numeric: tabular-nums; }
+.adm-historico span { overflow-wrap: anywhere; }
+
+@media (max-width: 860px) { .adm-grade { grid-template-columns: minmax(0, 1fr); } }
+@media (prefers-reduced-motion: reduce) { .adm-barra i { transition: none; } }

@@ -23,6 +23,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 import json
 import os
+from urllib.parse import urlparse
 
 from comfy_cliente import ErroComfy
 
@@ -131,7 +132,9 @@ class Livro:
         reg = ((dados or self._ler()).get("meses") or {}).get(self.mes(), {}).get(nome) or {}
         return {"usd": float(reg.get("usd") or 0), "pedidos": int(reg.get("pedidos") or 0),
                 "gpu_s": float(reg.get("gpu_s") or 0), "esgotada": bool(reg.get("esgotada")),
-                "motivo": reg.get("motivo") or ""}
+                "motivo": reg.get("motivo") or "",
+                # "marcar como disponível" (aba Admin): o teto volta a contar a partir do gasto daquele momento
+                "base_usd": float(reg.get("base_usd") or 0)}
 
     def _mexer(self, nome: str, mudar) -> dict:
         dados = self._ler()
@@ -142,7 +145,21 @@ class Livro:
 
     def disponivel(self, nome: str, teto: float) -> bool:
         c = self.conta(nome)
-        return not c["esgotada"] and c["usd"] < teto
+        return not c["esgotada"] and c["usd"] - c["base_usd"] < teto
+
+    def liberar(self, nome: str, serial: int) -> bool:
+        """O dono marcou a conta como disponível na aba Admin (pedido número `serial`). Aplica cada pedido uma vez só:
+        tira a marca de esgotada e o teto passa a contar do gasto de agora. True = aplicou agora."""
+        dados = self._ler()
+        if int(serial) <= int((dados.get("liberados") or {}).get(nome) or 0):
+            return False
+
+        def mudar(dados, reg):
+            reg["esgotada"], reg["motivo"] = False, ""
+            reg["base_usd"] = float(reg.get("usd") or 0)
+            dados.setdefault("liberados", {})[nome] = int(serial)
+        self._mexer(nome, mudar)
+        return True
 
     def somar(self, nome: str, tarefa: str, usd: float, gpu_s: float, fim_gpu: float = None) -> bool:
         """Soma um pedido (uma vez por tarefa). False = esta tarefa já tinha sido somada."""
@@ -189,6 +206,9 @@ class ExecutorNuvens:
         self.ultimos_tempos, self.ultimos_avisos = {}, []
         self.manter_ate_liberar = True
         self.ao_trocar = None        # o agente põe aqui: a tarefa mudou de conta no meio da espera (reanota o pedido)
+        # o que o dono decide na aba Admin do Camarim (ou no /nuvem do bot): o agente lê do Solo Bot (`aplicar`)
+        self.escolha = "auto"        # auto | principal | reserva: a conta dos próximos pedidos, se estiver disponível
+        self.tetos = {}              # teto do mês por conta, quando o dono muda sem mexer no .env
         self.relatar = None          # o agente põe aqui: manda o resumo das contas ao Solo Bot (para o /nuvem)
 
     # ── contas ──────────────────────────────────────────────────────
@@ -197,20 +217,72 @@ class ExecutorNuvens:
         conta, _, bruto = (tarefa or "").rpartition(":")
         return (conta or "principal"), bruto
 
+    def teto_de(self, nome: str) -> float:
+        return float(self.tetos.get(nome) or self.teto)
+
     def disponiveis(self) -> list:
-        return [n for n in self.ordem if self.livro.disponivel(n, self.teto)]
+        return [n for n in self.ordem if self.livro.disponivel(n, self.teto_de(n))]
+
+    def livres_agora(self) -> list:
+        """As disponíveis, com a escolha manual na frente. Escolha esgotada: a ordem de sempre."""
+        livres = self.disponiveis()
+        if self.escolha in livres:
+            livres.remove(self.escolha)
+            livres.insert(0, self.escolha)
+        return livres
+
+    def aplicar(self, cfg: dict) -> bool:
+        """A configuração que o dono deixou no Solo Bot (GET /api/render/nuvem/config). True = algo mudou. Vale para
+        os próximos pedidos: o que já está na nuvem não muda de conta."""
+        mudou = False
+        escolha = (cfg or {}).get("escolha")
+        escolha = escolha if escolha in self.contas else "auto"
+        if escolha != self.escolha:
+            log.info("Conta da nuvem: escolha %s (era %s)", escolha, self.escolha)
+            self.escolha, mudou = escolha, True
+        tetos = {}
+        for n, v in ((cfg or {}).get("tetos") or {}).items():
+            try:
+                if n in self.contas and float(v) > 0:
+                    tetos[n] = float(v)
+            except (TypeError, ValueError):
+                pass
+        if tetos != self.tetos:
+            log.info("Tetos das contas da nuvem: %s", tetos or "os do .env")
+            self.tetos, mudou = tetos, True
+        for n, serial in ((cfg or {}).get("liberar") or {}).items():
+            try:
+                if n in self.contas and self.livro.liberar(n, int(serial)):
+                    log.info("Conta %s da nuvem marcada como disponível pelo dono", n)
+                    mudou = True
+            except (TypeError, ValueError):
+                pass
+        return mudou
+
+    def _painel(self, nome: str):
+        """O painel de uso da conta na Modal (só o link; o workspace vem do endereço do endpoint)."""
+        try:
+            host = urlparse(self.contas[nome].url).hostname or ""
+        except (AttributeError, ValueError):
+            return None
+        workspace = host.split("--")[0] if "--" in host and host.endswith(".modal.run") else ""
+        return f"https://modal.com/settings/{workspace}/usage" if workspace else None
 
     def resumo(self) -> dict:
         mes = self.livro.mes()
         contas = []
         for n in self.ordem:
             c = self.livro.conta(n)
+            no_teto = c["usd"] - c["base_usd"] >= self.teto_de(n)
+            fim = self.livro.fim_gpu(n)
             contas.append({"nome": n, "usd": round(c["usd"], 2), "pedidos": c["pedidos"], "gpu_s": round(c["gpu_s"]),
-                           "esgotada": c["esgotada"] or c["usd"] >= self.teto,
-                           "motivo": c["motivo"] or ("teto" if c["usd"] >= self.teto else ""),
-                           "ate": virada(mes)})
-        livres = self.disponiveis()
-        return {"mes": mes, "teto_usd": self.teto, "ordem": self.ordem, "contas": contas,
+                           "esgotada": c["esgotada"] or no_teto,
+                           "motivo": c["motivo"] or ("teto" if no_teto else ""),
+                           "ate": virada(mes), "teto_usd": self.teto_de(n),
+                           "ultimo_uso": datetime.fromtimestamp(fim, timezone.utc).isoformat(timespec="seconds") if fim else None,
+                           "painel": self._painel(n)})
+        livres = self.livres_agora()
+        return {"mes": mes, "teto_usd": self.teto, "ordem": self.ordem, "contas": contas, "escolha": self.escolha,
                 "proxima": livres[0] if livres else None,
                 "em": datetime.fromtimestamp(self.agora(), timezone.utc).isoformat(timespec="seconds")}
 
@@ -234,7 +306,7 @@ class ExecutorNuvens:
     def no_ar(self) -> bool:
         """A primeira conta disponível que responde. Todas esgotadas: True, e o pedido falha com o aviso (e a oferta
         de refazer no PC), em vez de ficar parado na fila da nuvem."""
-        livres = self.disponiveis()
+        livres = self.livres_agora()
         if not livres:
             return True
         for n in livres:
@@ -257,8 +329,8 @@ class ExecutorNuvens:
     def enfileirar(self, workflow: dict) -> str:
         entradas, self._entradas = self._entradas, {}
         self.ultimos_tempos, self.ultimos_avisos = {}, []
-        livres = self.disponiveis()
-        if self._respondeu in livres:                        # a que respondeu agora (normalmente a primeira)
+        livres = self.livres_agora()
+        if self._respondeu in livres:                        # a que respondeu agora (a escolhida, se ela respondeu)
             livres.remove(self._respondeu)
             livres.insert(0, self._respondeu)
         if not livres:
@@ -350,8 +422,9 @@ class ExecutorNuvens:
         if not self.livro.somar(nome, em["tarefa"], usd, gpu_s, fim):
             return                                           # retomada de uma tarefa já somada
         c = self.livro.conta(nome)
-        log.info("Conta %s da nuvem: este pedido ~US$ %.2f; no mês ~US$ %.2f de US$ %.2f", nome, usd, c["usd"], self.teto)
-        if c["usd"] >= self.teto and not c["esgotada"]:
+        log.info("Conta %s da nuvem: este pedido ~US$ %.2f; no mês ~US$ %.2f de US$ %.2f", nome, usd, c["usd"],
+                 self.teto_de(nome))
+        if c["usd"] - c["base_usd"] >= self.teto_de(nome) and not c["esgotada"]:
             self._esgotar(nome, "teto")
         else:
             self.informar()
