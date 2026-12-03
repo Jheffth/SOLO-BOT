@@ -26,6 +26,7 @@ import functools
 import json
 import logging
 import re
+import time
 import unicodedata
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -981,6 +982,71 @@ def base_da_modelo(db: Session, conta: Conta, modelo: Optional[str], virar_base:
     log.info("Render: a foto de %s (Solo Models) virou a base da conta %s (#%s)", nome, conta.id, p.id)
     return p
 
+
+_GALERIAS = {}                 # (conta, modelo) → (quando, dados): a galeria de nível 0 da modelo, guardada por 5 min
+
+
+def galeria_da_modelo(conta: Conta, modelo: Optional[str], fresca: bool = False) -> Optional[dict]:
+    """As fotos de nível 0 de uma modelo do Solo Models, a capa primeiro (os vídeos dela não entram):
+    {"nome", "capa": id ou None, "fotos": [id, ...]}. None se o Solo Models não respondeu. É a mesma lista de onde o
+    `base_da_modelo` tira a foto; fica guardada por 5 min para as miniaturas não consultarem o Models uma a uma."""
+    if not modelo:
+        return None
+    chave, agora = (conta.id, modelo), time.monotonic()
+    guardada = _GALERIAS.get(chave)
+    if guardada and not fresca and agora - guardada[0] < 300:
+        return guardada[1]
+    try:
+        from nucleo import models, models_galeria
+        perfil = models.pacote(conta, modelo)
+        fotos = [v["id"] for v in models_galeria.catalogo(conta, {**perfil, "id": modelo}, "imagem")]
+        capa = (perfil.get("galeria") or {}).get("capa")
+        capa = capa if capa in fotos else None
+        dados = {"nome": (perfil.get("nome") or "modelo").strip(), "capa": capa,
+                 "fotos": ([capa] if capa else []) + [i for i in fotos if i != capa]}
+    except Exception:  # noqa: BLE001 — sem o Models, a tela só fica sem as fotos
+        log.exception("Render: não consegui ler a galeria da modelo %s no Solo Models", modelo)
+        return None
+    _GALERIAS[chave] = (agora, dados)
+    return dados
+
+
+def midia_da_modelo(conta: Conta, modelo: Optional[str], midia: str, miniatura: bool = False) -> Optional[dict]:
+    """Uma foto da galeria de nível 0 da modelo: {"base64", "mime"}. None se a foto não está na galeria dela (ou não é
+    de nível 0) ou se o Solo Models não entregou. Nada é gravado."""
+    galeria = galeria_da_modelo(conta, modelo)
+    if not galeria or midia not in galeria["fotos"]:
+        galeria = galeria_da_modelo(conta, modelo, fresca=True)      # a foto pode ter entrado na galeria agora
+    if not galeria or midia not in galeria["fotos"]:
+        return None
+    try:
+        from nucleo import models_galeria
+        return models_galeria.baixar(midia, "imagem", miniatura=True) if miniatura else models_galeria.baixar(midia, "imagem")
+    except Exception:  # noqa: BLE001 — a tela mostra a foto como indisponível
+        log.info("Render: não consegui baixar a foto %s da modelo %s no Solo Models", midia, modelo)
+        return None
+
+
+def foto_da_modelo(db: Session, conta: Conta, modelo: Optional[str], midia: str) -> Optional[RenderPedido]:
+    """Uma foto escolhida na galeria da modelo vira imagem interna, como a capa no `base_da_modelo(virar_base=False)`:
+    não vira a foto base nem aparece em galeria. É a foto de quem dança num pedido só (vai em `foto_id`)."""
+    if not conta.admin:
+        return None
+    foto = midia_da_modelo(conta, modelo, midia)
+    if not foto:
+        return None
+    nome = (galeria_da_modelo(conta, modelo) or {}).get("nome") or "modelo"
+    p = RenderPedido(conta_id=conta.id, workflow="models", comando="quadro", tipo="imagem", prompt_solo_id="",
+                     usuario_solo_id="", titulo=f"foto de {nome}"[:120], positivo="", status="pronto", progresso=100,
+                     concluido_em=_agora(), modelo_id=modelo)
+    db.add(p)
+    db.flush()
+    _guardar(p, base64.b64decode(foto["base64"]), foto["mime"])
+    if not p.arquivo:
+        db.rollback()
+        return None
+    db.commit()
+    return p
 
 def _total(p: Optional[RenderPedido]) -> int:
     """Segundos do vídeo entregue."""

@@ -69,7 +69,11 @@
 .danca-tira::-webkit-scrollbar-thumb { background: rgba(255,244,230,.14); border-radius: 6px; }
 .danca-mini { position: relative; flex: 0 0 50px; width: 50px; aspect-ratio: 9 / 16; padding: 0; border-radius: 9px; overflow: hidden; background: #0c0b0a; cursor: pointer; scroll-snap-align: start;
   box-shadow: 0 0 0 1px var(--linha2); opacity: .7; transition: opacity .2s, box-shadow .2s, transform .2s; }
-.danca-mini video { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
+.danca-mini video, .danca-mini img { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
+.danca-mini img:not([src]) { visibility: hidden; }
+/* As fotos da galeria da modelo escolhida: todas à vista, em linhas, com rolagem quando são muitas */
+.danca-tira.fotos { flex-wrap: wrap; max-height: 196px; overflow-y: auto; overflow-x: hidden; scroll-snap-type: none; }
+.danca-tira.fotos::-webkit-scrollbar { width: 6px; }
 .danca-mini:hover { opacity: 1; transform: translateY(-1px); }
 .danca-mini:focus-visible { outline: none; opacity: 1; box-shadow: 0 0 0 2px var(--tinta); }
 .danca-mini.escolhido { opacity: 1; box-shadow: 0 0 0 2px var(--dourado), 0 0 0 5px rgba(232,194,122,.18); }
