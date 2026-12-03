@@ -4,7 +4,33 @@
     {
       "classe": "OnnxDetectionModelLoader",
       "motivo": "o vitpose_h_wholebody_model.onnx guarda os pesos num arquivo externo ao lado dele",
-      "arquivos": ["detection/vitpose_h_wholebody_data.bin"]
+      "arquivos": [
+        "detection/vitpose_h_wholebody_data.bin"
+      ]
+    }
+  ],
+  "_leia_so_nuvem": "Modelos que só existem no volume da Modal: baixados direto do Hugging Face com baixar_do_hf, nunca no PC. O inventariar.py resolve por aqui os nomes citados nos workflows (valem mais que um arquivo de mesmo nome no PC) e o sincronizar_modelos.py nunca os envia: só confere se estão no volume com este tamanho.",
+  "so_nuvem": [
+    {
+      "caminho": "diffusion_models/wan_animate_2_bf16.safetensors",
+      "bytes": 32789894104,
+      "repo": "Comfy-Org/Wan-Animate-2",
+      "arquivo": "diffusion_models/wan_animate_2_bf16.safetensors",
+      "licenca": "apache-2.0"
+    },
+    {
+      "caminho": "vae/Wan2_1_VAE_bf16.safetensors",
+      "bytes": 253806278,
+      "repo": "Comfy-Org/Wan-Animate-2",
+      "arquivo": "vae/Wan2_1_VAE_bf16.safetensors",
+      "licenca": "apache-2.0"
+    },
+    {
+      "caminho": "text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors",
+      "bytes": 6735906897,
+      "repo": "Comfy-Org/Wan-Animate-2",
+      "arquivo": "text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors",
+      "licenca": "apache-2.0"
     }
   ]
 }

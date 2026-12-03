@@ -123,6 +123,10 @@ O agente com o executor `modal` roda na VPS (serviço `solo-render-nuvem` do `do
 configurado só por variáveis de ambiente. Uma falha na nuvem não volta para a fila: o pedido fica em erro e o chat
 oferece `/render local N`. Tudo o mais (manifesto, emenda, âncora de cor, último quadro) é o mesmo código.
 
+Um workflow com `"so_nuvem": true` no manifesto (hoje, o `danca2`, do Wan Animate 2) só roda na nuvem: o Solo Bot manda
+os pedidos dele sempre para lá, o agente do PC nunca os recebe e os modelos ficam só no volume da Modal (declarados em
+`nuvem/modelos_extras.json`, bloco `so_nuvem`; o `sincronizar_modelos.py` não os envia do PC).
+
 Para a continuação em latente funcionar entre PC e nuvem, ponha `"pasta_saida_comfy"` (a pasta `output` do ComfyUI) no
 `config.json` do PC: o agente manda o latente de cada trecho ao Solo Bot e busca o do trecho anterior quando ele foi
 feito na nuvem. `"latente_enviar": false` desliga o envio.

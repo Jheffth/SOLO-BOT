@@ -139,9 +139,15 @@ def montar(pasta_comfy: Path, workflows: dict, extras: dict, comfy_url: str) -> 
     indice = indice_de_modelos(pasta_comfy / "models")
     modulos = modulos_dos_nos(comfy_url)
     modelos, faltando, por_workflow = {}, {}, {}
+    # Só na nuvem: baixados do Hugging Face para o volume, nunca no PC. Valem mais que um arquivo de mesmo nome no PC.
+    da_nuvem = {m["caminho"]: m for m in extras.get("so_nuvem", []) if isinstance(m, dict) and m.get("caminho")}
 
     def somar(rel, quem, origem):
-        item = modelos.setdefault(rel, {"caminho": rel, "bytes": indice[rel.lower()][1], "usado_por": [], "origem": origem})
+        nuvem = da_nuvem.get(rel)
+        item = modelos.setdefault(rel, {"caminho": rel, "bytes": nuvem["bytes"] if nuvem else indice[rel.lower()][1],
+                                        "usado_por": [], "origem": "hugging face (só na nuvem)" if nuvem else origem,
+                                        **({"so_nuvem": True, "hf": {"repo": nuvem.get("repo"), "arquivo": nuvem.get("arquivo"),
+                                                                     "licenca": nuvem.get("licenca")}} if nuvem else {})})
         if quem not in item["usado_por"]:
             item["usado_por"].append(quem)
 
@@ -151,7 +157,8 @@ def montar(pasta_comfy: Path, workflows: dict, extras: dict, comfy_url: str) -> 
         pastas = sorted({modulos.get(c, "(desconhecido)") for c in lido["classes"]} - {"(núcleo)"})
         citados = []
         for arquivo in sorted(lido["arquivos"]):
-            achados = achar(arquivo, indice)
+            achados = [rel for rel in sorted(da_nuvem) if rel.lower() == arquivo.lower() or rel.lower().endswith("/" + arquivo.lower())]
+            achados = achados or achar(arquivo, indice)
             if not achados:
                 faltando.setdefault(arquivo, []).append(nome)
             for rel in achados:
@@ -176,6 +183,7 @@ def montar(pasta_comfy: Path, workflows: dict, extras: dict, comfy_url: str) -> 
         no["usado_por"] = sorted(uso_dos_nos.get(no["pasta"], []))
     lista = sorted(modelos.values(), key=lambda m: m["caminho"].lower())
     total = sum(m["bytes"] for m in lista)
+    so_nuvem = sum(m["bytes"] for m in lista if m.get("so_nuvem"))
     tudo = sum(b for _, b in indice.values())
     fora = sorted((rel for rel, b in indice.values() if rel not in modelos and b > 1_000_000), key=str.lower)
     return {
@@ -190,6 +198,7 @@ def montar(pasta_comfy: Path, workflows: dict, extras: dict, comfy_url: str) -> 
         "pacotes": pacotes_do_venv(pasta_comfy),
         "total_bytes": total,
         "total_gb": round(total / 1024 ** 3, 2),
+        "so_nuvem_gb": round(so_nuvem / 1024 ** 3, 2),            # desta parte, o que só existe no volume (não sai do PC)
         "pasta_models_gb": round(tudo / 1024 ** 3, 2),
     }
 
