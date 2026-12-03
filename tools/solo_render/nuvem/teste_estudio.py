@@ -151,6 +151,33 @@ def variante(args) -> int:
     return 0
 
 
+def hd(args) -> int:
+    """A Versão HD (upscale_nuvem) de um vídeo pronto, pelo mesmo caminho do agente."""
+    wf = Workflow(Path(args.workflow))
+    ex = executor(args.pasta_direta)
+    campo = wf.campo_do_tipo("video_base")
+    marca = f"estudio_hd_{int(time.time())}"
+    pronto, usados = wf.montar({campo: ex.enviar_imagem(Path(args.video).read_bytes(), f"{marca}.mp4")})
+    limite = float(wf.manifesto.get("limite_s") or 3600)
+    ex.limite_s = limite
+    inicio = time.monotonic()
+    hist = ex.esperar(ex.enfileirar(pronto), limite, lambda s: None)
+    total = round(time.monotonic() - inicio, 1)
+    video = ex.baixar(wf.arquivo_de_saida(hist))
+    pasta = Path(args.saida)
+    pasta.mkdir(parents=True, exist_ok=True)
+    alvo = pasta / f"estudio_hd_{Path(args.video).stem}.mp4"
+    alvo.write_bytes(video)
+    tempos = dict(ex.ultimos_tempos)
+    resumo = {"workflow": wf.pasta.name, "origem": args.video, "valores": usados, "total_s": total, "nuvem": tempos,
+              "custo_usd": custo(tempos, args.multiplicador), "bytes": len(video), "arquivo": str(alvo),
+              "avisos": list(ex.ultimos_avisos), "antes": medir_video(Path(args.video).read_bytes(), args.trechos),
+              "depois": medir_video(video, args.trechos)}
+    alvo.with_suffix(".json").write_text(json.dumps(resumo, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(json.dumps(resumo, ensure_ascii=False, indent=2))
+    return 0
+
+
 def corrente(args) -> int:
     import video_util
     wf = Workflow(Path(args.workflow))
@@ -284,6 +311,13 @@ def main(argv=None) -> int:
             p.add_argument("--positivo", required=True)
         else:
             p.add_argument("--prompts", required=True)
+    p = sub.add_parser("hd")
+    p.add_argument("--workflow", default=str(AQUI.parent / "workflows" / "upscale_nuvem"))
+    p.add_argument("--video", required=True)
+    p.add_argument("--trechos", type=int, default=1)
+    p.add_argument("--multiplicador", type=float, default=1.0)
+    p.add_argument("--saida", default=str(PASTA_DADOS / "testes"))
+    p.add_argument("--pasta-direta")
     p = sub.add_parser("lado")
     p.add_argument("videos", nargs="+")
     p.add_argument("--saida", required=True)
@@ -298,7 +332,7 @@ def main(argv=None) -> int:
             fluxo.reconfigure(encoding="utf-8", errors="replace")
         except (AttributeError, ValueError):
             pass
-    return {"variante": variante, "corrente": corrente, "lado": lado, "medir": medir}[args.oque](args)
+    return {"variante": variante, "corrente": corrente, "hd": hd, "lado": lado, "medir": medir}[args.oque](args)
 
 
 if __name__ == "__main__":

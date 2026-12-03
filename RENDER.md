@@ -915,14 +915,18 @@ app temporário e atende os pedidos que o `nuvem/teste_estudio.py --pasta-direta
 produção não muda. O `app.py` também passou a medir o pico de VRAM de cada pedido (`tempos.vram_pico_gb`); em
 produção isso só aparece depois de um `modal deploy`, que é opcional (não há nó novo na imagem).
 
-### Versão HD: `/hd` (02/12/2026; falta o teste real)
+### Versão HD: `/hd` (02/12/2026)
 
 `/hd` (o vídeo base) ou `/hd N` (o vídeo do pedido N) pede o workflow `upscale_nuvem`: SeedVR2 para 1080 de largura,
 aplicado no vídeo inteiro já emendado, nunca trecho por trecho. **Só na nuvem** (`so_nuvem` no manifesto): `/hd local`
 e `/render local N` são recusados. O resultado é um vídeo avulso e **não vira o vídeo base**; o `/continuar` segue do
 original. No Camarim, o botão "Versão HD" vem da lista de ações (`wf:upscale_nuvem`) e roda por
 `POST /estudio/workflow/upscale_nuvem`, que cai no mesmo `fila_render.pedir_hd`. Detalhes:
-`tools/solo_render/workflows/upscale_nuvem/INFO.md`. O teste real (vídeo de ~30 s: tempo, custo e rosto) não rodou.
+`tools/solo_render/workflows/upscale_nuvem/INFO.md`.
+
+Teste real (vídeo de 23,6 s, 736x1280 → 1080x1878): 515 s de geração, pico de 17,9 GB de VRAM, US$ 0,51; 30 s de
+vídeo dão ~11 min e ~US$ 0,65. O rosto continua o mesmo e a nitidez medida triplica; os contornos (óculos, cílios)
+saem um pouco marcados demais. Falta um pedido de ponta a ponta pelo bot e pelo Camarim.
 
 ### Quando o crédito acaba (ou a Modal falha)
 

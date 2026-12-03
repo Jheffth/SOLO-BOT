@@ -464,7 +464,7 @@
       "responsavel": "Claude Code",
       "status": "aguardando",
       "resultado": "Feito em 02/12/2026 (branch estudio-nuvem): modelos só no volume da Modal (91,9 GiB novos); variantes, chave, regra da corrente, /hd e testes automatizados. Teste real na nuvem (mesma foto, prompt e seed, 6 s): int8 512x896 em 71,5 s com a GPU fria; bf16 512x896 em 103,9 s; bf16 736x1280 turbo 4 em ~98 s (~US$ 0,09 por trecho); turbo 8 em 127,8 s; 20 passos em 282,9 s. Corrente de 4 trechos em latente: mesmo rosto e cor estável, ~100 s por trecho, US$ 0,37.",
-      "falta": "Arquiteto olhar o lado a lado e aprovar; push e deploy; ligar RENDER_NUVEM_ESTUDIO=1 na VPS; teste real da Versão HD (não rodou: aguarda o ok de custo); modal deploy só se quiser o pico de VRAM nos tempos; o Save Latent aceita clip_index até 9999 (o número do pedido passa disso um dia)."
+      "falta": "Arquiteto olhar o lado a lado e aprovar; push e deploy; ligar RENDER_NUVEM_ESTUDIO=1 na VPS; pedido de ponta a ponta do /hd pelo bot e pelo Camarim (o teste real rodou fora do bot: 23,6 s de vídeo em 515 s, US$ 0,51, mesmo rosto); testar lotes maiores no SeedVR2 (pico de só 17,9 GB); modal deploy só se quiser o pico de VRAM nos tempos; o Save Latent aceita clip_index até 9999 (o número do pedido passa disso um dia)."
     }
   ],
   "descartados": [

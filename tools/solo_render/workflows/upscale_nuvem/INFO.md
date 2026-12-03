@@ -3,8 +3,27 @@
 O vídeo inteiro, já emendado, em 1080 de largura, com o SeedVR2. Só na nuvem (`"so_nuvem": true`). Comando `/hd`
 (o vídeo base) ou `/hd N` (o vídeo do pedido N); no Camarim, o botão "Versão HD" (ação `wf:upscale_nuvem`).
 
-**Ainda não rodou de verdade.** O workflow, o comando, o botão e os testes automatizados estão prontos, e os modelos
-estão no volume; o teste real (tempo, custo, rosto) ficou para depois do ok de custo.
+## Teste real de 02/12/2026
+
+O vídeo da corrente de teste (`estudio_corrente.mp4`: 23,6 s, 566 quadros, 736x1280, com som), pelo
+`nuvem/teste_estudio.py hd` contra um app temporário:
+
+| Medida | Valor |
+|---|---|
+| Saída | 1080x1878, 566 quadros, 24 qps, com o som; 40,5 MB |
+| ComfyUI subir (GPU fria) | 22 s |
+| Geração | 515 s (~22 s por segundo de vídeo; 30 s de vídeo ≈ 11 min) |
+| Pico de VRAM | 17,9 GB |
+| Custo | US$ 0,51 (30 s de vídeo ≈ US$ 0,65), mais ~US$ 0,11 de espera se for o único pedido |
+
+- **Rosto:** continua o mesmo nos quatro trechos (sardas, óculos, sorriso, formato do rosto). A nitidez medida
+  triplica (164 → 532 no 1º trecho, 100 → 316 no último); brilho, contraste e saturação ficam a ±2 do original.
+- **Cuidado:** o SeedVR2 desenha os contornos com mais força (armação dos óculos, cílios, fios do cabelo). De perto,
+  dá um leve aspecto de imagem "afiada demais". Vale olhar o arquivo antes de adotar para tudo.
+- **Sobra GPU:** o pico de 17,9 GB mostra que os lotes de 33 quadros usam pouco dos 96 GB. Lotes maiores (ou o
+  modelo 7B) são o próximo teste; não mexi para manter o workflow igual ao do PC.
+- Arquivos: `%LOCALAPPDATA%\Solo\Render\testes\estudio_hd_estudio_corrente.mp4` e o `.json` ao lado.
+- Falta um pedido de ponta a ponta pelo bot (`/hd`) e pelo botão do Camarim.
 
 ## Origem
 
