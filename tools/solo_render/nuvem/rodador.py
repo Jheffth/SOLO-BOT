@@ -163,6 +163,16 @@ class Rodador:
                     "segundos": round(self.relogio() - inicio, 1), "avisos": avisos}
         finally:
             self._limpar(gravados, antes)
+            self._esvaziar()
+
+    def _esvaziar(self) -> None:
+        """Ao fim do pedido, o ComfyUI solta os modelos e o cache de execução: o pedido seguinte começa do zero, sem
+        nada guardado do anterior. O cache fica ligado só dentro de um pedido (ver o --cache-classic no app.py: sem
+        ele, o laço nativo refaz as voltas). Falhar aqui não muda o resultado do pedido."""
+        try:
+            self._pedir("POST", "/free", {"unload_models": True, "free_memory": True})
+        except Exception:  # noqa: BLE001
+            pass
 
     def _colher(self, outputs: dict, antes: dict) -> list:
         arquivos, vistos = [], set()

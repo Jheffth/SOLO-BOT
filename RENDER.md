@@ -554,8 +554,19 @@ bot / Camarim ──▶ Solo Bot (VPS): RenderPedido.destino = local | nuvem
     `diagnostico` mostra em `onnx` a lista de providers e abre uma sessão de verdade na GPU; se a troca falhar, a
     imagem sobe assim mesmo com o aviso `ONNX_GPU_FALHOU`.
   - `Executor` (GPU `RTX-PRO-6000`, um pedido por vez, desliga depois de 120 s parado, até 4 h por pedido): sobe o
-    ComfyUI com `--cache-none` e chama `rodador.py`, que grava as entradas, envia ao `/prompt`, espera e devolve
-    **todas** as saídas (vídeo, imagem, prévias e o latente `.safetensors`).
+    ComfyUI com `--cache-classic` e chama `rodador.py`, que grava as entradas, envia ao `/prompt`, espera e devolve
+    **todas** as saídas (vídeo, imagem, prévias e o latente `.safetensors`). Ao fim de cada pedido o rodador manda
+    `POST /free` (modelos e cache): o pedido seguinte começa do zero, sem nada guardado do anterior.
+  - **Por que não `--cache-none` (03/12/2026):** sem cache nenhum, o laço nativo do ComfyUI (`StartLoop`/`EndLoop`)
+    com um "Alternar" preguiçoso no corpo refaz todas as voltas anteriores a cada volta nova: N voltas viram 2^N − 1
+    execuções do corpo. Na Dança V2 (`danca2`), um vídeo de 15,5 s pede 6 voltas e fazia 63 amostragens (~3 h 20 min);
+    o pedido estourava os 90 min do limite (#349 e #355) e o Camarim ficava em 95%. Reproduzido num ComfyUI de
+    teste só de CPU com a mesma forma do laço: 2, 3, 4 e 6 voltas deram 3, 7, 15 e 63 execuções sem cache, e 2, 3, 4
+    e 6 com `--cache-classic`, `--cache-lru` ou o cache padrão. O teste de 5 s do Animate 2 (2 voltas) fez 3
+    amostragens em vez de 2. O ComfyUI do PC também sobe com `--cache-none`: qualquer workflow com esse laço sofre lá.
+    Conferido no executor publicado na Modal em 03/12/2026: o mesmo laço de teste, com 6 voltas, executou o corpo 6
+    vezes (um `SaveImage` no lugar do sampler gravou 6 arquivos). Uma Dança V2 inteira ainda não foi medida depois
+    da troca.
   - `web` (só CPU): a fila por HTTP (`fila_api.py`), protegida pelo cabeçalho `X-Nuvem-Chave`. `POST /tarefas` devolve
     o id na hora; ninguém fica com conexão aberta esperando o vídeo. As saídas ficam num volume (`solo-render-saidas`)
     só até o agente baixar e apagar (ou 6 h, o que vier antes).
@@ -912,7 +923,8 @@ Detalhes, tabela do teste e compatibilidade das LoRAs: `tools/solo_render/workfl
 - O bf16 em 512x896 (b) quase não muda o vídeo; o ganho visível vem da resolução (c). Com 8 ou 20 passos a modelo
   mexe menos e não segue tão bem o prompt, por mais tempo e custo.
 - **O custo por trecho sobe ~4x** em relação ao int8 com a GPU quente (~100 s contra ~26 s): o ComfyUI da nuvem relê
-  os ~92 GiB de modelos a cada pedido (`--cache-none`). Manter os modelos em memória entre pedidos é o próximo ganho.
+  os ~92 GiB de modelos a cada pedido (nada fica guardado de um pedido para o outro: era o `--cache-none`, hoje é o
+  `/free` ao fim de cada pedido). Manter os modelos em memória entre pedidos é o próximo ganho.
 - Corrente de 4 trechos em latente (23,6 s de vídeo): mesmo rosto e cor estável, ~100 s por trecho, US$ 0,37.
 - **Resolução:** o H3 só aceita lados múltiplos de 32; 720x1280 falha no sampler. Por isso 736x1280.
 

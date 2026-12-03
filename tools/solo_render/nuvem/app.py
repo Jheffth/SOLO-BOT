@@ -181,7 +181,11 @@ class Executor:
             self.sage = True
         except Exception:  # noqa: BLE001
             self.sage = False
-        self.proc = subprocess.Popen(["python", "main.py", "--listen", "127.0.0.1", "--port", "8188", "--cache-none",
+        # --cache-classic, e não --cache-none: sem cache nenhum, o laço nativo do ComfyUI (StartLoop/EndLoop) com um
+        # "Alternar" preguiçoso no corpo refaz todas as voltas anteriores a cada volta nova (2^N - 1 amostragens para N
+        # voltas). Foi o que prendeu a Dança V2 em 03/12/2026: 6 voltas viravam 63 e o pedido estourava os 90 min.
+        # O cache vale só DENTRO do pedido: o rodador pede /free ao fim de cada um, e o seguinte começa do zero.
+        self.proc = subprocess.Popen(["python", "main.py", "--listen", "127.0.0.1", "--port", "8188", "--cache-classic",
                                       "--disable-auto-launch"], cwd=COMFY)
         self.rodador = rodador.Rodador(COMFY, sage=self.sage)
         self.arranque_s = self.rodador.esperar_no_ar(900, vivo=lambda: self.proc.poll() is None)

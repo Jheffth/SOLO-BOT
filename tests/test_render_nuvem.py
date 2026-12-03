@@ -39,10 +39,13 @@ class ComfyDeMentira:
 
     def __init__(self, pasta: Path, erro_validacao=None, erro_execucao=None, nunca_termina=False):
         self.pasta, self.erro_validacao, self.erro_execucao, self.nunca = pasta, erro_validacao, erro_execucao, nunca_termina
-        self.prompts, self.interrompido, self.entradas_vistas = [], False, {}
+        self.prompts, self.interrompido, self.entradas_vistas, self.rotas = [], False, {}, []
 
     def __call__(self, metodo, rota, corpo=None, cru=False):
+        self.rotas.append((metodo, rota.split("/history/")[0] or "/history", corpo if rota == "/free" else None))
         if rota == "/system_stats":
+            return 200, {}
+        if rota == "/free":
             return 200, {}
         if rota == "/interrupt":
             self.interrompido = True
@@ -110,6 +113,39 @@ def test_executor_grava_entradas_roda_e_devolve_todas_as_saidas(tmp_path):
     assert estados == ["rodando"] and res["outputs"]["18"]["images"][0]["filename"] == "video_00001_.mp4"
     # nada do pedido fica no contêiner
     assert [p for p in pasta.rglob("*") if p.is_file()] == []
+    # nem na memória do ComfyUI: o último pedido ao fim é o /free (modelos e cache), para o seguinte começar do zero
+    assert comfy.rotas[-1] == ("POST", "/free", {"unload_models": True, "free_memory": True})
+
+
+def test_executor_esvazia_o_comfyui_mesmo_quando_o_pedido_falha(tmp_path):
+    livre = ("POST", "/free", {"unload_models": True, "free_memory": True})
+    r, comfy, _ = _rodador(tmp_path, erro_execucao=True)
+    with pytest.raises(rodador.ErroExecucao):
+        r.rodar(dict(WF_LATENTE))
+    assert comfy.rotas[-1] == livre
+    r, comfy, _ = _rodador(tmp_path / "b", nunca_termina=True)
+    with pytest.raises(rodador.ErroExecucao, match="tempo esgotado"):
+        r.rodar(dict(WF_LATENTE), limite_s=60)
+    assert [x[1] for x in comfy.rotas[-2:]] == ["/interrupt", "/free"]
+    # um ComfyUI que não responde ao /free não estraga o resultado do pedido
+    r, comfy, _ = _rodador(tmp_path / "c")
+    original = comfy.__call__
+
+    def sem_free(metodo, rota, corpo=None, cru=False):
+        if rota == "/free":
+            raise OSError("fora do ar")
+        return original(metodo, rota, corpo, cru)
+
+    r._pedir = sem_free
+    assert r.rodar(dict(WF_LATENTE), {"solo_render/base_7.png": PNG})["arquivos"]
+
+
+def test_o_comfyui_da_nuvem_sobe_com_cache_dentro_do_pedido():
+    """Sem cache (--cache-none) o laço nativo refaz as voltas: 6 voltas da Dança V2 viravam 63 amostragens."""
+    codigo = (RAIZ / "tools" / "solo_render" / "nuvem" / "app.py").read_text(encoding="utf-8")
+    comando = codigo[codigo.index("subprocess.Popen(["):]
+    comando = comando[:comando.index("cwd=COMFY")]
+    assert '"--cache-classic"' in comando and "--cache-none" not in comando
 
 
 def test_executor_recusa_caminho_fora_das_pastas(tmp_path):
