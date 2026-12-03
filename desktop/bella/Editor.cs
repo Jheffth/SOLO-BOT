@@ -524,6 +524,13 @@ namespace Bella {
 
         public string Pasta(string id) { if(id==null || !Id.IsMatch(id)) throw new InvalidOperationException("Projeto de edição inválido."); return Path.Combine(Raiz,id); }
         public string Url(string id,string arquivo) { return "https://"+Host+"/"+id+"/"+arquivo; }
+        /// <summary>A capa do rascunho: o primeiro trecho que aparece no vídeo (no empate, o da linha de cima, que cobre o de baixo)
+        /// e o segundo da fonte onde ele começa. Nulo quando o projeto ainda não tem imagem.</summary>
+        public string Capa(ProjetoEdicao p,out double segundo) {
+            var c=p.imagem.Where(x=>Fonte.IsMatch(x.arquivo ?? "")).OrderBy(x=>x.pos).ThenByDescending(x=>x.trilha).FirstOrDefault();
+            segundo=c==null ? 0 : c.ini;
+            return c==null ? null : Url(p.id,c.arquivo);
+        }
         public void Salvar(ProjetoEdicao p) {
             foreach(var c in p.imagem) if(!Fonte.IsMatch(c.arquivo)) throw new InvalidOperationException("Projeto com arquivo inesperado.");
             foreach(var c in p.som) if(!Fonte.IsMatch(c.arquivo)) throw new InvalidOperationException("Projeto com arquivo inesperado.");
@@ -1033,9 +1040,11 @@ namespace Bella {
         /// <summary>A área de rascunhos: os projetos com trabalho feito, do mais recente ao mais antigo.</summary>
         async Task PostarRascunhos() {
             string aberto=atual!=null ? atual.id : null;
-            var itens=await Task.Run(()=>Projetos.Todos().Where(Edicao.TemTrabalho).OrderByDescending(p=>p.alterado).Take(80).Select(p=>(object)new {
+            var itens=await Task.Run(()=>Projetos.Todos().Where(Edicao.TemTrabalho).OrderByDescending(p=>p.alterado).Take(80).Select(p=>{
+                double capaT; string capa=Projetos.Capa(p,out capaT);
+                return (object)new {
                 id=p.id,nome=p.nome,imagem_s=Edicao.DuracaoImagem(p),sobra_s=Edicao.SobraDeSom(p),trechos=p.imagem.Count,alterado=p.alterado,
-                @base=p.base_servidor,finalizado=p.finalizado,aberto=p.id==aberto }).ToList());
+                @base=p.base_servidor,finalizado=p.finalizado,aberto=p.id==aberto,capa=capa,capa_t=capaT }; }).ToList());
             tela.Postar(new {tipo="editor_rascunhos",itens=itens});
         }
         async Task Apagar(string id) {

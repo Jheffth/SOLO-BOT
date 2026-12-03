@@ -532,6 +532,9 @@
 .ed-rasc-lista { display: flex; flex-direction: column; gap: 7px; max-height: min(62vh, 560px); overflow-y: auto; padding-right: 2px; }
 .ed-rasc { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; background: var(--sup2); border: 1px solid var(--linha); }
 .ed-rasc.aberto { border-color: rgba(232,194,122,.5); }
+.ed-rasc-capa { flex: 0 0 auto; width: 96px; cursor: pointer; aspect-ratio: 16 / 10; border-radius: 8px; overflow: hidden; background: #000; border: 1px solid var(--linha); }
+.ed-rasc-capa video { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center 25%; pointer-events: none; }
+.ed-rasc-capa.sem { background: repeating-linear-gradient(135deg, rgba(255,244,230,.04) 0 6px, transparent 6px 12px), var(--sup); }
 .ed-rasc-texto { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .ed-rasc-texto b { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ed-rasc-texto small { font-size: 11.5px; color: var(--apagado); }

@@ -177,6 +177,14 @@ namespace Bella {
                 Check(projetos.DoServidor(7).id==p.id,"projeto solto criado em cima da base enviada nao esconde o projeto dono");
                 Directory.Delete(projetos.Pasta(solto.id),true);
                 Check(projetos.Url(p.id,"fonte1.mp4")=="https://editor.camarim.local/"+p.id+"/fonte1.mp4","fontes pela pasta virtual");
+                // a capa dos rascunhos: o primeiro trecho que aparece (no empate, o da linha de cima) e onde ele começa na fonte
+                var comCapa=Novo(); comCapa.id=p.id;
+                comCapa.imagem.Add(new ClipeImagem { arquivo="fonte2.mp4", ini=3, fim=5, pos=4 });
+                comCapa.imagem.Add(new ClipeImagem { arquivo="fonte1.mp4", ini=0.5, fim=2, pos=0 });
+                comCapa.imagem.Add(new ClipeImagem { arquivo="fonte3.mp4", ini=1.5, fim=2, pos=0, trilha=1 });
+                double capaT; string capa=projetos.Capa(comCapa,out capaT);
+                comCapa.imagem.Clear(); double vazioT; string semCapa=projetos.Capa(comCapa,out vazioT);
+                Check(capa==projetos.Url(p.id,"fonte3.mp4") && Perto(capaT,1.5) && semCapa==null,"capa do rascunho e o primeiro trecho que aparece");
                 Check(Recusa(()=>projetos.Pasta(@"..\..\Windows")) && Recusa(()=>projetos.Pasta(null)),"id de projeto invalido nao vira caminho");
                 string guardada=projetos.AdicionarImagem(p,new byte[] { 0xFF,0xD8,0xFF,1,2,3 });
                 p.imagens.Add(new ImagemDeEspaco { trilha=0, a=2, arquivo=guardada }); projetos.Salvar(p);

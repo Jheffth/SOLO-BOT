@@ -283,8 +283,24 @@
     $("visor").hidden = false; p = null; ocupado = false; resposta(""); mostrar(true); pedirRascunhos();
   };
   const dia = s => { const m = /^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d)/.exec(s || ""); return m ? m[3] + "/" + m[2] + " " + m[4] + ":" + m[5] : ""; };
+  // a miniatura de cada rascunho é um quadro do primeiro trecho: o vídeo só carrega quando a linha aparece na rolagem
+  let olhoCapas = null;
+  function capaRascunho(r) {
+    const caixa = el("div", "ed-rasc-capa");
+    if (!r.capa) { caixa.classList.add("sem"); return caixa; }
+    const v = el("video"); v.muted = true; v.preload = "metadata"; v.playsInline = true; v.tabIndex = -1;
+    v.dataset.src = r.capa + "#t=" + Math.max(0.05, Number(r.capa_t || 0) + 0.1).toFixed(2);
+    v.onerror = () => { v.remove(); caixa.classList.add("sem"); };
+    caixa.appendChild(v); olhoCapas.observe(v);
+    return caixa;
+  }
   C.receptores.editor_rascunhos = m => {
     const lista = $("ed-rasc-lista"); lista.replaceChildren();
+    if (olhoCapas) olhoCapas.disconnect();
+    olhoCapas = new IntersectionObserver(vistos => vistos.forEach(e => {
+      if (!e.isIntersecting) return;
+      olhoCapas.unobserve(e.target); e.target.src = e.target.dataset.src;
+    }), { root: lista, rootMargin: "200px 0px" });
     if (!(m.itens || []).length) { lista.appendChild(el("p", "est-nada", "Nenhum rascunho ainda. Abra um vídeo no editor e corte, mande para a base ou mexa no som: ele passa a aparecer aqui.")); return; }
     m.itens.forEach(r => {
       const linha = el("div", "ed-rasc" + (r.aberto ? " aberto" : "")), texto = el("div", "ed-rasc-texto"), botoesLinha = el("div", "ed-rasc-botoes");
@@ -301,7 +317,8 @@
         if (r.aberto) { parar(); sons.forEach(a => { a.pause(); a.removeAttribute("src"); a.removeAttribute("data-arquivo"); }); [video(), vid(1)].forEach(v => { v.pause(); v.removeAttribute("src"); v.removeAttribute("data-arquivo"); v.load(); }); p = null; }
         lista.replaceChildren(el("p", "est-nada", "Apagando…")); C.enviar("editor_apagar", { id: r.id });
       };
-      botoesLinha.append(abrir, apagar); linha.append(texto, botoesLinha); lista.appendChild(linha);
+      botoesLinha.append(abrir, apagar); const capa = capaRascunho(r); capa.title = "Abrir este rascunho"; capa.onclick = () => abrir.click();
+      linha.append(capa, texto, botoesLinha); lista.appendChild(linha);
     });
   };
   C.receptores.editor_confirmar_final = m => {
