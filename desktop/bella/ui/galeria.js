@@ -12,6 +12,7 @@
   const el = (tag, classe, texto) => { const e = document.createElement(tag); if (classe) e.className = classe; if (texto != null) e.textContent = texto; return e; };
 
   let itens = [], arquivos = {}, temMais = false, carregando = false, pedida = false;
+  let pedidaPor = 0;          // o resultado novo que já fez a lista se atualizar sozinha (uma vez por resultado, nunca em laço)
   const filtro = { tipo: "", modelo: "" };
   const nomes = {};          // id da modelo → nome (vem do Estúdio)
 
@@ -30,22 +31,35 @@
     if (item.modelo_id && nomes[item.modelo_id]) card.querySelector(".midia-info small").textContent += " · " + nomes[item.modelo_id];
     return card;
   }
+  // Cada cartão tem uma chave com tudo o que muda o desenho dele. Redesenhar só troca o que mudou: um cartão igual fica
+  // onde está, com o vídeo dele carregado (recriar tudo a cada consulta fazia os vídeos piscarem e o clique se perder).
+  const chaveDe = i => ["r", i.id, arquivos[i.id] || "", i.status, i.titulo || "", i.tem_arquivo ? 1 : 0, i.rascunho ? 1 : 0, i.destino || "", i.foto_id || "", (i.modelo_id && nomes[i.modelo_id]) || ""].join("|");
+  const chaveDeFora = i => ["f", i.nome, i.url || "", i.tamanho || 0, i.serve_de_base ? 1 : 0].join("|");
   function desenhar() {
-    const grade = $("gal-grade"); grade.replaceChildren();
-    if (!itens.length) {
-      grade.appendChild(el("p", "est-nada", carregando ? "Carregando…" : filtro.tipo || filtro.modelo ? "Nada com esse filtro." : "Ainda não há resultados. Crie um prompt com o autorender ligado ou use o Estúdio."));
-    } else itens.forEach(i => grade.appendChild(cartao(i)));
+    const grade = $("gal-grade");
     // o que foi importado de fora entra na mesma grade, no começo (some com o filtro de modelo, que é só do Solo Render)
     const de_fora = filtro.modelo ? [] : (C.importados || []).filter(i => !filtro.tipo || i.tipo === filtro.tipo);
-    if (de_fora.length) { const vazio = grade.querySelector(".est-nada"); if (vazio) vazio.remove(); de_fora.slice().reverse().forEach(i => grade.prepend(C.cartaoImportado(i))); }
+    const querido = de_fora.map(i => [chaveDeFora(i), () => C.cartaoImportado(i)]).concat(itens.map(i => [chaveDe(i), () => cartao(i)]));
+    if (!querido.length) querido.push(["vazio|" + (carregando ? "c" : filtro.tipo || filtro.modelo ? "f" : "n"), () => el("p", "est-nada", carregando ? "Carregando…" : filtro.tipo || filtro.modelo ? "Nada com esse filtro." : "Ainda não há resultados. Crie um prompt com o autorender ligado ou use o Estúdio.")]);
+    const atuais = Array.from(grade.children), mesmos = atuais.length === querido.length && atuais.every((n, k) => n.dataset.chave === querido[k][0]);
+    if (!mesmos) {
+      const guardados = new Map(); atuais.forEach(n => { if (n.dataset.chave) guardados.set(n.dataset.chave, n); });
+      const nos = querido.map(par => { let n = guardados.get(par[0]); if (n) guardados.delete(par[0]); else { n = par[1](); n.dataset.chave = par[0]; } return n; });
+      // só mexe do primeiro cartão diferente em diante: os de cima nem saem do lugar
+      let k = 0; while (k < atuais.length && k < nos.length && atuais[k] === nos[k]) k++;
+      atuais.slice(k).forEach(n => { if (nos.indexOf(n) < 0) n.remove(); });
+      for (let j = k; j < nos.length; j++) { if (grade.children[j] !== nos[j]) grade.insertBefore(nos[j], grade.children[j] || null); }
+      while (grade.children.length > nos.length) grade.lastChild.remove();
+    }
     $("gal-mais").hidden = !temMais; $("gal-mais").disabled = carregando;
     $("gal-conta").textContent = itens.length ? itens.length + (temMais ? "+" : "") + " na tela · tudo é guardado em Imagens\\Solo Camarim" : "fotos e vídeos prontos da sua conta";
     document.querySelectorAll("#gal-tipo button").forEach(b => b.setAttribute("aria-checked", String(b.dataset.tipo === filtro.tipo)));
   }
-  function listar(continuar) {
+  // `manter`: a lista se atualiza sozinha (chegou resultado novo) sem esvaziar a tela enquanto a resposta não vem
+  function listar(continuar, manter) {
     if (carregando) return;
     carregando = true; pedida = true;
-    if (!continuar) { itens = []; temMais = false; }
+    if (!continuar && !manter) { itens = []; temMais = false; }
     desenhar();
     C.enviar("galeria_listar", { tipo: filtro.tipo, modelo: filtro.modelo, antes: continuar && itens.length ? itens[itens.length - 1].id : 0 });
     setTimeout(() => { if (carregando) { carregando = false; desenhar(); } }, 30000);      // a rede caiu: destrava o botão
@@ -75,14 +89,17 @@
   };
   C.aoChegarMidia = (id, url) => {
     arquivos[id] = url;
-    const antigo = $("gal-grade").querySelector('.midia-card[data-id="' + id + '"]'), item = itens.find(i => i.id === id);
-    if (antigo && item) antigo.replaceWith(cartao(item));
+    if (itens.some(i => i.id === id)) desenhar();          // só o cartão dele muda de chave e é trocado
   };
   C.aoEstado = estado => {
     modelos((estado.modelo || {}).catalogo || null);
     // um resultado novo ficou pronto com a Galeria aberta: a lista se atualiza sozinha
-    const topo = (estado.resultados || [])[0];
-    if (topo && C.pagina() === "galeria" && !carregando && (!itens.length || topo.id > itens[0].id) && !filtro.modelo) listar(false);
+    // Os rascunhos do editor aparecem no Estúdio mas não na Galeria: não contam (com eles a comparação nunca fechava
+    // e a Galeria se recarregava inteira a cada consulta). E cada resultado novo só dispara a atualização uma vez.
+    const topo = (estado.resultados || []).find(r => !r.rascunho);
+    if (topo && C.pagina() === "galeria" && !carregando && !filtro.modelo && !filtro.tipo && topo.id !== pedidaPor && (!itens.length || topo.id > itens[0].id)) {
+      pedidaPor = topo.id; listar(false, true);
+    }
   };
   C.aoBloquear = texto => { carregando = false; itens = []; temMais = false; desenhar(); aviso(texto || "A Galeria do Solo Render não está disponível para esta conta."); };
   C.aoResponder = m => {

@@ -37,9 +37,13 @@
     caixa.append(topo, el("div", "fila-titulo", p.titulo || ""), barra, pe);
     return caixa;
   }
-  function desenharGaleria() {
+  // o andamento dos pedidos abertos muda a cada consulta; a grade de imagens, só quando a lista muda
+  function desenharAbertos() {
     const fora = $("criar-abertos"); fora.replaceChildren();
     abertos.filter(p => !p.origem_id).forEach(p => fora.appendChild(andamento(p)));
+  }
+  function desenharGaleria() {
+    desenharAbertos();
     const grade = $("criar-grade"); grade.replaceChildren();
     if (!itens.length) grade.appendChild(el("p", "est-nada", carregando ? "Carregando…" : "Nada criado ainda. Escreva um prompt acima, ou anexe uma foto sua para modificar."));
     itens.forEach(i => {
@@ -215,7 +219,7 @@
     fila = agora;
     if (C.pagina() !== "galeria") return;
     if (terminou && !pedindoFio && !carregando) return recarregar();
-    if (acompanhados.length) { if (fioId) desenharFio(); else desenharGaleria(); }
+    if (acompanhados.length) { if (fioId) desenharFio(); else desenharAbertos(); }
   };
   C.aoChegarMidia = (id, url) => {
     if (midiaAntes) midiaAntes(id, url);
