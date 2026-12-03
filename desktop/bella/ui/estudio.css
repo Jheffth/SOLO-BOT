@@ -54,13 +54,27 @@
 @keyframes danca-gira { to { --danca-giro: 360deg; } }
 @keyframes danca-entra { from { opacity: 0; transform: translateY(10px) scale(.985); } to { opacity: 1; transform: none; } }
 .danca-fundo { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; padding: 20px; overflow-y: auto;
-  background: radial-gradient(90% 70% at 50% 0%, rgba(232,194,122,.10), transparent 60%), rgba(8,7,6,.78); backdrop-filter: blur(9px) saturate(1.1); }
+  background: rgba(8,7,6,.42); }
 .danca-fundo[hidden], .danca-fundo [hidden] { display: none !important; }
-.danca-caixa { position: relative; width: min(820px, 100%); display: flex; flex-direction: column; gap: 16px; padding: 22px; border-radius: 24px; isolation: isolate;
+.danca-caixa { position: relative; left: var(--dx, 0px); top: var(--dy, 0px); width: min(820px, 100%); display: flex; flex-direction: column; gap: 16px; padding: 22px; border-radius: 24px; isolation: isolate;
   background: linear-gradient(180deg, #27221d 0%, #1b1815 55%, #171412 100%); border: 1px solid rgba(255,244,230,.12);
   box-shadow: 0 34px 90px rgba(0,0,0,.65), 0 0 0 1px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,244,230,.07); animation: danca-entra .28s cubic-bezier(.2,.8,.2,1); }
 .danca-caixa::before { content: ""; position: absolute; left: 24px; right: 24px; top: 0; height: 1px; background: linear-gradient(90deg, transparent, rgba(232,194,122,.7), rgba(229,143,165,.5), transparent); }
-.danca-topo { display: flex; align-items: center; gap: 13px; }
+.danca-topo { display: flex; align-items: center; gap: 13px; cursor: grab; user-select: none; touch-action: none; }
+.danca-topo.movendo { cursor: grabbing; }
+.danca-topo button { cursor: pointer; }
+/* Os vídeos do Instagram, em miniaturas 9:16 */
+.danca-tira { display: flex; gap: 8px; overflow-x: auto; padding: 4px 2px 8px; scroll-snap-type: x proximity; }
+.danca-tira::-webkit-scrollbar { height: 6px; }
+.danca-tira::-webkit-scrollbar-thumb { background: rgba(255,244,230,.14); border-radius: 6px; }
+.danca-mini { position: relative; flex: 0 0 50px; width: 50px; aspect-ratio: 9 / 16; padding: 0; border-radius: 9px; overflow: hidden; background: #0c0b0a; cursor: pointer; scroll-snap-align: start;
+  box-shadow: 0 0 0 1px var(--linha2); opacity: .7; transition: opacity .2s, box-shadow .2s, transform .2s; }
+.danca-mini video { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
+.danca-mini:hover { opacity: 1; transform: translateY(-1px); }
+.danca-mini:focus-visible { outline: none; opacity: 1; box-shadow: 0 0 0 2px var(--tinta); }
+.danca-mini.escolhido { opacity: 1; box-shadow: 0 0 0 2px var(--dourado), 0 0 0 5px rgba(232,194,122,.18); }
+.danca-mini i { position: absolute; left: 0; right: 0; bottom: 0; padding: 8px 2px 3px; font: 600 9px var(--fonte); font-style: normal; text-align: center; color: var(--tinta); background: linear-gradient(180deg, transparent, rgba(8,7,6,.85)); }
+.danca-tira-vazia { font-size: 11.5px; line-height: 1.45; color: var(--apagado); text-align: center; padding: 6px 4px; }
 .danca-selo { flex: 0 0 44px; width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; color: #1c150c;
   background: linear-gradient(135deg, var(--dourado), #c98a60 60%, var(--rosa-suave)); box-shadow: 0 8px 22px rgba(201,138,96,.35), inset 0 1px 0 rgba(255,255,255,.35); }
 .danca-selo svg { width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }

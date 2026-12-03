@@ -346,7 +346,10 @@
   // ── O modal do Dançar: a foto de quem dança, o vídeo do movimento e o Gerar ──
   const danca = (() => {
     let acao = null, enviando = false, mexeu = false, esperaDoPc = null, conhecidos = new Set(), dur = 0, somLigado = false;
+    let trazidos = new Set();          // vídeos que entraram pelo próprio modal (Do PC, arrastar): aparecem junto dos do Instagram
+    const doInstagram = i => /saveclip/i.test(i.nome);      // o que o saveclip.app entregou (é assim que o importar os nomeia)
     const modal = $("danca-modal"), video = $("danca-video"), selFoto = $("danca-foto-origem"), selVideo = $("danca-video-origem");
+    const caixaDoModal = modal.querySelector(".danca-caixa");
     const relogio = s => { s = Math.max(0, s); const m = Math.floor(s / 60); return m + ":" + String(Math.floor(s - m * 60)).padStart(2, "0"); };
     const importados = () => (C.importados || []);
     const limite = () => (acao && acao.duracao && acao.duracao.max) || 30;
@@ -361,8 +364,9 @@
     }
     function videos() {
       const lista = [];
-      importados().filter(i => i.tipo === "video" && /\.mp4$/i.test(i.nome)).slice(0, 40).forEach(i => lista.push(["importado:" + i.nome, "Importado: " + i.nome, i.url]));
-      ((estado && estado.resultados) || []).filter(r => r.tipo === "video" && arquivos[r.id]).forEach(r => lista.push(["render:" + r.id, "Galeria · #" + r.id + " · " + (r.titulo || rotulo(r.comando)).slice(0, 44), arquivos[r.id]]));
+      // só os que vieram do Instagram (é de lá que vem o movimento), mais o que foi trazido agora pelo próprio modal
+      importados().filter(i => i.tipo === "video" && /\.mp4$/i.test(i.nome) && (doInstagram(i) || trazidos.has(i.nome))).slice(0, 60)
+        .forEach(i => lista.push(["importado:" + i.nome, i.nome, i.url, i.quando || ""]));
       return lista;
     }
     function encher(sel, lista, vazio) {
@@ -372,6 +376,21 @@
       if (vazio) { const o = el("option", null, vazio); o.value = "-"; sel.appendChild(o); }
       lista.forEach(x => { const o = el("option", null, x[1]); o.value = x[0]; sel.appendChild(o); });
       if ([...sel.options].some(o => o.value === antes)) sel.value = antes;
+    }
+    function tira(lista) {
+      const caixa = $("danca-video-tira"), chave = JSON.stringify(lista.map(x => x[0]));
+      if (caixa.dataset.chave !== chave) {
+        caixa.dataset.chave = chave; caixa.replaceChildren();
+        if (!lista.length) caixa.appendChild(el("p", "danca-tira-vazia", "Nenhum vídeo do Instagram ainda. Cole um link abaixo ou use o botão Do PC."));
+        lista.forEach(x => {
+          const b = el("button", "danca-mini"); b.type = "button"; b.dataset.valor = x[0]; b.title = x[1]; b.setAttribute("role", "option");
+          const v = el("video"); v.muted = true; v.preload = "metadata"; v.playsInline = true; v.src = x[2] + "#t=0.5"; b.appendChild(v);
+          const hora = /(\d\d:\d\d)/.exec(x[3] || ""); if (hora) b.appendChild(el("i", null, hora[1]));
+          b.onclick = () => { selVideo.value = x[0]; mexeu = true; desenhar(); };
+          caixa.appendChild(b);
+        });
+      }
+      caixa.querySelectorAll(".danca-mini").forEach(b => { const sim = b.dataset.valor === selVideo.value; b.classList.toggle("escolhido", sim); b.setAttribute("aria-selected", String(sim)); });
     }
     function recorte() {
       const max = limite(), ini = Number($("danca-ini").value), fim = Number($("danca-fim").value);
@@ -383,7 +402,7 @@
       if (modal.hidden || !acao) return;
       const lf = fotos(), lv = videos();
       encher(selFoto, lf, lf.length && lf[0][0] === "" ? null : "Escolha a foto…");
-      encher(selVideo, lv, "Escolha o vídeo…");
+      encher(selVideo, lv, "Escolha o vídeo…"); tira(lv);
       // a foto
       const f = lf.find(x => x[0] === selFoto.value), img = $("danca-foto-img"), eModelo = selFoto.value.indexOf("modelo:") === 0;
       const temFoto = !!f && selFoto.value !== "-";
@@ -430,13 +449,14 @@
       modal.hidden = true; acao = null; mexeu = false; $("danca-confirma").hidden = true; erro("");
     }
     function abrir(a) {
-      acao = a; enviando = false; mexeu = false; esperaDoPc = null; dur = 0; somLigado = false;
+      acao = a; enviando = false; mexeu = false; esperaDoPc = null; dur = 0; somLigado = false; trazidos = new Set();
+      caixaDoModal.style.removeProperty("--dx"); caixaDoModal.style.removeProperty("--dy"); $("danca-video-tira").dataset.chave = "";
       selFoto.dataset.chave = selVideo.dataset.chave = ""; selFoto.replaceChildren(); selVideo.replaceChildren();
       $("danca-ini").value = 0; $("danca-fim").value = limite(); $("danca-confirma").hidden = true; erro("");
       conhecidos = new Set(importados().map(i => i.nome));
       modal.hidden = false; desenhar();
       if (estado && estado.base) selFoto.value = "";
-      desenhar(); setTimeout(() => (selFoto.value === "-" || !selFoto.options.length ? selFoto : selVideo).focus(), 0);
+      desenhar(); setTimeout(() => { const alvo = selFoto.value === "-" || !selFoto.options.length ? selFoto : ($("danca-video-tira").querySelector(".danca-mini") || $("danca-video-pc")); alvo.focus(); }, 0);
     }
     // um arquivo trazido do PC (ou do Instagram) entra pelos importados; quando ele aparece, é escolhido no espaço que pediu
     function chegaram() {
@@ -445,7 +465,7 @@
       selFoto.dataset.chave = selVideo.dataset.chave = ""; desenhar();
       novos.forEach(i => {
         const eVideo = i.tipo === "video";
-        if (eVideo && esperaDoPc !== "foto" && /\.mp4$/i.test(i.nome)) { selVideo.value = "importado:" + i.nome; mexeu = true; }
+        if (eVideo && esperaDoPc !== "foto" && /\.mp4$/i.test(i.nome)) { trazidos.add(i.nome); selVideo.dataset.chave = ""; desenhar(); selVideo.value = "importado:" + i.nome; mexeu = true; }
         if (!eVideo && esperaDoPc !== "video") { selFoto.value = "importado:" + i.nome; mexeu = true; }
       });
       if (novos.length) { esperaDoPc = null; erro(""); desenhar(); }
@@ -477,6 +497,22 @@
     };
     $("danca-ini").addEventListener("input", () => ajustar("ini")); $("danca-fim").addEventListener("input", () => ajustar("fim"));
     soltar($("danca-lado-foto"), "foto"); soltar($("danca-lado-video"), "video");
+    // a janela se move arrastando o cabeçalho (sem sair da tela), para dar para ver o que está atrás
+    const topo = $("danca-topo"); let arraste = null;
+    topo.addEventListener("pointerdown", e => {
+      if (e.button !== 0 || e.target.closest("button")) return;
+      const s = getComputedStyle(caixaDoModal);
+      arraste = { x: e.clientX, y: e.clientY, dx: parseFloat(s.getPropertyValue("--dx")) || 0, dy: parseFloat(s.getPropertyValue("--dy")) || 0, r: caixaDoModal.getBoundingClientRect() };
+      topo.setPointerCapture(e.pointerId); topo.classList.add("movendo"); e.preventDefault();
+    });
+    topo.addEventListener("pointermove", e => {
+      if (!arraste) return;
+      const a = arraste, mx = e.clientX - a.x, my = e.clientY - a.y;
+      const x = Math.max(80 - a.r.right, Math.min(innerWidth - 80 - a.r.left, mx)), y = Math.max(-a.r.top, Math.min(innerHeight - 60 - a.r.top, my));
+      caixaDoModal.style.setProperty("--dx", (a.dx + x) + "px"); caixaDoModal.style.setProperty("--dy", (a.dy + y) + "px");
+    });
+    const soltou = () => { arraste = null; topo.classList.remove("movendo"); };
+    topo.addEventListener("pointerup", soltou); topo.addEventListener("pointercancel", soltou);
     $("danca-fechar").onclick = () => fechar(false);
     $("danca-confirma-sim").onclick = () => fechar(true);
     $("danca-confirma-nao").onclick = () => { $("danca-confirma").hidden = true; };

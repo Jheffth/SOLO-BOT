@@ -60,6 +60,7 @@
   C.aoTrocar(nome => { if (nome === "estudio" || nome === "galeria") C.enviar("importar_listar"); });
   if (C.pagina() === "estudio" || C.pagina() === "galeria") C.enviar("importar_listar");
   if (!C.ponteReal && C.demoEstudio) setTimeout(() => C.receptores.importados({ itens: [
-    { nome: "20261202-101500-reel-do-insta.mp4", tipo: "video", url: C.demoEstudio.urls[41], quando: "02/12 10:15", tamanho: 18400000, serve_de_base: true },
+    { nome: "20261202-101500-saveclip-app-reel-do-insta.mp4", tipo: "video", url: C.demoEstudio.urls[41], quando: "02/12 10:15", tamanho: 18400000, serve_de_base: true },
+    { nome: "20261202-093000-saveclip-app-outro-reel.mp4", tipo: "video", url: C.demoEstudio.urls[40], quando: "02/12 09:30", tamanho: 9400000, serve_de_base: true },
     { nome: "20261201-220300-foto-do-celular.jpg", tipo: "imagem", url: C.demoEstudio.urls[38], quando: "01/12 22:03", tamanho: 2400000, serve_de_base: true }] }), 50);
 })();

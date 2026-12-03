@@ -68,12 +68,14 @@ Por enquanto é só para a conta administradora, como o Solo Render no chat.
   botão **Refazer no PC**, que o devolve à fila do ComfyUI deste computador.
 
 **Dançar** — no Estúdio, o botão Dançar abre um modal com dois espaços e o Gerar. Fecha no X, no Esc ou clicando
-fora (pede confirmação se algo já foi escolhido).
+fora (pede confirmação se algo já foi escolhido). A janela se move arrastando o cabeçalho, e o fundo não é desfocado.
 - **Quem dança (foto):** já vem com a foto base atual, se houver. Dá para trocar por uma imagem da Galeria, um
   importado, um arquivo do PC (botão ou arrastar e soltar) ou uma modelo do catálogo (vale a capa dela no Solo
   Models). Corpo inteiro, rosto e mãos bem visíveis. A foto escolhida vale **só para aquela dança**: a foto base e o
   vídeo base do Estúdio não mudam. Sem trocar a foto, vale a foto base e a dancinha vira o vídeo base, como no chat.
-- **Movimento (vídeo):** da Galeria, dos importados, do PC (botão ou arrastar e soltar) ou de um link do Instagram.
+- **Movimento (vídeo):** os vídeos importados do Instagram aparecem em miniaturas (clicar escolhe); também dá para
+  trazer um do PC (botão ou arrastar e soltar) ou colar um link do Instagram. Os outros importados e os vídeos gerados
+  não entram na lista.
   A prévia toca sem som (o botão no canto liga o som) e mostra a duração. O que vem do PC ou do link entra antes nos
   Importados e é escolhido sozinho.
 - **Trecho do vídeo:** dois controles, início e fim, escolhem o pedaço que será usado (por exemplo, só os primeiros
