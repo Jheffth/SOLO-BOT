@@ -108,6 +108,10 @@ def test_custo_estimado_pela_gpu_fria_quente_e_pelo_que_o_app_mediu():
     quente, gpu = contas_nuvem.custo_estimado({"fila_s": 1, "geracao_s": 100, "frio": False}, parede_s=105, ociosa_s=40)
     assert gpu == 140                                        # a geração + a GPU parada desde o pedido anterior
     assert contas_nuvem.custo_estimado({"geracao_s": 100, "frio": False}, ociosa_s=9999)[1] == 220   # no máximo 120 s
+    # o app novo informa a espera dele (60 s); o deploy antigo (sem o campo) esperava 120 s
+    assert contas_nuvem.custo_estimado({"fila_s": 30, "geracao_s": 100, "frio": True, "espera_s": 60})[1] == 190
+    assert contas_nuvem.custo_estimado({"geracao_s": 100, "frio": False, "espera_s": 60}, ociosa_s=9999)[1] == 160
+    assert "ESPERA_FECHAR_S = 60" in (base.RAIZ / "tools" / "solo_render" / "nuvem" / "app.py").read_text(encoding="utf-8")
     medido, _ = contas_nuvem.custo_estimado({"fila_s": 0, "geracao_s": 100, "frio": False, "cpu_s": 0, "ram_gib_s": 0})
     assert medido == pytest.approx(100 * contas_nuvem.PRECO_GPU_S + 100 * 0.125 * contas_nuvem.PRECO_CPU_S)
     erro, gpu = contas_nuvem.custo_estimado(None, parede_s=300)                    # erro ou cancelado: o pior caso

@@ -553,7 +553,7 @@ bot / Camarim ──▶ Solo Bot (VPS): RenderPedido.destino = local | nuvem
     (~205 s por pedido). A última camada dos pacotes tira os dois e reinstala só o de GPU, na versão do PC. O
     `diagnostico` mostra em `onnx` a lista de providers e abre uma sessão de verdade na GPU; se a troca falhar, a
     imagem sobe assim mesmo com o aviso `ONNX_GPU_FALHOU`.
-  - `Executor` (GPU `RTX-PRO-6000`, um pedido por vez, desliga depois de 120 s parado, até 4 h por pedido): sobe o
+  - `Executor` (GPU `RTX-PRO-6000`, um pedido por vez, desliga depois de 60 s parado (120 s até 03/12/2026), até 4 h por pedido): sobe o
     ComfyUI com `--cache-classic` e chama `rodador.py`, que grava as entradas, envia ao `/prompt`, espera e devolve
     **todas** as saídas (vídeo, imagem, prévias e o latente `.safetensors`). Ao fim de cada pedido o rodador manda
     `POST /free` (modelos e cache): o pedido seguinte começa do zero, sem nada guardado do anterior.
@@ -745,17 +745,18 @@ reserva).
 
 Preços da Modal em 02/12/2026: RTX PRO 6000 a US$ 0,000942/s (US$ 3,39/h); CPU a US$ 0,0000131 por núcleo/s; volume
 a US$ 0,09/GiB/mês com 1 TiB grátis (os 116 GB de modelos não custam). O plano Starter dá US$ 30/mês de crédito,
-perto de 8 h 50 min de GPU. A GPU cobra do instante em que liga até 120 s depois do último pedido.
+perto de 8 h 50 min de GPU. A GPU cobra do instante em que liga até 60 s depois do último pedido (120 s até 03/12/2026; a conta principal
+segue com 120 s até o próximo deploy dela).
 
 | Medida | Valor |
 |---|---|
 | ComfyUI subir no contêiner (20 nós) | 22 a 25 s |
 | Diagnóstico completo (ligar a GPU, subir, conferir, desligar) | 49 a 58 s, ~US$ 0,05 |
 | Pedido mínimo pelo endpoint, GPU fria (workflow sem modelo: carrega e salva uma imagem) | 47 s do pedido ao arquivo: 32 s até o ComfyUI estar pronto, 1 s de geração |
-| Custo fixo de um pedido isolado | ~US$ 0,14: os ~30 s do arranque mais os 120 s que a GPU espera antes de desligar |
+| Custo fixo de um pedido isolado | ~US$ 0,08 com a espera de 60 s (era ~US$ 0,14 com 120 s): os ~30 s do arranque mais a espera antes de desligar |
 | Envio dos modelos do PC para o volume | 115,65 GB a ~40 a 50 MB/s |
 
-Pedidos em sequência dividem o custo fixo: a GPU só desliga 120 s depois do último.
+Pedidos em sequência dividem o custo fixo: a GPU só desliga 60 s depois do último.
 
 **CPU e memória também cobram** (relatório de uso da principal, `modal billing report --show-resources`, 02 e 03/12/2026):
 de US$ 27,05 no mês, US$ 19,64 foram de GPU, **US$ 6,85 de memória** e US$ 0,50 de CPU. A memória (US$ 0,008 por
@@ -1070,8 +1071,8 @@ crédito, nada cobrado. A hora em curso ainda podia não estar fechada no relat�
   que já está ligada; a outra só entra quando a primeira esgota.
 - **A trava de crédito** (além do limite de gasto do painel): a cada pedido o agente soma o custo estimado na conta em
   que ele rodou, no livro `contas_nuvem.json` do volume `render-nuvem` (ao lado do `em_andamento.json`; sobrevive ao
-  deploy). A conta: segundos de GPU (a geração; com a GPU fria, mais o arranque e os 120 s que ela espera antes de
-  desligar; com ela quente, o tempo parada desde o pedido anterior) × US$ 3,39/h, mais CPU e memória do contêiner (o
+  deploy). A conta: segundos de GPU (a geração; com a GPU fria, mais o arranque e a espera antes de
+  desligar, que o app informa em `tempos.espera_s` (60 s; sem o campo, um deploy antigo, 120 s); com ela quente, o tempo parada desde o pedido anterior) × US$ 3,39/h, mais CPU e memória do contêiner (o
   que o app mediu no pedido; sem a medida, +50%), mais a fila (0,125 núcleo). Erro ou cancelamento: o pior caso, o
   tempo de parede inteiro com a GPU ligada. Os preços estão em `contas_nuvem.py`.
 - **Ao chegar no teto**, a conta fica "esgotada" até o dia 1º do mês seguinte (UTC) e os pedidos novos vão para a
@@ -1101,11 +1102,13 @@ sem pedido custou US$ 0,0069 (0,125 núcleo de CPU e a memória), ~US$ 0,17/dia,
 da nuvem só fala com a Modal quando há pedido (ou uma retomada); se a nuvem não responde, o pedido volta à fila sem
 contar tentativa (`/devolver`). No PC nada muda.
 
-**Propostas de economia (03/12/2026, não aplicadas; esperam o ok do Arquiteto).** Valores de hoje, nas duas contas:
-nenhum `min_containers` nem `buffer_containers` (0, o padrão), `Executor` com `scaledown_window` de 120 s, `web` com
+**Propostas de economia (03/12/2026).** A 1 foi aplicada no mesmo dia (ok do Arquiteto); as outras esperam. Valores
+antes dela, nas duas contas: nenhum `min_containers` nem `buffer_containers` (0, o padrão), `Executor` com
+`scaledown_window` de 120 s, `web` com
 300 s (só CPU, 0,125 núcleo e a memória padrão), `baixar_do_hf` e `conferir_imagem` com o padrão da Modal (60 s).
 
-1. **`scaledown_window` do Executor de 120 s para 60 s.** Cada sessão de GPU termina com essa espera: 120 s custam
+1. **Aplicada: `scaledown_window` do Executor de 120 s para 60 s** (`ESPERA_FECHAR_S` no `app.py`; publicada na
+   reserva em 03/12/2026, a principal muda no próximo deploy dela). Cada sessão de GPU termina com essa espera: 120 s custam
    ~US$ 0,115 (GPU + memória parada). O arranque frio custa a mais 45 s (`video_ref`), 65 s (`danca`), 96 s
    (`danca_nuvem`) ou 48 s (`danca2`) de GPU, US$ 0,04 a 0,09, e ~25 a 35 s de espera. Com 60 s: economiza ~US$ 0,057
    em todo pedido isolado (o uso pelo Camarim, em que se vê o vídeo antes de pedir o próximo, quase sempre passa de

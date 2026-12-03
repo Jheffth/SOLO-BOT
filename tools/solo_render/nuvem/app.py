@@ -31,7 +31,10 @@ REGIAO = None
 COMFY = "/opt/ComfyUI"
 PASTA_SAIDAS = "/saidas"
 DICIONARIO = "solo-render-tarefas"
-ESPERA_FECHAR_S = 120                      # a GPU desliga depois de 2 min sem pedido
+# A GPU desliga depois de 1 min sem pedido (era 2 min até 03/12/2026). Pedidos em fila chegam antes disso; no uso pelo
+# Camarim, em que se vê o vídeo antes do próximo, o intervalo passa de 2 min e a espera era paga à toa (RENDER.md,
+# "Propostas de economia").
+ESPERA_FECHAR_S = 60
 LIMITE_PEDIDO_S = 4 * 3600                 # um vídeo longo cabe com folga
 # Nós do PC que não vão para a nuvem: o Manager fala com a internet ao subir e pode trocar pacotes sozinho.
 FORA_DA_NUVEM = {"ComfyUI-Manager"}
@@ -235,7 +238,8 @@ class Executor:
         finally:
             parar.set()
         r["tempos"] = {"arranque_comfy_s": self.arranque_s if frio else 0, "geracao_s": r.pop("segundos"), "frio": frio,
-                       "vram_pico_gb": round(pico[0] / 1024, 1), "regiao": os.environ.get("MODAL_REGION", "")}
+                       "vram_pico_gb": round(pico[0] / 1024, 1), "regiao": os.environ.get("MODAL_REGION", ""),
+                       "espera_s": ESPERA_FECHAR_S}      # quanto a GPU fica ligada depois (a estimativa de gasto usa)
         if uso["cpu_s"] is not None:
             r["tempos"].update(cpu_s=round(uso["cpu_s"], 1), ram_gib_s=round(uso["ram_gib_s"], 1),
                                ram_pico_gb=round(uso["ram_pico"] / 1024 ** 3, 1))

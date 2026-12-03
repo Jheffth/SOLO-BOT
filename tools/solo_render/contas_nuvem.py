@@ -36,7 +36,9 @@ PRECO_RAM_S = 0.008 / 3600          # por GiB
 # CPU e memória do contêiner da GPU, por cima da GPU, quando o app da nuvem não mede (deploy antigo). No relatório da
 # conta principal em dezembro de 2026: +38% no mês e +50% no dia 03/12 (a memória pesa nas variantes grandes).
 FATOR_SEM_MEDIDA = 1.5
-ESPERA_GPU_S = 120                  # scaledown_window do Executor (nuvem/app.py): a GPU segue cobrando depois do pedido
+# scaledown_window do Executor (nuvem/app.py): a GPU segue cobrando depois do pedido. O app informa o dele em
+# tempos.espera_s (60 s desde 03/12/2026); um deploy de antes não informa e esperava 120 s.
+ESPERA_GPU_S = 120
 NUCLEOS_WEB = 0.125                 # o contêiner da fila (padrão da Modal)
 TAREFAS_LEMBRADAS = 300
 MESES_GUARDADOS = 3
@@ -75,12 +77,13 @@ def custo_estimado(tempos: dict = None, parede_s: float = None, ociosa_s: float 
     CPU e memória do contêiner da GPU: pelo que o app mediu na geração (`cpu_s`, `ram_gib_s`); sem medida,
     FATOR_SEM_MEDIDA. A fila (web) soma o tempo de parede com 0,125 núcleo."""
     tempos = tempos or {}
+    espera = float(tempos.get("espera_s") or ESPERA_GPU_S)
     if tempos.get("geracao_s") is not None:
         geracao = float(tempos.get("geracao_s") or 0)
         if tempos.get("frio"):
-            gpu_s = float(tempos.get("fila_s") or 0) + geracao + ESPERA_GPU_S
+            gpu_s = float(tempos.get("fila_s") or 0) + geracao + espera
         else:
-            gpu_s = geracao + max(0.0, min(float(ociosa_s or 0), ESPERA_GPU_S))
+            gpu_s = geracao + max(0.0, min(float(ociosa_s or 0), espera))
         fator = FATOR_SEM_MEDIDA
         if tempos.get("ram_gib_s") is not None and tempos.get("cpu_s") is not None and geracao > 0:
             extra = float(tempos["ram_gib_s"]) * PRECO_RAM_S + float(tempos["cpu_s"]) * PRECO_CPU_S
