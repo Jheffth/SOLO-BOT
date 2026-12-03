@@ -21,7 +21,8 @@
 
   // ── Ponte ──────────────────────────────────────────────────
   function enviar(acao, dados) {
-    const msg = Object.assign({ acao: acao }, dados || {});
+    // a ação vai por último: um campo "acao" nos dados não pode trocar o nome da mensagem (o C# a descartaria calado)
+    const msg = Object.assign({}, dados || {}, { acao: acao });
     if (ponteReal) window.chrome.webview.postMessage(msg);
     else demo.acao(msg);
   }

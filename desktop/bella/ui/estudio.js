@@ -648,7 +648,8 @@
       C.enviar("estudio_danca", { video: selVideo.value, foto: eModelo ? "" : f, modelo: eModelo ? f.slice(7) : "", midia: daModelo ? daModelo.id : "",
         recortar: r.recortar, ini: r.ini, fim: r.fim,
         duracao: Math.max(1, Math.min(limite(), Math.ceil(r.usa - 0.05))), destino: soNuvem() ? "nuvem" : onde.paraEnviar(),
-        acao: acao.comando || "danca", cenario: acao.pede && acao.pede.cenario ? cenario.campo.value.trim() : "" });
+        // "versao", e não "acao": esse é o nome da própria mensagem, e um campo igual a trocaria por "danca2" no caminho
+        versao: acao.comando || "danca", cenario: acao.pede && acao.pede.cenario ? cenario.campo.value.trim() : "" });
     };
     onde.aoMudar(() => desenhar());
     return { abrir: abrir, aberto: () => !modal.hidden, desenhar: desenhar, chegaram: chegaram, galeria: chegouGaleria, foto: chegouFoto,

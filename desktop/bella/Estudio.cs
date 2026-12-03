@@ -349,7 +349,7 @@ namespace Bella {
                         break;
                     case "estudio_ref_escolher": EscolherReferencia(Vista.Texto(d,"tipo")); break;
                     case "estudio_danca": await Dancar(Vista.Texto(d,"video") ?? Vista.Texto(d,"origem"),Vista.Texto(d,"foto"),Vista.Texto(d,"modelo"),
-                        Vista.Logico(d,"recortar")==true,NumeroDe(d,"ini"),NumeroDe(d,"fim"),Vista.Inteiro(d,"duracao"),destino,Vista.Texto(d,"acao"),Vista.Texto(d,"cenario"),Vista.Texto(d,"midia")); break;
+                        Vista.Logico(d,"recortar")==true,NumeroDe(d,"ini"),NumeroDe(d,"fim"),Vista.Inteiro(d,"duracao"),destino,Vista.Texto(d,"versao"),Vista.Texto(d,"cenario"),Vista.Texto(d,"midia")); break;
                     case "estudio_modelo_galeria": await GaleriaDaModelo(Vista.Texto(d,"modelo")); break;
                     case "estudio_modelo_foto": await FotoDaModelo(Vista.Texto(d,"modelo"),Vista.Texto(d,"id")); break;
                     case "estudio_workflow": {
