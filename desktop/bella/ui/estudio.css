@@ -81,6 +81,11 @@
 .danca-nome { flex: 1; min-width: 0; }
 .danca-topo h3 { font: 650 20px/1.15 var(--fonte-titulo); letter-spacing: .005em; }
 .danca-topo p { font-size: 12.5px; color: var(--suave); margin-top: 3px; }
+/* Dança V1 (Wan Animate) ou Dança V2 (Wan Animate 2): a escolha fica dentro do modal */
+.danca-versao { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; border-radius: 14px; background: rgba(0,0,0,.22); border: 1px solid var(--linha); }
+.danca-versao .seg button { padding: 6px 15px; font-weight: 600; white-space: nowrap; }
+.danca-versao .seg button[aria-checked="true"] { background: rgba(232,194,122,.16); color: var(--dourado); box-shadow: 0 0 0 1px rgba(232,194,122,.38) inset; }
+.danca-versao small { flex: 1; min-width: 200px; font-size: 12.5px; line-height: 1.45; color: var(--suave); }
 
 .danca-lados { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 6px; align-items: start; }
 .danca-lado { min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 9px; padding: 4px 6px; }

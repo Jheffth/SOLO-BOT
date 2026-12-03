@@ -432,7 +432,7 @@
     }
     function desenhar() {
       if (modal.hidden || !acao) return;
-      travar();
+      versoes(); travar();
       const lf = fotos(), lv = videos();
       encher(selFoto, lf, lf.length && lf[0][0] === "" ? null : "Escolha a foto…");
       encher(selVideo, lv, "Escolha o vídeo…"); tira(lv);
@@ -481,15 +481,41 @@
       video.pause(); video.removeAttribute("src"); video.dataset.de = ""; video.load();
       modal.hidden = true; acao = null; mexeu = false; $("danca-confirma").hidden = true; erro("");
     }
-    function abrir(a) {
-      acao = a; enviando = false; mexeu = false; esperaDoPc = null; dur = 0; somLigado = false; trazidos = new Set();
-      caixaDoModal.style.removeProperty("--dx"); caixaDoModal.style.removeProperty("--dy"); $("danca-video-tira").dataset.chave = "";
-      const comCenario = !!(a.pede && a.pede.cenario), sub = modal.querySelector(".danca-topo p");
+    // Dança V1 (Wan Animate, o Dançar de sempre) ou Dança V2 (Wan Animate 2): as duas ações do servidor abrem este mesmo
+    // modal, e a escolha fica aqui dentro. Trocar de versão mantém a foto, o vídeo e o trecho já escolhidos.
+    const VERSOES = { danca: ["Dança V1", "Wan Animate: mantém o fundo da foto. Roda no PC ou na nuvem."],
+                      danca2: ["Dança V2", "Wan Animate 2: lê o movimento direto do vídeo; o cenário vem do texto. Só na nuvem."] };
+    const dancas = () => (acoes || []).filter(x => x.como === "danca");
+    function versoes() {
+      const lista = dancas(), seg = $("danca-versao-seg"), chave = lista.map(x => x.id).join(",");
+      $("danca-versao").hidden = lista.length < 2;
+      if (seg.dataset.chave !== chave) {
+        seg.dataset.chave = chave; seg.replaceChildren();
+        lista.forEach((x, i) => {
+          const v = VERSOES[x.id] || ["Dança V" + (i + 1), x.descricao || x.nome], b = el("button", null, v[0]);
+          b.type = "button"; b.setAttribute("role", "radio"); b.dataset.versao = x.id; b.title = v[1];
+          b.onclick = () => { const nova = dancas().find(y => y.id === x.id); if (!nova || enviando || (acao && nova.id === acao.id)) return; acao = nova; mexeu = true; aplicar(); desenhar(); };
+          seg.appendChild(b);
+        });
+      }
+      seg.querySelectorAll("button").forEach(b => { b.setAttribute("aria-checked", String(!!acao && b.dataset.versao === acao.id)); b.disabled = enviando; });
+      const atual = acao && (VERSOES[acao.id] || [null, acao.descricao]); $("danca-versao-dica").textContent = (atual && atual[1]) || "";
+    }
+    // o que muda de uma versão para a outra: o título, o campo Cenário, a trava do seletor PC/Nuvem e o limite do trecho
+    function aplicar() {
+      const a = acao, comCenario = !!(a.pede && a.pede.cenario), sub = modal.querySelector(".danca-topo p");
       $("danca-titulo").textContent = a.nome || "Dançar";
       if (sub) sub.textContent = comCenario ? "A pessoa da foto repete o movimento do vídeo, lido direto pelo Wan Animate 2. O fundo vem do cenário escrito, não da foto."
         : "A pessoa da foto repete o movimento do vídeo.";
-      cenario.caixa.style.display = comCenario ? "flex" : "none"; cenario.campo.value = "";
+      cenario.caixa.style.display = comCenario ? "flex" : "none";
       if (segOnde) segOnde.querySelectorAll("button").forEach(b => b.setAttribute("aria-checked", String(b.dataset.destino === onde.valor())));
+      const max = limite(), i = $("danca-ini"), f = $("danca-fim");              // o trecho já escolhido cabe no limite da versão nova
+      if (dur > 0 && Number(f.value) - Number(i.value) > max) f.value = (Number(i.value) + max).toFixed(1);
+    }
+    function abrir(a) {
+      acao = a; enviando = false; mexeu = false; esperaDoPc = null; dur = 0; somLigado = false; trazidos = new Set();
+      caixaDoModal.style.removeProperty("--dx"); caixaDoModal.style.removeProperty("--dy"); $("danca-video-tira").dataset.chave = "";
+      cenario.campo.value = ""; aplicar();
       selFoto.dataset.chave = selVideo.dataset.chave = ""; selFoto.replaceChildren(); selVideo.replaceChildren();
       $("danca-ini").value = 0; $("danca-fim").value = limite(); $("danca-confirma").hidden = true; erro("");
       conhecidos = new Set(importados().map(i => i.nome));
