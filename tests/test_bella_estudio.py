@@ -628,7 +628,7 @@ def test_dancar_cria_o_mesmo_pedido_do_chat_e_troca_o_workflow_na_nuvem(admin):
 def test_acoes_saem_dos_manifestos_do_repositorio(admin):
     c, h, cid = admin
     acoes = {a["id"]: a for a in c.get("/api/bella/estudio/acoes", headers=h).json()["acoes"]}
-    assert list(acoes) == ["animafoto", "estender", "continuar", "corte", "fotoedit", "addperson", "danca"]      # a ordem dos botões
+    assert list(acoes) == ["animafoto", "estender", "continuar", "corte", "fotoedit", "addperson", "danca", "danca2"]      # a ordem dos botões
     assert not [a for a in acoes if a.startswith("wf:")]                      # nada de variante nem de etapa interna
     video = fila_render.EDICOES["animafoto"][0]
     assert acoes["animafoto"]["workflow"] == video and acoes["continuar"]["workflow"] == video
@@ -644,6 +644,14 @@ def test_acoes_saem_dos_manifestos_do_repositorio(admin):
     assert danca["duracao"] == {"min": 1, "max": 30, "padrao": 15}
     assert danca["estimado_s"] == {"local": 1200, "nuvem": 150} and danca["por_segundo"]["nuvem"] == {"fixo": 60, "cada": 25}
     assert acoes["fotoedit"]["estimado_s"]["local"] == 170 and acoes["fotoedit"]["estimado_s"]["nuvem"] is None
+    assert danca["so_nuvem"] is False and danca["so_nuvem_dica"] == "" and "cenario" not in danca["pede"]
+    # o Dançar (Animate 2) usa o mesmo modal (como "danca"), pede o cenário e só roda na nuvem
+    danca2 = acoes["danca2"]
+    assert (danca2["como"], danca2["workflow"], danca2["nome"], danca2["icone"]) == ("danca", "danca2", "Dançar (Animate 2)", "danca")
+    assert danca2["pede"] == {"base": "foto", "video": True, "foto": False, "texto": "nao", "cenario": True, "duracao": True}
+    assert danca2["so_nuvem"] is True and danca2["so_nuvem_dica"] == "O Dançar com Animate 2 roda só na nuvem."
+    assert danca2["duracao"] == {"min": 1, "max": 30, "padrao": 30} and danca2["por_segundo"] == {"nuvem": {"fixo": 60, "cada": 90}}
+    assert danca2["estimado_s"] == {"local": None, "nuvem": 500}
     # com histórico, a estimativa é a média do que a conta já gerou naquele destino
     _pronto(cid, comando="fotoedit", segundos=40, destino="nuvem")
     _pronto(cid, comando="fotoedit", segundos=60, destino="nuvem")
@@ -813,3 +821,52 @@ def test_acao_dancar_traz_o_custo_da_nuvem(admin):
     c, h, cid = admin
     danca = next(a for a in c.get("/api/bella/estudio/acoes", headers=h).json()["acoes"] if a["id"] == "danca")
     assert danca["custo"]["nuvem"]["por_s"] > 0 and danca["custo"]["nuvem"]["espera"] > 0 and danca["duracao"]["max"] == fila_render.DANCA_MAX_S
+
+
+# ── Dançar com Animate 2: o mesmo modal, com cenário, sempre na nuvem ──
+def test_danca2_pelo_camarim_vai_para_a_nuvem_com_o_cenario(admin, monkeypatch):
+    c, h, cid = admin
+    from nucleo import grok
+    vistos = []
+    texto = "Character Description: adult woman with curly hair\nBackground description: a neon studio"
+    monkeypatch.setattr(grok, "gerar", lambda instrucao, entrada, **k: vistos.append(entrada) or texto)
+    foto = _pronto(cid, comando="modelo", workflow="modelo")
+    hv = {**h, "Content-Type": "video/mp4", "X-Bella-Descricao": quote("num estúdio com luz neon")}
+    # o seletor da tela fica travado em Nuvem; mesmo que chegasse "local", o pedido iria para a nuvem (com o aviso)
+    r = c.post("/api/bella/estudio/danca?acao=danca2&duracao=8&destino=local", content=MP4, headers=hv).json()
+    assert r["ok"] and r["pedido"]["comando"] == "danca2" and r["pedido"]["destino"] == "nuvem" and r["pedido"]["so_nuvem"] is True
+    assert r["pedido"]["duracao"] == 8 and r["pedido"]["foto_id"] == foto and "roda só na nuvem" in r["texto"]
+    assert vistos == ["USER SCENE (Portuguese): num estúdio com luz neon"]
+    db = SessionLocal()
+    p = db.get(RenderPedido, r["pedido"]["id"])
+    assert (p.workflow, p.positivo, p.canal) == ("danca2", texto, "bella")
+    db.close()
+    # sem cenário e com a foto escolhida só para esta dança
+    outra = c.post("/api/bella/estudio/danca/foto", content=JPEG, headers={**h, "Content-Type": "image/jpeg"}).json()["id"]
+    r2 = c.post(f"/api/bella/estudio/danca?acao=danca2&destino=nuvem&foto={outra}", content=MP4, headers={**h, "Content-Type": "video/mp4"}).json()
+    assert r2["ok"] and r2["pedido"]["foto_id"] == outra and "roda só na nuvem" not in r2["texto"] and vistos[-1].startswith("USER SCENE: none")
+    # o Dançar comum continua como era, e uma ação desconhecida é recusada
+    r3 = c.post("/api/bella/estudio/danca", content=MP4, headers={**h, "Content-Type": "video/mp4"}).json()
+    assert r3["ok"] and r3["pedido"]["comando"] == "danca" and r3["pedido"]["so_nuvem"] is False
+    assert c.post("/api/bella/estudio/danca?acao=danca3", content=MP4, headers={**h, "Content-Type": "video/mp4"}).status_code == 422
+
+
+def test_refazer_no_pc_um_danca2_so_com_o_animate1(admin, monkeypatch):
+    c, h, cid = admin
+    from nucleo import grok
+    monkeypatch.setattr(grok, "gerar", lambda *a, **k: "Character Description: adult woman\nBackground description: a studio")
+    foto = _pronto(cid, comando="modelo", workflow="modelo")
+    pid = c.post("/api/bella/estudio/danca?acao=danca2", content=MP4, headers={**h, "Content-Type": "video/mp4"}).json()["pedido"]["id"]
+    db = SessionLocal()
+    p = db.get(RenderPedido, pid)
+    p.status, p.erro = "erro", "a nuvem (Modal) recusou o pedido"
+    db.commit()
+    db.close()
+    # "Refazer no PC" puro é recusado, com a explicação
+    r = c.post("/api/bella/estudio/refazer", json={"id": pid, "destino": "local"}, headers=h).json()
+    assert r["ok"] is False and "roda só na nuvem" in r["texto"] and "Animate 1" in r["texto"]
+    assert _destino_de(pid) == ("nuvem", "danca2")
+    # com animate1, o pedido volta para a fila do PC como um Dançar comum, com a mesma foto
+    r = c.post("/api/bella/estudio/refazer", json={"id": pid, "destino": "local", "animate1": True}, headers=h).json()
+    assert r["ok"] is True and r["pedido"]["comando"] == "danca" and r["pedido"]["destino"] == "local" and r["pedido"]["foto_id"] == foto
+    assert r["pedido"]["so_nuvem"] is False and "Animate 1" in r["texto"]

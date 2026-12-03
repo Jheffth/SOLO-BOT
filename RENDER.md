@@ -800,6 +800,59 @@ com a GPU fria e 160 s no total, ~US$ 0,13 de GPU mais ~US$ 0,11 de espera.
   porque o `PurgeVRAM V2` (366) é nó de saída. São ~15 s com a GPU quente e ~35 s com ela fria, também no PC. O
   workflow `danca` não foi alterado.
 
+### Dançar com Animate 2 (`danca2`, só na nuvem) (02/12/2026)
+
+O `/danca` usa o Wan Animate 1, que transforma a dançarina do vídeo em esqueleto de pose. O **Wan Animate 2** lê o
+vídeo de referência direto e tem suporte nativo no ComfyUI 0.46.0 (nós `WanAnimate2ToVideo` e `WanAnimate2Cache`). Ele
+entra **ao lado** do `/danca`: nada mudou em `danca`, `danca_nuvem` nem no comando atual. Detalhes do workflow, dos
+modelos e da licença (Apache 2.0): `tools/solo_render/workflows/danca2/INFO.md`.
+
+- **Só na nuvem.** O manifesto traz `"so_nuvem": true` (`fila_render.so_nuvem`). Todo pedido de `danca2` vai para a
+  nuvem, mesmo com o padrão da conta em `local` ou com `local` no texto; nesse caso a resposta avisa: "O Dançar com
+  Animate 2 roda só na nuvem." O modelo (30,5 GB, bf16) só existe no volume da Modal: nada dele foi para o PC.
+- **Bot:** vídeo com a legenda `/danca2 [8s] [cenário]`. A foto é a base atual (ou a capa da modelo selecionada).
+- **O fundo vem do texto**, no formato `Character Description: ...` + `Background description: ...`. A IA do
+  `/continuar` escreve as duas linhas vendo a foto (`fila_render.criar_texto_danca2`): o cenário pedido ou, sem
+  pedido, o lugar da própria foto. O filtro de sempre vale antes de enfileirar (termos de menor no pedido e no texto
+  da IA; a IA responde `RECUSA:` se a foto mostra um menor ou uma pessoa real ou famosa). Por isso a foto é escolhida
+  **na hora do pedido**, e não quando o agente o pega.
+- **`/render local N`** num `danca2` é recusado, com a oferta: **`/render danca N`** refaz o mesmo pedido com o
+  `/danca` (Animate 1) no PC, com a mesma foto e o mesmo vídeo. É também o que o aviso de erro oferece quando o
+  crédito acaba ou a Modal falha (o pedido fica guardado em `erro`; as referências de um pedido com erro deixaram de
+  ser apagadas pela faxina enquanto ele não vence).
+- **Camarim:** a ação "Dançar (Animate 2)" vem de `GET /estudio/acoes` (bloco `acoes` do manifesto) e abre o mesmo
+  modal do Dançar, com o campo opcional "Cenário" (`pede.cenario`) e o seletor PC/Nuvem travado em Nuvem
+  (`so_nuvem` e `so_nuvem_dica` na ação). A tela manda `POST /estudio/danca?acao=danca2` com o cenário em
+  `X-Bella-Descricao`. Num pedido com erro, o botão vira "Refazer no PC com o Dançar comum"
+  (`POST /estudio/refazer` com `animate1: true`); cada item traz `so_nuvem`.
+
+**Teste comparativo na nuvem** (mesma foto, a capa da modelo selecionada; mesmo vídeo de 5 s; seed 42). Os vídeos
+estão em `%LOCALAPPDATA%\Solo\Render\testes`: `comparativo_a_animate1.mp4`, `comparativo_b_animate2.mp4` e
+`comparativo_lado_a_lado.mp4` (a | b, com o som), mais a folha de quadros `comparativo_folha.jpg`.
+
+| | a) `danca_nuvem` (Animate 1) | b) `danca2` (Animate 2) |
+|---|---|---|
+| Saída | 544x960, 30 qps, 153 quadros | 720x1280, 24 qps (os do vídeo), 120 quadros |
+| Arranque (fila + ComfyUI) | 1,6 s (GPU já ligada) | 26,4 s com a GPU fria; 1,8 s quente |
+| Geração | 90,4 s | 472,4 s fria; 449,4 s quente |
+| Custo (segundos de GPU × US$ 0,000942) | ~US$ 0,09 | ~US$ 0,47 fria; ~US$ 0,42 quente |
+| Por segundo de vídeo | ~18 s | ~90 s: 30 s de dança levam uns 45 min e ~US$ 2,60 |
+
+O que se vê nos quadros (a foto é da cintura para cima; o vídeo de referência é de corpo inteiro, numa rua de néon):
+
+- **Rosto e roupa:** o Animate 2 é muito melhor. Rosto, óculos, cabelo e os detalhes da roupa ficam nítidos e iguais
+  aos da foto do começo ao fim. No Animate 1 a pessoa sai pequena e o rosto fica borrado, sem identidade.
+- **Enquadramento:** o Animate 2 **manteve o enquadramento da foto** (cintura para cima), então as pernas não
+  aparecem e a coreografia só se lê nos braços e no tronco. O Animate 1 recriou o corpo inteiro e segue a coreografia
+  completa (abertura de braços, passo lateral), com borrão de movimento. O template pede foto e vídeo no mesmo
+  enquadramento; com uma foto de corpo inteiro a comparação seria mais justa para o Animate 2 (não testado).
+- **Mãos e giros:** no Animate 2 o giro de lado sai limpo; as mãos quase não aparecem nesse enquadramento (uma delas
+  sai borrada na borda). No Animate 1 mãos e pés existem, mas pequenos e pouco definidos.
+- **Fundo:** pedi "estúdio com luz neon". O Animate 2 **não trocou o cenário**: o quarto da foto continuou, só com um
+  néon rosa acrescentado na parede. O fundo seguiu o texto pela metade. O Animate 1 mantém o quarto da foto, como
+  sempre.
+- **Mesma seed:** duas rodadas do Animate 2 não saem idênticas (diferença média de 2,9 em 255); no Animate 1 saem.
+
 ### Quando o crédito acaba (ou a Modal falha)
 
 O limite de gasto da conta é US$ 0: acabou o crédito, a Modal para de aceitar carga. O pedido **não se perde**:

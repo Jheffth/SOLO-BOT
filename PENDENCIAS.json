@@ -445,6 +445,16 @@
       "responsavel": "Claude Code",
       "status": "feito",
       "resultado": "01/12/2026: workflow video_ref_latente (H3 Motion Context v0.8.0, turbo, sem Join Match; ver workflows/video_ref_latente/INFO.md) EM PRODUÇÃO (RENDER_VIDEO_WORKFLOW=video_ref_latente na VPS). Bancada 6×6 s: nitidez +41% do 1º ao 6º trecho (PNG: −23%), ArcFace igual, 183 s/trecho (PNG 145 s). Pedidos reais #182–#186: #182 e #184 partiram do PNG (base sem latente) e salvaram clip_<n>; #185 e #186 'continua do latente do pedido #184/#185', 190 s cada, 136 quadros entregues. Emendas no vídeo final (diferença média último→1º quadro): PNG 4,2–4,9; latente 11,6 e 9,9 numa cena de movimento rápido (vizinhos 6–7, até 8,3 dentro do trecho), sem degrau de brilho/saturação e sem corte visível nos quadros; vale acompanhar em cenas calmas. Pendente: limpeza dos latentes antigos em ComfyUI/output/solo_render_latente (~8 MB por pedido)."
+    },
+    {
+      "id": 45,
+      "grupo": "Solo Render na nuvem",
+      "titulo": "Dançar com o Wan Animate 2 (danca2, versão estúdio, só na nuvem)",
+      "descricao": "O Animate 2 lê o vídeo de referência direto (sem esqueleto de pose) e o fundo vem do texto. Entra ao lado do /danca (Animate 1), que não mudou: workflow danca2 (template oficial base, modelo bf16, 720x1280, loop automático), comando /danca2, ação Dançar (Animate 2) no Camarim com o campo Cenário e o seletor travado em Nuvem. Detalhes: RENDER.md, seção Dançar com Animate 2, e tools/solo_render/workflows/danca2/INFO.md.",
+      "responsavel": "Claude Code",
+      "status": "aguardando",
+      "resultado": "Feito em 02/12/2026 (branch danca2): modelos baixados do Hugging Face direto para o volume (wan_animate_2_bf16 30,5 GB, umt5_xxl_fp8_e4m3fn_scaled 6,3 GB, Wan2_1_VAE_bf16 0,24 GB; Apache 2.0); workflow, manifesto (so_nuvem) e INFO; pedido sempre na nuvem, /render local N recusado, /render danca N refaz com o Animate 1 no PC; texto estruturado pela IA do /continuar com o filtro de conteúdo; /danca2 no bot e Dançar (Animate 2) no Camarim; testes automatizados. Teste real na nuvem com a mesma foto e o mesmo vídeo de 5 s: Animate 1 em 90 s (~US$ 0,09), Animate 2 em 449 s (~US$ 0,42), com rosto e roupa muito melhores, mas no enquadramento da foto e com o fundo da foto só em parte trocado pelo texto.",
+      "falta": "Push, deploy e um pedido de ponta a ponta pelo bot e pelo Camarim; repetir o comparativo com uma foto de corpo inteiro; decidir se vale uma opção 480p (cerca de 3x mais rápida) para prévias; SeedVR2 no final e SCAIL-2 para dança em dupla."
     }
   ],
   "descartados": [
