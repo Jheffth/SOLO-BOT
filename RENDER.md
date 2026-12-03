@@ -836,7 +836,7 @@ modelos e da licença (Apache 2.0): `tools/solo_render/workflows/danca2/INFO.md`
 - **Camarim:** a ação "Dançar (Animate 2)" vem de `GET /estudio/acoes` (bloco `acoes` do manifesto) e abre o mesmo
   modal do Dançar, com o campo opcional "Cenário" (`pede.cenario`) e o seletor PC/Nuvem travado em Nuvem
   (`so_nuvem` e `so_nuvem_dica` na ação). A tela manda `POST /estudio/danca?acao=danca2` com o cenário em
-  `X-Bella-Descricao`. Num pedido com erro, o botão vira "Refazer no PC com o Dançar comum"
+  `X-Bella-Descricao`. Num pedido com erro, o botão Refazer refaz no PC com o Dançar comum
   (`POST /estudio/refazer` com `animate1: true`); cada item traz `so_nuvem`.
 
 **Teste comparativo na nuvem** (mesma foto, a capa da modelo selecionada; mesmo vídeo de 5 s; seed 42). Os vídeos
