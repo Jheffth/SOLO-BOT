@@ -182,6 +182,11 @@ namespace Bella {
                 p.imagens.Add(new ImagemDeEspaco { trilha=0, a=2, arquivo=guardada }); projetos.Salvar(p);
                 Check(guardada=="imagem1.jpg" && File.Exists(Path.Combine(projetos.Pasta(p.id),guardada)) && projetos.Ler(p.id).imagens.Count==1 && projetos.AdicionarImagem(p,new byte[] { 1 })=="imagem2.jpg","imagem carregada num espaco fica guardada no projeto");
                 p.imagens[0].arquivo=@"..\fora.jpg"; Check(Recusa(()=>projetos.Salvar(p)),"imagem do projeto so pode ser um arquivo dele"); p.imagens.Clear();
+                // quadros capturados para o Juntar casal: ficam no projeto, no máximo dois, e só com arquivos dele
+                p.capturas.Add(guardada); p.capturas.Add("imagem2.jpg"); projetos.Salvar(p);
+                Check(projetos.Ler(p.id).capturas.Count==2 && Editor.MaxCapturas==2,"os dois quadros capturados ficam guardados no projeto");
+                var semQuadros=new ProjetoEdicao { capturas=null }; Check(Edicao.Atualizar(semQuadros).capturas!=null,"projeto antigo, sem quadros capturados, abre normalmente");
+                p.capturas[0]=@"..\fora.jpg"; Check(Recusa(()=>projetos.Salvar(p)),"quadro capturado so pode ser um arquivo do projeto"); p.capturas.Clear();
                 p.imagem[0].arquivo=@"..\fora.mp4"; Check(Recusa(()=>projetos.Salvar(p)),"projeto so referencia as proprias fontes");
 
                 // ── Render de verdade com o FFmpeg do pacote: um vídeo de teste de 3 s, cortado e exportado ──

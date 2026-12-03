@@ -1,0 +1,170 @@
+{
+  "1": {
+    "inputs": {
+      "unet_name": "qwen_image_2.1_bf16.safetensors",
+      "weight_dtype": "default"
+    },
+    "class_type": "UNETLoader",
+    "_meta": {
+      "title": "1) Modelo Qwen-Image 2.1",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.0"
+    }
+  },
+  "4": {
+    "inputs": {
+      "device": "auto",
+      "dtype": "default",
+      "model": [
+        "1",
+        0
+      ]
+    },
+    "class_type": "QwenImage21Cache",
+    "_meta": {
+      "title": "Qwen Image 2.1 Cache",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.0"
+    }
+  },
+  "5": {
+    "inputs": {
+      "clip_name": "qwen3vl_8b_int8_convrot.safetensors",
+      "type": "qwen_image",
+      "device": "default"
+    },
+    "class_type": "CLIPLoader",
+    "_meta": {
+      "title": "Encoder de texto (Qwen3-VL 8B)",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.0"
+    }
+  },
+  "6": {
+    "inputs": {
+      "vae_name": "qwen_image_2.1_vae_bf16.safetensors"
+    },
+    "class_type": "VAELoader",
+    "_meta": {
+      "title": "VAE Qwen-Image 2.1",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.0"
+    }
+  },
+  "7": {
+    "inputs": {
+      "image": "__IMAGEM__"
+    },
+    "class_type": "LoadImage",
+    "_meta": {
+      "title": "PESSOA 1 (Picture 1, campo imagem): define o formato da foto",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.0"
+    }
+  },
+  "8": {
+    "inputs": {
+      "image": "__REF1__"
+    },
+    "class_type": "LoadImage",
+    "_meta": {
+      "title": "PESSOA 2 (Picture 2, campo ref1)",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.0"
+    }
+  },
+  "9": {
+    "inputs": {
+      "prompt": "__POSITIVO__",
+      "negative_prompt": "__NEGATIVO__",
+      "resolution": 1024,
+      "clip": [
+        "5",
+        0
+      ],
+      "images.image_1": [
+        "7",
+        0
+      ],
+      "images.image_2": [
+        "8",
+        0
+      ],
+      "vae": [
+        "6",
+        0
+      ]
+    },
+    "class_type": "TextEncodeQwenImage21",
+    "_meta": {
+      "title": "Prompt + 2 pessoas",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.0"
+    }
+  },
+  "10": {
+    "inputs": {
+      "seed": 123456789,
+      "steps": 25,
+      "cfg": 1.0,
+      "sampler_name": "euler",
+      "scheduler": "simple",
+      "denoise": 1.0,
+      "model": [
+        "4",
+        0
+      ],
+      "positive": [
+        "9",
+        0
+      ],
+      "negative": [
+        "9",
+        1
+      ],
+      "latent_image": [
+        "9",
+        2
+      ]
+    },
+    "class_type": "KSampler",
+    "_meta": {
+      "title": "KSampler",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.0"
+    }
+  },
+  "11": {
+    "inputs": {
+      "samples": [
+        "10",
+        0
+      ],
+      "vae": [
+        "6",
+        0
+      ]
+    },
+    "class_type": "VAEDecode",
+    "_meta": {
+      "title": "VAE Decode",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.0"
+    }
+  },
+  "12": {
+    "inputs": {
+      "filename_prefix": "solo_render/casal",
+      "images": [
+        "11",
+        0
+      ]
+    },
+    "class_type": "SaveImage",
+    "_meta": {
+      "title": "Save Image",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.0"
+    }
+  }
+}

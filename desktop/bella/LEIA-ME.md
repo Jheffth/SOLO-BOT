@@ -161,11 +161,22 @@ do Estúdio também tem o seu botão **Editar**, ao lado do título “Vídeo ba
     segue o texto.
   - **Ligar:** gera o vídeo que vai do último quadro do trecho de antes ao primeiro do de depois (workflow
     `video_quadro_final`).
-  - **Fim da linha:** depois do último trecho há o espaço “+ continuar daqui”, com Continuar, Estender e Animar e a
-    escolha da duração.
+  - **Corte:** corte de câmera, como o `/corte`. O último quadro do trecho de antes vira a mesma cena vista de outro
+    ângulo (a IA escolhe a câmera; o texto é só uma ideia) e o trecho segue dali. São duas etapas na fila: a câmera
+    nova e o trecho.
+  - **Juntar casal:** aparece quando há dois quadros capturados (ver abaixo). A foto dos dois entra neste espaço, como
+    a do **+ imagem**, e o Animar faz dela um vídeo.
+  - **Fim da linha:** depois do último trecho há o espaço “+ continuar daqui”, com Continuar, Estender, Corte e Animar
+    e a escolha da duração.
   O espaço fica marcado como “gerando” e o trecho entra nele sozinho quando ficar pronto. Como o trecho raramente sai
   com o tamanho exato do espaço, o que vem depois naquela linha (e o som que começa depois) acompanha. O trecho é um
   rascunho: não vai para o chat nem para a Galeria. Se a geração falhar, **Esquecer o pedido** libera o espaço.
+- **Capturar quadro e Juntar casal:** o botão **Capturar quadro** guarda o quadro que está na tela (o da agulha). Dá
+  para guardar dois, um de cada pessoa, do mesmo vídeo ou de vídeos diferentes do projeto; eles aparecem em “Quadros
+  capturados” (o × tira um). Com os dois, escolha um espaço vazio (ou o fim da linha), escreva a ideia do casal (pode
+  ficar em branco) e clique em **Juntar casal**: a IA monta o prompt e o workflow `casal` gera uma foto com as duas
+  pessoas, que entra naquele espaço pronta para o **Animar**. No Estúdio o mesmo existe como o botão **Juntar casal**
+  (a foto base + a foto da outra pessoa), e lá a foto pronta vira a foto base.
 - **Trazer vídeo ou música:** copia para dentro do projeto outro .mp4 ou um arquivo de áudio (mp3, wav, m4a, aac,
   ogg, flac), no ponto em que a agulha está. O vídeo entra no Vídeo 1 se ali estiver livre; senão, no Vídeo 2; o som
   dele vem num clipe separado. A música entra numa linha de som livre. Um vídeo de outra proporção ganha faixas

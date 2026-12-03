@@ -466,6 +466,15 @@
 .ed-marca { position: absolute; top: 0; bottom: 0; background: rgba(240,138,138,.26); border-left: 2px solid #f08a8a; border-right: 2px solid #f08a8a; }
 .ed-ponto { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #f08a8a; }
 .ed-marcas-texto, .ed-acoes small { font-size: 11.5px; color: var(--apagado); }
+/* Quadros capturados do vídeo (até dois: uma pessoa em cada), para o Juntar casal */
+.ed-capturas { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 6px 12px; border-radius: 10px; background: rgba(0,0,0,.2); border: 1px solid var(--linha); font-size: 12.5px; }
+.ed-capturas[hidden] { display: none; }
+.ed-capturas small { color: var(--suave); font-size: 11.5px; flex: 1; min-width: 160px; }
+.ed-capturas-lista { display: inline-flex; gap: 10px; }
+.ed-captura { position: relative; width: 46px; height: 64px; border-radius: 8px; border: 1px solid var(--linha2); background: rgba(0,0,0,.3) center / cover no-repeat; display: inline-grid; align-items: end; }
+.ed-captura span { font-size: 9.5px; line-height: 1.5; text-align: center; color: #fff; background: rgba(0,0,0,.6); border-radius: 0 0 7px 7px; }
+.ed-captura button { position: absolute; top: -6px; right: -6px; width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--linha2); background: #1b1420; color: var(--tinta); font-size: 11px; line-height: 1; cursor: pointer; padding: 0; }
+.ed-captura button:hover { border-color: var(--dourado); color: var(--dourado); }
 .ed-som-painel { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 8px 12px; border-radius: 10px; background: rgba(0,0,0,.2); border: 1px solid var(--linha); font-size: 12.5px; }
 .ed-som-painel label { display: inline-flex; align-items: center; gap: 8px; color: var(--suave); }
 .ed-som-painel input[type=range] { width: 150px; }

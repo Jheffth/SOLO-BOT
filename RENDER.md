@@ -934,6 +934,33 @@ Teste real (vídeo de 23,6 s, 736x1280 → 1080x1878): 515 s de geração, pico 
 vídeo dão ~11 min e ~US$ 0,65. O rosto continua o mesmo e a nitidez medida triplica; os contornos (óculos, cílios)
 saem um pouco marcados demais. Falta um pedido de ponta a ponta pelo bot e pelo Camarim.
 
+### Juntar casal e corte de câmera no editor (03/12/2026)
+
+**Juntar casal (workflow `casal`).** Duas pessoas, cada uma de uma foto, viram uma foto nova com as duas juntas. É o
+`qwen21_casal_2_pessoas` da lista do ComfyUI convertido para o formato de API (Qwen-Image 2.1, 25 passos, sem LoRA,
+como no original). A Picture 1 define o formato da foto. Detalhes: `tools/solo_render/workflows/casal/INFO.md`.
+
+- **O prompt é da IA**, como no `/continuar`: a pessoa escreve a ideia em português (ou nada) e a IA, vendo as duas
+  fotos, escreve o prompt em inglês (`fila_render.criar_casal`, `INSTRUCAO_CASAL`). Com `!` na frente, o texto vai como
+  está. A IA recusa (`RECUSA:`) se alguém parece menor de idade ou se o pedido cita uma pessoa real ou famosa; o filtro
+  de termos de menor roda antes e depois dela.
+- **Estúdio:** o botão "Juntar casal" vem da lista de ações (`wf:casal`). A primeira pessoa é a da foto base; a segunda
+  é a foto enviada no formulário. Roda por `POST /estudio/workflow/casal`, que cai em `fila_render.juntar_casal`. A
+  foto pronta vira a **foto base**, para animar com o Animar.
+- **Chat:** foto com a legenda `/casal [nuvem] [ideia]` faz o mesmo.
+- **Editor:** "Capturar quadro" guarda o quadro que está na agulha (até dois, uma pessoa em cada; ficam no projeto,
+  em `capturas`). Com dois quadros, a caixinha do espaço vazio mostra "Juntar casal": os quadros vão por
+  `POST /estudio/trecho/quadro` (a segunda pessoa) e `POST /estudio/casal?pessoa2=<id>` (a primeira, no corpo). O pedido
+  é rascunho: a foto **não** vira a foto base; quando fica pronta, o Camarim a baixa e a põe naquele espaço (como o
+  "+ imagem"), e o Animar faz o trecho.
+
+**Corte de câmera no editor.** A caixinha do espaço vazio ganhou o botão "Corte": o último quadro do trecho de antes
+vira a mesma cena vista de outra câmera e o trecho segue desse ângulo. `POST /estudio/trecho?modo=corte` cria a 1ª
+etapa (`quadro_corte`, workflow `corte_quadro`, com o `<qma>` escolhido pela IA do `/corte`); quando ela termina, o
+servidor põe na fila o trecho (`comando = trecho`, rascunho) que anima o ângulo novo. O item do trecho traz `de` = o id
+da 1ª etapa, que é o que o projeto guardou; o Camarim troca um pelo outro e encaixa o trecho no espaço. Diferente dos
+outros modos, nada do começo do trecho é descartado: o primeiro quadro já é o ângulo novo.
+
 ### Quando o crédito acaba (ou a Modal falha)
 
 O limite de gasto da conta é US$ 0: acabou o crédito, a Modal para de aceitar carga. O pedido **não se perde**:

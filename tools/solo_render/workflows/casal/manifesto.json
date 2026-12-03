@@ -1,0 +1,75 @@
+{
+  "id": "casal",
+  "nome": "Juntar casal: duas pessoas, cada uma de uma foto, numa foto nova (Qwen-Image 2.1)",
+  "tipo": "imagem",
+  "comando": "/casal",
+  "origem": "qwen21_casal_2_pessoas.json da lista de workflows do ComfyUI",
+  "tempo_estimado_s": 150,
+  "limite_s": 900,
+  "campos": [
+    {
+      "id": "imagem",
+      "rotulo": "Pessoa 1 (Picture 1): a foto dela define o formato da foto nova",
+      "tipo": "imagem",
+      "no": "7",
+      "entrada": "image",
+      "obrigatorio": true
+    },
+    {
+      "id": "ref1",
+      "rotulo": "Pessoa 2 (Picture 2)",
+      "tipo": "imagem",
+      "no": "8",
+      "entrada": "image",
+      "obrigatorio": false,
+      "papel": "a outra pessoa do casal"
+    },
+    {
+      "id": "positivo",
+      "rotulo": "Prompt (Picture 1 is ... Picture 2 is ... Create one photo of the two together ...)",
+      "tipo": "texto",
+      "no": "9",
+      "entrada": "prompt",
+      "obrigatorio": true
+    },
+    {
+      "id": "negativo",
+      "rotulo": "Negativo",
+      "tipo": "texto",
+      "no": "9",
+      "entrada": "negative_prompt",
+      "padrao": "lowres, blurry, deformed, bad anatomy, extra fingers, merged faces, text, watermark"
+    },
+    {
+      "id": "seed",
+      "rotulo": "Seed",
+      "tipo": "seed",
+      "no": "10",
+      "entrada": "seed",
+      "padrao": "aleatoria"
+    }
+  ],
+  "saida": {
+    "no": "12",
+    "tipo": "imagem"
+  },
+  "envio": {
+    "formato": "image/jpeg",
+    "qualidade": 92,
+    "lado_maior": 2048
+  },
+  "acoes": [
+    {
+      "comando": "casal",
+      "nome": "Juntar casal",
+      "icone": "pessoa",
+      "descricao": "A pessoa da foto base e a de outra foto, juntas numa foto nova. Escreva a ideia; a IA monta o prompt.",
+      "pede": {
+        "base": "foto",
+        "foto": true,
+        "texto": "opcional",
+        "duracao": false
+      }
+    }
+  ]
+}

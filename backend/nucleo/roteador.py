@@ -686,6 +686,10 @@ def atender_texto(db: Session, canal: str, origem: str, texto: str,
     if cmd == "/destino":
         from nucleo import fila_render
         return Resposta().diz(fila_render.comando_destino(db, conta, resto))
+    if cmd == "/casal":
+        return Resposta().diz("👫 Mande a foto da segunda pessoa com a legenda `/casal` e, se quiser, a ideia: `/casal "
+                              "abraçados na praia ao pôr do sol`. A primeira pessoa é a da foto base; a IA monta o "
+                              "prompt e a foto do casal vira a nova foto base, para animar.")
     if cmd == "/addperson":
         return Resposta().diz("👥 Mande a foto da pessoa com a legenda `/addperson` e, se quiser, onde ela fica e o que "
                               "faz: `/addperson sentado ao lado dela no sofá`. Uma pessoa por vez, até 3.")
@@ -1633,6 +1637,11 @@ def atender_imagem(db: Session, canal: str, origem: str, conteudo: bytes, mime: 
     if m_add:                                                 # Solo Render: a pessoa da foto entra na foto base
         from nucleo import fila_render
         return Resposta().diz(fila_render.adicionar_pessoa(db, conta, canal, conteudo, mime, m_add.group(1)))
+    m_casal = re.match(r"^\s*/casal\b[\s:,\-–]*(.*)$", legenda or "", re.I | re.S)
+    if m_casal:                                               # Solo Render: a foto base + a pessoa desta foto, juntas
+        from nucleo import fila_render
+        destino, ideia = fila_render.separar_destino(m_casal.group(1))
+        return Resposta().diz(fila_render.juntar_casal(db, conta, canal, conteudo, mime, ideia, destino=destino))
     if re.match(r"^\s*/base\b", legenda or "", re.I):        # Solo Render: esta foto vira a base do /fotoedit
         from nucleo import fila_render
         return Resposta().diz(fila_render.base_de_upload(db, conta, conteudo, mime))

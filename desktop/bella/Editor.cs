@@ -48,6 +48,7 @@ namespace Bella {
         public int finalizado; public string finalizado_em;   // o vídeo final que o projeto já entregou (Galeria e chat) e quando
         public List<ImagemDeEspaco> imagens=new List<ImagemDeEspaco>();     // imagens carregadas em espaços vazios
         public List<TrechoPendente> pendentes=new List<TrechoPendente>();   // trechos pedidos para espaços vazios, ainda na fila
+        public List<string> capturas=new List<string>();  // quadros capturados do vídeo (até dois: uma pessoa em cada), para o Juntar casal
         public List<int> servidor=new List<int>();       // todo vídeo do servidor que é deste projeto: as bases enviadas e as continuações encaixadas
         public string criado, alterado;
     }
@@ -64,6 +65,7 @@ namespace Bella {
         public static ProjetoEdicao Atualizar(ProjetoEdicao p) {
             if(p.pendentes==null) p.pendentes=new List<TrechoPendente>();
             if(p.imagens==null) p.imagens=new List<ImagemDeEspaco>();
+            if(p.capturas==null) p.capturas=new List<string>();
             foreach(var c in p.imagem) if(c.opacidade<=0) c.opacidade=1;
             if(p.versao>=2) return p;
             double s=0;
@@ -514,6 +516,7 @@ namespace Bella {
             foreach(var c in p.imagem) if(!Fonte.IsMatch(c.arquivo)) throw new InvalidOperationException("Projeto com arquivo inesperado.");
             foreach(var c in p.som) if(!Fonte.IsMatch(c.arquivo)) throw new InvalidOperationException("Projeto com arquivo inesperado.");
             if(p.imagens!=null) foreach(var c in p.imagens) if(!Imagem.IsMatch(c.arquivo ?? "")) throw new InvalidOperationException("Projeto com arquivo inesperado.");
+            if(p.capturas!=null) foreach(string c in p.capturas) if(!Imagem.IsMatch(c ?? "")) throw new InvalidOperationException("Projeto com arquivo inesperado.");
             p.alterado=DateTime.Now.ToString("s");
             string pasta=Pasta(p.id); Directory.CreateDirectory(pasta);
             string destino=Path.Combine(pasta,"projeto.json"), temporario=destino+".novo";
@@ -579,14 +582,16 @@ namespace Bella {
         readonly Action aposExportar;
         readonly Func<string,int,string,Task<int>> enviarFinal;   // manda o vídeo final do projeto (Galeria e chat); devolve o id no servidor
         readonly Func<byte[],byte[],string,int,string,string,Task<int>> enviarTrecho;   // pede o trecho de um espaço vazio (quadro de antes, quadro de depois, texto, segundos); devolve o id
+        readonly Func<byte[],byte[],string,string,Task<int>> enviarCasal;   // pede a foto do casal (quadro da pessoa 1, quadro da pessoa 2, ideia, destino); devolve o id
         readonly JavaScriptSerializer json=new JavaScriptSerializer { MaxJsonLength=8*1024*1024 };
         ProjetoEdicao atual;
         readonly List<string> desfazer=new List<string>();
         bool ocupado;
+        public const int MaxCapturas=2;
 
-        public Editor(Form janela,Vista vista,Func<string,string> origem,Func<string,int,Task<int>> basePeloEstudio,Func<string,string> reservar,Action exportou,Func<string,int,string,Task<int>> finalPeloEstudio,Func<byte[],byte[],string,int,string,string,Task<int>> trechoPeloEstudio=null) {
+        public Editor(Form janela,Vista vista,Func<string,string> origem,Func<string,int,Task<int>> basePeloEstudio,Func<string,string> reservar,Action exportou,Func<string,int,string,Task<int>> finalPeloEstudio,Func<byte[],byte[],string,int,string,string,Task<int>> trechoPeloEstudio=null,Func<byte[],byte[],string,string,Task<int>> casalPeloEstudio=null) {
             dono=janela; tela=vista; arquivoDaOrigem=origem; enviarBase=basePeloEstudio; reservarExportacao=reservar; aposExportar=exportou; enviarFinal=finalPeloEstudio;
-            enviarTrecho=trechoPeloEstudio;
+            enviarTrecho=trechoPeloEstudio; enviarCasal=casalPeloEstudio;
         }
         /// <summary>O andamento do FFmpeg chega por outra linha de execução; a tela (WebView2) só aceita a da janela.</summary>
         Action<double> Andamento(string oque) {
@@ -602,6 +607,7 @@ namespace Bella {
             var urls=new Dictionary<string,string>();
             foreach(string a in atual.fontes.Keys) urls[a]=Projetos.Url(atual.id,a);
             foreach(var i in atual.imagens) urls[i.arquivo]=Projetos.Url(atual.id,i.arquivo);
+            foreach(string q in atual.capturas) urls[q]=Projetos.Url(atual.id,q);
             tela.Postar(new {tipo="editor_projeto",projeto=atual,urls=urls,duracao_imagem=Edicao.DuracaoImagem(atual),duracao=Edicao.Duracao(atual),pode_desfazer=desfazer.Count>0,
                              ffmpeg=Ffmpeg.Disponivel,na_base=atual.base_servidor>0});
         }
@@ -644,6 +650,9 @@ namespace Bella {
                     case "editor_imagem_espaco": await ImagemNoEspaco(Vista.Inteiro(d,"trilha") ?? 0,Numero(d,"a")); break;
                     case "editor_imagem_tirar": { int k=Vista.Inteiro(d,"trilha") ?? 0; double a=Numero(d,"a"); Mudar(p=>p.imagens.RemoveAll(x=>x.trilha==k && Math.Abs(x.a-a)<0.05)); break; }
                     case "editor_esquecer": { int id=Vista.Inteiro(d,"id") ?? 0; Mudar(p=>p.pendentes.RemoveAll(x=>x.id==id)); break; }
+                    case "editor_capturar": await Capturar(Numero(d,"t")); break;
+                    case "editor_captura_tirar": { int i=Vista.Inteiro(d,"i") ?? -1; Mudar(p=> { if(i>=0 && i<p.capturas.Count) p.capturas.RemoveAt(i); }); break; }
+                    case "editor_casal": await JuntarCasal(Vista.Inteiro(d,"trilha") ?? 0,Numero(d,"a"),Vista.Texto(d,"texto"),Vista.Texto(d,"destino"),Vista.Texto(d,"lugar")); break;
                     case "editor_som": Mudar(p=>Edicao.AjustarSom(p,Vista.Inteiro(d,"i") ?? -1,d.ContainsKey("volume") ? (double?)Numero(d,"volume") : null,Vista.Logico(d,"mudo"),Vista.Logico(d,"apagar")==true)); break;
                     case "editor_desfazer":
                         if(atual==null || desfazer.Count==0 || ocupado) break;
@@ -762,7 +771,7 @@ namespace Bella {
             if(atual==null) throw new InvalidOperationException("Abra um vídeo no editor antes.");
             if(ocupado) throw new InvalidOperationException("Espere a renderização terminar.");
             if(enviarTrecho==null) throw new InvalidOperationException("A geração não está disponível aqui.");
-            if(Array.IndexOf(new[] { "ligar","continuar","estender","animar" },modo)<0) modo="ligar";
+            if(Array.IndexOf(new[] { "ligar","continuar","estender","animar","corte" },modo)<0) modo="ligar";
             if(Double.IsNaN(a)) throw new InvalidOperationException("Escolha antes o espaço vazio.");
             trilha=Math.Max(0,Math.Min(Edicao.TrilhasImagem-1,trilha));
             var e=Edicao.Espacos(atual,trilha).FirstOrDefault(x=>Math.Abs(x[0]-a)<0.05);
@@ -775,7 +784,7 @@ namespace Bella {
             texto=(texto ?? "").Trim();
             if(texto.Length>1500) throw new InvalidOperationException("O texto passa de 1500 caracteres.");
             if(modo=="ligar" && (pontas[0]==null || pontas[1]==null)) throw new InvalidOperationException("Para ligar, o espaço precisa ter um trecho antes e outro depois, na mesma linha.");
-            if((modo=="continuar" || modo=="estender") && pontas[0]==null) throw new InvalidOperationException("Para "+modo+", precisa haver um trecho antes do espaço, na mesma linha.");
+            if((modo=="continuar" || modo=="estender" || modo=="corte") && pontas[0]==null) throw new InvalidOperationException("Para "+(modo=="corte" ? "o corte de câmera" : modo)+", precisa haver um trecho antes do espaço, na mesma linha.");
             if(modo=="animar" && imagem==null) throw new InvalidOperationException("Carregue antes uma imagem neste espaço.");
             if((modo=="estender" || modo=="animar") && texto.Length==0) throw new InvalidOperationException("Escreva o que acontece nesse trecho.");
             int segundos;
@@ -801,7 +810,8 @@ namespace Bella {
                 atual.pendentes.Add(new TrechoPendente { id=id, trilha=trilha, a=inicio, b=noFim ? inicio+segundos : e[1], texto=texto, modo=modo, destino=lugar });
                 Projetos.Salvar(atual); Postar();
                 string oque=modo=="ligar" ? "ele vai do último quadro do trecho de antes ao primeiro do de depois"
-                    : modo=="animar" ? "ele anima a imagem carregada" : "ele parte do último quadro do trecho de antes";
+                    : modo=="animar" ? "ele anima a imagem carregada"
+                    : modo=="corte" ? "primeiro sai a câmera nova (a mesma cena de outro ângulo), depois o trecho a partir dela;" : "ele parte do último quadro do trecho de antes";
                 tela.Postar(new {tipo="editor_resposta",ok=true,texto="Trecho #"+id+" na fila ("+segundos+" s"+(lugar=="nuvem" ? ", na nuvem" : "")+"): "+oque+" e entra sozinho "+(noFim ? "no fim da linha" : "neste espaço")+" quando ficar pronto."});
             } finally { ocupado=false; }
         }
@@ -825,11 +835,96 @@ namespace Bella {
                 p.imagens.Add(new ImagemDeEspaco { trilha=trilha, a=a, arquivo=nome });
             });
         }
-        /// <summary>Um trecho pedido para um espaço vazio ficou pronto e já está neste computador: entra no projeto que o pediu.
-        /// Devolve false se o editor está ocupado agora (para tentar de novo depois).</summary>
-        public async Task<bool> AoTrechoPronto(int id,string arquivoLocal) {
+        /// <summary>Guarda o quadro que está na agulha (o da linha de cima, se ela cobre a de baixo ali). Com dois quadros
+        /// guardados, uma pessoa em cada, a caixinha do espaço vazio oferece o "Juntar casal".</summary>
+        async Task Capturar(double t) {
+            if(atual==null) throw new InvalidOperationException("Abra um vídeo no editor antes.");
+            if(ocupado) throw new InvalidOperationException("Espere a renderização terminar.");
+            if(Double.IsNaN(t)) throw new InvalidOperationException("Leve a agulha até o quadro que quer capturar.");
+            if(atual.capturas.Count>=MaxCapturas) throw new InvalidOperationException("Já há dois quadros capturados. Tire um deles (×) para capturar outro.");
+            var c=atual.imagem.Where(x=>t>=x.pos-0.001 && t<x.pos+(x.fim-x.ini)).OrderByDescending(x=>x.trilha).FirstOrDefault()
+                ?? atual.imagem.Where(x=>Math.Abs(x.pos+(x.fim-x.ini)-t)<0.05).OrderByDescending(x=>x.trilha).FirstOrDefault();   // a agulha parada no fim exato do trecho
+            if(c==null) throw new InvalidOperationException("Não há imagem nesse ponto: leve a agulha para dentro de um trecho de vídeo.");
+            ocupado=true;
+            byte[] jpg;
+            try {
+                double quadro=1/Math.Max(1,atual.fps);
+                jpg=await Ffmpeg.QuadroEm(Path.Combine(Projetos.Pasta(atual.id),c.arquivo),Math.Max(c.ini,Math.Min(c.fim-quadro,c.ini+(t-c.pos))));
+            } finally { ocupado=false; }
+            if(jpg==null) throw new InvalidOperationException("Não consegui tirar esse quadro do vídeo.");
+            Mudar(p=>p.capturas.Add(Projetos.AdicionarImagem(p,jpg)));
+            tela.Postar(new {tipo="editor_resposta",ok=true,texto=atual.capturas.Count<MaxCapturas
+                ? "Quadro capturado (pessoa "+atual.capturas.Count+"). Leve a agulha até a outra pessoa e capture mais um."
+                : "Dois quadros capturados. Escolha um espaço vazio (ou o fim da linha), escreva a ideia e clique em Juntar casal."});
+        }
+        /// <summary>Juntar casal: os dois quadros capturados vão ao servidor, a IA monta o prompt pela ideia e o workflow
+        /// "casal" gera uma foto com as duas pessoas. O espaço fica marcado, e a foto entra nele sozinha quando ficar pronta
+        /// (como a imagem do "+ imagem"), para ser animada com o Animar.</summary>
+        async Task JuntarCasal(int trilha,double a,string texto,string destino=null,string lugar=null) {
+            if(destino!="local" && destino!="nuvem") destino=null;
+            if(lugar!="local" && lugar!="nuvem") lugar=destino;
+            if(atual==null) throw new InvalidOperationException("Abra um vídeo no editor antes.");
+            if(ocupado) throw new InvalidOperationException("Espere a renderização terminar.");
+            if(enviarCasal==null) throw new InvalidOperationException("A geração não está disponível aqui.");
+            if(atual.capturas.Count<MaxCapturas) throw new InvalidOperationException("Capture antes dois quadros: um de cada pessoa.");
+            if(Double.IsNaN(a)) throw new InvalidOperationException("Escolha antes o espaço vazio onde a foto do casal vai entrar.");
+            trilha=Math.Max(0,Math.Min(Edicao.TrilhasImagem-1,trilha));
+            var e=Edicao.Espacos(atual,trilha).FirstOrDefault(x=>Math.Abs(x[0]-a)<0.05);
+            double fimDaLinha=Edicao.FimDaLinha(atual,trilha);
+            bool noFim=e==null && fimDaLinha>0 && Math.Abs(a-fimDaLinha)<0.05;
+            if(e==null && !noFim) throw new InvalidOperationException("Esse espaço vazio não existe mais.");
+            double inicio=noFim ? fimDaLinha : e[0];
+            texto=(texto ?? "").Trim();
+            if(texto.Length>1500) throw new InvalidOperationException("O texto passa de 1500 caracteres.");
+            if(atual.pendentes.Any(x=>x.trilha==trilha && Math.Abs(x.a-inicio)<0.05)) throw new InvalidOperationException("Já há um pedido na fila para este espaço.");
+            ocupado=true;
+            try {
+                tela.Postar(new {tipo="editor_progresso",oque="Enviando os dois quadros e pedindo a foto do casal…",pct=-1.0});
+                string pasta=Projetos.Pasta(atual.id);
+                byte[] um=await Task.Run(()=>File.ReadAllBytes(Path.Combine(pasta,atual.capturas[0])));
+                byte[] dois=await Task.Run(()=>File.ReadAllBytes(Path.Combine(pasta,atual.capturas[1])));
+                int id=await enviarCasal(um,dois,texto,destino);
+                if(id<=0) throw new InvalidOperationException("O servidor não aceitou o pedido do casal.");
+                atual.pendentes.Add(new TrechoPendente { id=id, trilha=trilha, a=inicio, b=noFim ? inicio+RegrasEstudio.DuracaoPadrao : e[1], texto=texto, modo="casal", destino=lugar });
+                Projetos.Salvar(atual); Postar();
+                tela.Postar(new {tipo="editor_resposta",ok=true,texto="Casal #"+id+" na fila"+(lugar=="nuvem" ? " (na nuvem)" : "")+": a foto dos dois entra neste espaço quando ficar pronta. Depois é só escrever o que acontece e clicar em Animar."});
+            } finally { ocupado=false; }
+        }
+        /// <summary>A foto do casal pedida para um espaço ficou pronta e já está neste computador: vira a imagem daquele espaço
+        /// (a mesma do "+ imagem"), pronta para o Animar. Devolve false se o editor está ocupado agora.</summary>
+        public async Task<bool> AoImagemPronta(int id,string arquivoLocal) {
             if(arquivoLocal==null || !File.Exists(arquivoLocal)) return true;
             if(ocupado) return false;
+            ProjetoEdicao alvo=atual!=null && atual.pendentes.Any(x=>x.id==id && x.modo=="casal") ? atual
+                : (await Task.Run(()=>Projetos.Todos())).FirstOrDefault(p=>p.pendentes.Any(x=>x.id==id && x.modo=="casal"));
+            if(alvo==null) return true;
+            if(ocupado) return false;
+            ocupado=true;
+            try {
+                var pedido=alvo.pendentes.First(x=>x.id==id);
+                byte[] jpg=await Ffmpeg.QuadroEm(arquivoLocal,0);
+                if(jpg==null) return true;
+                string nome=Projetos.AdicionarImagem(alvo,jpg);
+                alvo.imagens.RemoveAll(x=>x.trilha==pedido.trilha && Math.Abs(x.a-pedido.a)<0.05);
+                alvo.imagens.Add(new ImagemDeEspaco { trilha=pedido.trilha, a=pedido.a, arquivo=nome });
+                alvo.pendentes.RemoveAll(x=>x.id==id);
+                Projetos.Salvar(alvo);
+                if(atual!=null && atual.id==alvo.id) { atual=alvo; Postar(); }
+                tela.Postar(new {tipo="toast",texto="Editor: a foto do casal #"+id+" entrou no espaço do projeto “"+alvo.nome+"”. Escreva o que acontece e clique em Animar.",erro=false});
+                return true;
+            } catch { return true; } finally { ocupado=false; }
+        }
+        /// <summary>Um trecho pedido para um espaço vazio ficou pronto e já está neste computador: entra no projeto que o pediu.
+        /// `de` é o pedido que o editor acompanhava quando o trecho nasceu em duas etapas (o corte de câmera: a 1ª etapa é a
+        /// câmera nova). Devolve false se o editor está ocupado agora (para tentar de novo depois).</summary>
+        public async Task<bool> AoTrechoPronto(int id,string arquivoLocal,int de=0) {
+            if(arquivoLocal==null || !File.Exists(arquivoLocal)) return true;
+            if(ocupado) return false;
+            if(de>0) {              // o projeto guardou o id da 1ª etapa: passa a valer o do trecho
+                ProjetoEdicao dono2=atual!=null && atual.pendentes.Any(x=>x.id==de) ? atual
+                    : (await Task.Run(()=>Projetos.Todos())).FirstOrDefault(p=>p.pendentes.Any(x=>x.id==de));
+                if(dono2!=null) { foreach(var espera in dono2.pendentes.Where(x=>x.id==de).ToList()) espera.id=id; Projetos.Salvar(dono2); if(atual!=null && atual.id==dono2.id) atual=dono2; }
+            }
             ProjetoEdicao alvo=atual!=null && atual.pendentes.Any(x=>x.id==id) ? atual
                 : (await Task.Run(()=>Projetos.Todos())).FirstOrDefault(p=>p.pendentes.Any(x=>x.id==id));
             if(alvo==null) return true;
@@ -843,7 +938,8 @@ namespace Bella {
                 // o primeiro quadro do trecho repete o último do trecho de antes, e o último repete o primeiro do de depois: ficam de fora
                 // (só quando existem: animar não repete nada, e continuar e estender só repetem o primeiro)
                 string modo=pedido.modo ?? "ligar";
-                double quadro=1/Math.Max(1,alvo.fps), ini=modo=="animar" ? 0 : Math.Min(quadro,lido.duracao/4), fim=modo=="ligar" ? Math.Max(ini+0.1,lido.duracao-quadro) : lido.duracao;
+                // (o corte de câmera também não repete: o trecho começa no ângulo novo)
+                double quadro=1/Math.Max(1,alvo.fps), ini=(modo=="animar" || modo=="corte") ? 0 : Math.Min(quadro,lido.duracao/4), fim=modo=="ligar" ? Math.Max(ini+0.1,lido.duracao-quadro) : lido.duracao;
                 if(modo=="animar") alvo.imagens.RemoveAll(x=>x.trilha==pedido.trilha && Math.Abs(x.a-pedido.a)<0.05);
                 bool musica=Edicao.EncaixarNoEspaco(alvo,pedido.trilha,pedido.a,fonte,ini,fim,lido.som);
                 var encaixado=alvo.imagem.FirstOrDefault(c=>c.arquivo==fonte);

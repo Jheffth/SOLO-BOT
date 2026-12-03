@@ -303,7 +303,7 @@ namespace Bella {
             importados=new Importados(Midias.Raiz);
             Editor=new Editor(janela,vista,
                 origem=> { var partes=origem.Split(new[] { ':' },2); return partes[0]=="render" ? Midias.Caminho(Int32.Parse(partes[1])) : importados.Caminho(partes[1]); },
-                EnviarBaseDoEditor,nome=>importados.Reservar(nome),()=> { var _=PostarImportados(null); },EnviarFinalDoEditor,EnviarTrechoDoEditor);
+                EnviarBaseDoEditor,nome=>importados.Reservar(nome),()=> { var _=PostarImportados(null); },EnviarFinalDoEditor,EnviarTrechoDoEditor,EnviarCasalDoEditor);
             relogio.Tick+=async(s,e)=>await Tique();
             relogioVoz.Tick+=(s,e)=>NivelDaVoz();
             tray.BalloonTipClicked+=(s,e)=>{ if(!encerrado) { Abrir(); tela.Postar(new {tipo="ir",pagina="galeria"}); } };
@@ -470,7 +470,9 @@ namespace Bella {
             for(int i=urgentes.Count-1;i>=0;i--) Guardar(urgentes[i],true);
             foreach(var r in Itens(Em(estado,"resultados"))) {
                 int id=Inteiro(Em(r,"id"));
+                int de=Inteiro(Em(r,"de")); if(de>0) trechoDe[id]=de;
                 if(Texto(Em(r,"comando"))=="trecho" && Texto(Em(r,"status"))=="pronto" && !trechosVistos.Contains(id) && Midias.Tem(id)) { var _=OferecerTrecho(id); }
+                if(Texto(Em(r,"comando"))=="casal" && Texto(Em(r,"status"))=="pronto" && !imagensVistas.Contains(id) && Midias.Tem(id)) { var _=OferecerImagem(id); }
             }
             // Editor: se a continuação de um projeto ficou pronta, ele encaixa só o trecho novo (quando o arquivo já estiver aqui).
             var linha=new List<Dictionary<string,object>>(Itens(Em(estado,"linha_do_tempo")));
@@ -496,20 +498,45 @@ namespace Bella {
                 fim=Inteiro(Em(r,"id"));
                 if(fim<=0) throw new InvalidOperationException("O servidor não aceitou o quadro do fim do espaço.");
             }
-            modo=Array.IndexOf(new[] { "ligar","continuar","estender","animar" },modo)<0 ? "ligar" : modo;
+            modo=Array.IndexOf(new[] { "ligar","continuar","estender","animar","corte" },modo)<0 ? "ligar" : modo;
             using(var c=Novo()) r=await c.Enviar("/api/bella/estudio/trecho?fim="+fim+"&duracao="+duracao+"&modo="+modo+onde,primeiro,"image/jpeg",new Dictionary<string,string> { {"X-Bella-Descricao",texto ?? ""} },120);
             if(!(Em(r,"ok") is bool) || !(bool)Em(r,"ok")) throw new InvalidOperationException(Texto(Em(r,"texto")) ?? "O servidor não aceitou o pedido do trecho.");
             int id=Inteiro(Em(Obj(Em(r,"pedido")),"id"));
             await Consultar(false,false);
             return id;
         }
+        /// <summary>O editor pede a foto do casal: o quadro da segunda pessoa vai primeiro (o servidor devolve o id dele) e o
+        /// da primeira vai com o pedido, junto com a ideia. Devolve o id do pedido na fila.</summary>
+        async Task<int> EnviarCasalDoEditor(byte[] pessoa1,byte[] pessoa2,string texto,string destino) {
+            string onde=Onde(destino)!=null ? "&destino="+destino : "";
+            Dictionary<string,object> r;
+            using(var c=Novo()) r=await c.Enviar("/api/bella/estudio/trecho/quadro"+(onde.Length>0 ? "?"+onde.Substring(1) : ""),pessoa2,"image/jpeg",null,120);
+            int segunda=Inteiro(Em(r,"id"));
+            if(segunda<=0) throw new InvalidOperationException("O servidor não aceitou o quadro da segunda pessoa.");
+            // a IA olha os dois quadros e monta o prompt antes de responder: dá tempo a ela
+            using(var c=Novo()) r=await c.Enviar("/api/bella/estudio/casal?pessoa2="+segunda+onde,pessoa1,"image/jpeg",new Dictionary<string,string> { {"X-Bella-Descricao",texto ?? ""} },180);
+            if(!(Em(r,"ok") is bool) || !(bool)Em(r,"ok")) throw new InvalidOperationException(Texto(Em(r,"texto")) ?? "O servidor não aceitou o pedido do casal.");
+            int id=Inteiro(Em(Obj(Em(r,"pedido")),"id"));
+            await Consultar(false,false);
+            return id;
+        }
         readonly HashSet<int> trechosVistos=new HashSet<int>();
+        readonly Dictionary<int,int> trechoDe=new Dictionary<int,int>();     // trecho do corte de câmera → o pedido da 1ª etapa, que o editor acompanha
         /// <summary>Um trecho gerado para um espaço vazio do editor já está neste computador: o editor o encaixa no projeto.</summary>
         async Task OferecerTrecho(int id) {
             if(!trechosVistos.Add(id)) return;
             bool feito=false;
-            try { feito=await Editor.AoTrechoPronto(id,Midias.Caminho(id)); } catch { feito=true; }
+            int de; trechoDe.TryGetValue(id,out de);
+            try { feito=await Editor.AoTrechoPronto(id,Midias.Caminho(id),de); } catch { feito=true; }
             if(!feito) trechosVistos.Remove(id);          // o editor estava ocupado: a próxima consulta tenta de novo
+        }
+        readonly HashSet<int> imagensVistas=new HashSet<int>();
+        /// <summary>A foto do casal pedida pelo editor já está neste computador: o editor a põe no espaço que a pediu.</summary>
+        async Task OferecerImagem(int id) {
+            if(!imagensVistas.Add(id)) return;
+            bool feito=false;
+            try { feito=await Editor.AoImagemPronta(id,Midias.Caminho(id)); } catch { feito=true; }
+            if(!feito) imagensVistas.Remove(id);
         }
         /// <summary>O editor finaliza um projeto: o vídeo inteiro vai para a Galeria e para o chat. Devolve o id dele no servidor.</summary>
         async Task<int> EnviarFinalDoEditor(string caminho,int continuaDe,string nome) {
@@ -590,6 +617,7 @@ namespace Bella {
                         Midias.Registrar(id,final);
                         if(Array.IndexOf(corrente,id)>0) AvisarEditor();
                         if((string)item[1]=="trecho") { var _=OferecerTrecho(id); }
+                        if((string)item[1]=="casal") { var _=OferecerImagem(id); }
                         if(!encerrado) tela.Postar(new {tipo="estudio_midia",id=id,url=Midias.Url(id)});
                     } catch(EstudioNegado) { break; }
                     catch(UnauthorizedAccessException) { break; }

@@ -629,8 +629,8 @@ def test_acoes_saem_dos_manifestos_do_repositorio(admin):
     c, h, cid = admin
     acoes = {a["id"]: a for a in c.get("/api/bella/estudio/acoes", headers=h).json()["acoes"]}
     assert list(acoes) == ["animafoto", "estender", "continuar", "corte", "fotoedit", "addperson", "danca", "danca2",
-                           "wf:upscale_nuvem"]                                # a ordem dos botões; por último, a Versão HD
-    assert [a for a in acoes if a.startswith("wf:")] == ["wf:upscale_nuvem"]  # nada de variante nem de etapa interna
+                           "wf:casal", "wf:upscale_nuvem"]                    # a ordem dos botões; por último, Juntar casal e a Versão HD
+    assert [a for a in acoes if a.startswith("wf:")] == ["wf:casal", "wf:upscale_nuvem"]  # nada de variante nem de etapa interna
     video = fila_render.EDICOES["animafoto"][0]
     assert acoes["animafoto"]["workflow"] == video and acoes["continuar"]["workflow"] == video
     assert acoes["animafoto"]["pede"] == {"base": "foto", "video": False, "foto": False, "texto": "obrigatorio", "duracao": True}

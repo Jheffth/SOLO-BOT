@@ -11,6 +11,7 @@
                      | "editor_gerar" (trilha, a, texto, modo, duracao) | "editor_esquecer" (id)
                      | "editor_imagem_espaco" (trilha, a) | "editor_imagem_tirar" (trilha, a)
                      | "editor_importar" (t) | "editor_misturar" (i, opacidade)
+                     | "editor_capturar" (t) | "editor_captura_tirar" (i) | "editor_casal" (trilha, a, texto)
                      | "editor_som" (i, volume, mudo, apagar) | "editor_desfazer" | "editor_base" | "editor_exportar"}
    C# → tela  {tipo: "editor_projeto" | "editor_progresso" | "editor_resposta"} */
 (function () {
@@ -108,6 +109,7 @@
     $("ed-cortar").disabled = ocupado || !tem || !alvo;
     $("ed-fatiar").disabled = ocupado || !alvo || !p;
     $("ed-importar").disabled = ocupado || !(p && p._ffmpeg);
+    $("ed-capturar").disabled = ocupado || !(p && p._ffmpeg) || ((p && p.capturas) || []).length >= 2;
     $("ed-aparar-inicio").disabled = ocupado || !alvo || t < 0.05;
     $("ed-aparar-fim").disabled = ocupado || !alvo || t > dur - 0.05;
     $("ed-desfazer").disabled = ocupado || !(p && p._desfazer);
@@ -179,7 +181,7 @@
       const pedido = pedidoDe(k, v.a), foto = imagemDe(k, v.a), marcado = espaco && espaco.trilha === k && Math.abs(espaco.a - v.a) < 0.02;
       if (v.fim && !pedido && !marcado && k) return;                 // o fim da linha de cima só aparece se estiver em uso
       const e = el("div", "ed-espaco" + (v.fim ? " fim" : "") + (pedido ? " gerando" : "") + (foto && urls[foto.arquivo] ? " com-imagem" : "") + (marcado ? " escolhido" : ""),
-        pedido ? (pedido.destino === "nuvem" ? "☁ " : "") + "gerando #" + pedido.id + "…" : v.fim ? "+ continuar daqui" : (v.b - v.a).toFixed(1) + " s vazio");
+        pedido ? (pedido.destino === "nuvem" ? "☁ " : "") + (pedido.modo === "casal" ? "juntando o casal #" : "gerando #") + pedido.id + "…" : v.fim ? "+ continuar daqui" : (v.b - v.a).toFixed(1) + " s vazio");
       const fimVisto = pedido && v.fim ? Math.min(escala, pedido.b) : v.b;
       e.style.left = pct(v.a); e.style.width = larg(fimVisto - v.a);
       if (foto && urls[foto.arquivo] && !pedido) e.style.backgroundImage = 'linear-gradient(rgba(0,0,0,.45), rgba(0,0,0,.45)), url("' + urls[foto.arquivo] + '")';
@@ -202,6 +204,7 @@
     if (trecho) { $("ed-img-nome").textContent = "Trecho do Vídeo " + (trecho.trilha ? 2 : 1) + " · " + fmt(trecho.pos) + " a " + fmt(trecho.pos + trecho.fim - trecho.ini) + " · " + (trecho.fim - trecho.ini).toFixed(1) + " s"; $("ed-apagar-img").disabled = p.imagem.length < 2;
       const mistura = trecho.opacidade > 0 && trecho.opacidade < 1 ? Math.round(trecho.opacidade * 100) : 100;
       $("ed-mistura-caixa").hidden = !trecho.trilha; $("ed-mistura").value = mistura; $("ed-mistura-valor").textContent = mistura + "%"; }
+    desenharCapturas();
     painelDoEspaco();
     const painel = $("ed-som-painel"), c = p.som[somEscolhido];
     painel.hidden = !c;
@@ -212,6 +215,22 @@
     }
     $("ed-resumo").textContent = "Imagem até " + fmt(durImagem) + " · som até " + fmt(p._durSom) + ((p.pendentes || []).length ? " · " + p.pendentes.length + (p.pendentes.length === 1 ? " trecho sendo gerado" : " trechos sendo gerados") : "") + (p.na_base ? " · já foi para a base" : "") + (p.finalizado ? " · finalizado (#" + p.finalizado + ")" : "") + " · rascunho salvo neste computador";
     agulha(); marcas();
+  }
+
+  // ── Quadros capturados (até dois: uma pessoa em cada). Com os dois, o "Juntar casal" aparece na caixinha do espaço ──
+  function desenharCapturas() {
+    const lista = (p && p.capturas) || [], caixa = $("ed-capturas"), alvo = $("ed-capturas-lista");
+    caixa.hidden = !lista.length; alvo.replaceChildren();
+    lista.forEach((arquivo, i) => {
+      const q = el("span", "ed-captura"), tirar = el("button", null, "×");
+      if (urls[arquivo]) q.style.backgroundImage = 'url("' + urls[arquivo] + '")';
+      q.title = "Pessoa " + (i + 1) + " do casal (Picture " + (i + 1) + ")";
+      tirar.type = "button"; tirar.title = "Tirar este quadro"; tirar.setAttribute("aria-label", "Tirar o quadro da pessoa " + (i + 1));
+      tirar.onclick = () => { if (!ocupado && p) C.enviar("editor_captura_tirar", { i: i }); };
+      q.append(el("span", null, "Pessoa " + (i + 1)), tirar); alvo.appendChild(q);
+    });
+    $("ed-capturas-dica").textContent = lista.length < 2 ? "Leve a agulha até a outra pessoa e capture mais um quadro."
+      : "Escolha um espaço vazio (ou o fim da linha), escreva a ideia e clique em Juntar casal: a foto dos dois entra no espaço, pronta para Animar.";
   }
 
   // ── Do C# ──
@@ -331,6 +350,11 @@
     const por = (id, rotulo, pode, porque) => { const b = $(id); b.textContent = rotulo; b.disabled = !livre || !pode; b.title = pode ? porque[0] : porque[1]; };
     por("ed-gerar-continuar", "Continuar", v.antes, ["Segue do último quadro do trecho de antes; a IA decide o que acontece (o texto é só uma ideia)", "Precisa de um trecho antes, nesta linha"]);
     por("ed-gerar-estender", "Estender", v.antes && !!texto, ["Segue do último quadro do trecho de antes e faz o que o texto diz", v.antes ? "Escreva o que acontece" : "Precisa de um trecho antes, nesta linha"]);
+    por("ed-gerar-corte", "Corte", v.antes, ["Corte de câmera: a mesma cena do último quadro do trecho de antes, vista de outro ângulo; a IA escolhe a câmera (o texto é só uma ideia). São duas etapas: a câmera nova e o trecho", "Precisa de um trecho antes, nesta linha"]);
+    // Juntar casal: os dois quadros capturados viram uma foto só, que entra neste espaço para ser animada
+    const casal = $("ed-gerar-casal"), dois = (p.capturas || []).length >= 2;
+    casal.hidden = !dois; casal.disabled = !dois || !!pedido || ocupado || !p._ffmpeg;
+    casal.title = "Junta as pessoas dos dois quadros capturados numa foto nova, que entra neste espaço para animar. O texto é a ideia: a IA monta o prompt";
     por("ed-gerar-animar", "Animar", !!foto && !!texto, ["Anima a imagem carregada, fazendo o que o texto diz", foto ? "Escreva o que acontece" : "Carregue antes uma imagem (o quadro “+ imagem”)"]);
     por("ed-gerar", "Ligar", !espaco.fim && v.antes && v.depois, ["Gera o vídeo que vai do último quadro do trecho de antes ao primeiro do de depois", "Precisa de um trecho antes e outro depois, nesta linha"]);
     $("ed-gerar").hidden = !!espaco.fim;
@@ -351,6 +375,13 @@
   $("ed-gerar-continuar").onclick = () => gerar("continuar");
   $("ed-gerar-estender").onclick = () => gerar("estender");
   $("ed-gerar-animar").onclick = () => gerar("animar");
+  $("ed-gerar-corte").onclick = () => gerar("corte");
+  $("ed-gerar-casal").onclick = () => {
+    if (ocupado || !p || !espaco) return; parar(); ocupado = true; botoes(); resposta("");
+    C.enviar("editor_casal", { trilha: espaco.trilha, a: espaco.a, texto: $("ed-gerar-texto").value, destino: C.onde ? C.onde.paraEnviar() : null, lugar: C.onde ? C.onde.valor() : null });
+    $("ed-gerar-texto").value = ""; painelDoEspaco();
+  };
+  $("ed-capturar").onclick = () => { if (ocupado || !p) return; parar(); resposta(""); C.enviar("editor_capturar", { t: t }); };
   $("ed-gerar-texto").addEventListener("input", painelDoEspaco);
   $("ed-gerar-dur").addEventListener("change", painelDoEspaco);
   $("ed-gerar-texto").addEventListener("keydown", e => {         // Enter: Estender se há texto; em branco, Continuar
@@ -408,6 +439,7 @@
       fontes: { "fonte1.mp4": { duracao: 18 }, "fonte2.mp4": { duracao: 22 }, "fonte3.mp4": { duracao: 4 } } },
       urls: {}, duracao_imagem: 23, duracao: 23, pode_desfazer: true, ffmpeg: true, na_base: true });
     p.pendentes = new URLSearchParams(location.search).get("gerando") ? [{ id: 301, trilha: 0, a: 7, b: 10 }] : [];
+    p.capturas = new URLSearchParams(location.search).get("casal") ? ["imagem1.jpg", "imagem2.jpg"] : [];
     marcaA = 3.2; marcaB = 5.6; t = 12.4; espaco = { trilha: 0, a: 7, b: 10 }; desenhar();
   }, 80);
 })();
