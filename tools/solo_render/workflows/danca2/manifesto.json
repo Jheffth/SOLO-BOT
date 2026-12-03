@@ -1,0 +1,74 @@
+{
+  "id": "danca2",
+  "nome": "Dançar (Animate 2): a pessoa da foto repete o movimento do vídeo, lido direto, sem esqueleto de pose (Wan Animate 2 14B bf16)",
+  "tipo": "video",
+  "comando": "/danca2",
+  "origem": "template oficial video_wan_animate2.json do ComfyUI 0.46.0 (versão base, com o loop automático), modelo bf16, 720x1280",
+  "so_nuvem": true,
+  "tempo_estimado_s": 500,
+  "limite_s": 5400,
+  "acertar_cor": false,
+  "campos": [
+    {
+      "id": "imagem",
+      "rotulo": "Foto de quem dança (corpo no mesmo enquadramento do vídeo)",
+      "tipo": "imagem",
+      "no": "189",
+      "entrada": "image",
+      "obrigatorio": true
+    },
+    {
+      "id": "video_entrada",
+      "rotulo": "Vídeo de referência (o movimento e o som)",
+      "tipo": "video_entrada",
+      "no": "240",
+      "entrada": "file",
+      "obrigatorio": true
+    },
+    {
+      "id": "positivo",
+      "rotulo": "Texto estruturado: Character Description + Background description (o fundo vem daqui, não da foto)",
+      "tipo": "texto",
+      "no": "672:582",
+      "entrada": "text",
+      "obrigatorio": true
+    },
+    {
+      "id": "duracao",
+      "rotulo": "Duração máxima (s); um vídeo de referência mais curto manda",
+      "tipo": "duracao",
+      "no": "700",
+      "entrada": "duration",
+      "padrao": 30,
+      "min": 1,
+      "max": 30
+    },
+    {
+      "id": "seed",
+      "rotulo": "Seed",
+      "tipo": "seed",
+      "no": "672:597",
+      "entrada": "noise_seed",
+      "padrao": "aleatoria"
+    }
+  ],
+  "saida": {
+    "no": "246",
+    "tipo": "video"
+  },
+  "acoes": [
+    {
+      "comando": "danca2",
+      "nome": "Dançar (Animate 2)",
+      "icone": "danca",
+      "descricao": "A pessoa da foto repete o movimento do vídeo (Animate 2). O cenário vem do texto.",
+      "pede": {
+        "base": "foto",
+        "video": true,
+        "texto": "nao",
+        "cenario": true,
+        "duracao": true
+      }
+    }
+  ]
+}

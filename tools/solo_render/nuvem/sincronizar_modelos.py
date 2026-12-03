@@ -25,8 +25,17 @@ def plano(inventario: dict, remoto: dict, workflows=None) -> tuple:
     for m in inventario.get("modelos") or []:
         if workflows and not set(workflows) & set(m.get("usado_por") or []):
             continue
+        if m.get("so_nuvem"):                      # veio do Hugging Face direto para o volume: nunca sai do PC
+            continue
         (prontos if remoto.get(m["caminho"]) == m["bytes"] else enviar).append(m)
     return enviar, prontos
+
+
+def faltam_na_nuvem(inventario: dict, remoto: dict, workflows=None) -> list:
+    """Os modelos "só na nuvem" que não estão no volume (ou estão com outro tamanho): baixe com baixar_do_hf."""
+    return [m for m in inventario.get("modelos") or []
+            if m.get("so_nuvem") and remoto.get(m["caminho"]) != m["bytes"]
+            and (not workflows or set(workflows) & set(m.get("usado_por") or []))]
 
 
 def listar_remoto(volume) -> dict:
@@ -46,6 +55,10 @@ def sincronizar(inventario: dict, volume, pasta_modelos: Path, workflows=None, e
     for m in faltam:
         motivo = "tamanho diferente" if m["caminho"] in remoto else "novo"
         dizer(f"  {gb(m['bytes']):>10}  {m['caminho']}  ({motivo})")
+    for m in faltam_na_nuvem(inventario, remoto, workflows):
+        hf = m.get("hf") or {}
+        dizer(f"✘ só na nuvem e fora do volume: {m['caminho']} ({gb(m['bytes'])}). Baixe com: modal run app.py::baixar_do_hf "
+              f"--repo {hf.get('repo')} --arquivo {hf.get('arquivo')} --pasta {m['caminho'].rsplit('/', 1)[0]}")
     enviados = 0
     if enviar:
         for n, m in enumerate(faltam, 1):

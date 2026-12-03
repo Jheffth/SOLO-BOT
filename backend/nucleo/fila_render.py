@@ -22,6 +22,7 @@ copiada para cá na hora do pedido.
 import base64
 import contextlib
 import contextvars
+import functools
 import json
 import logging
 import re
@@ -47,6 +48,7 @@ EDICOES = {"fotoedit": ("edicao", "imagem"), "removeroupa": ("edicao", "imagem")
            # vídeos: "video_ref" (rosto travado pela foto base, ref1) ou "video_mystic"; ver RENDER_VIDEO_WORKFLOW
            "animafoto": (config.RENDER_VIDEO_WORKFLOW, "video"),
            "danca": ("danca", "video"),                             # vídeo de referência (ref1, .mp4) + foto da modelo
+           "danca2": ("danca2", "video"),                           # o mesmo com o Wan Animate 2: só na nuvem, fundo pelo texto
            "estender": (config.RENDER_VIDEO_WORKFLOW, "video"),     # último quadro do vídeo base → clipe novo → emendado
            "continuar": (config.RENDER_VIDEO_WORKFLOW, "video"),
            "corte": (config.RENDER_VIDEO_WORKFLOW, "video")}        # 2ª etapa do /corte (a 1ª é o quadro_corte)    # igual, mas a IA escreve o prompt pela história
@@ -96,6 +98,32 @@ def workflow_do_destino(workflow: Optional[str], destino: Optional[str]) -> Opti
     return (WORKFLOW_NA_NUVEM if destino == "nuvem" else _WORKFLOW_NO_PC).get(workflow, workflow)
 
 
+# Workflows que só rodam na nuvem (o manifesto traz "so_nuvem": true): o modelo não cabe nem existe no PC. O pedido vai
+# para a nuvem mesmo com o padrão da conta em "local" ou com "local" no texto, e `/render local N` é recusado.
+SO_NUVEM_FIXO = ("danca2",)            # vale mesmo se a pasta dos manifestos não estiver à mão
+SO_NUVEM_AVISO = "O Dançar com Animate 2 roda só na nuvem."
+
+
+@functools.lru_cache(maxsize=1)
+def _so_nuvem_dos_manifestos() -> frozenset:
+    achados = set()
+    try:
+        for alvo in Path(config.RENDER_WORKFLOWS_DIR).glob("*/manifesto.json"):
+            try:
+                if json.loads(alvo.read_text(encoding="utf-8-sig")).get("so_nuvem") is True:
+                    achados.add(alvo.parent.name)
+            except (OSError, ValueError, AttributeError):
+                continue
+    except OSError:
+        pass
+    return frozenset(achados)
+
+
+def so_nuvem(workflow: Optional[str]) -> bool:
+    """Este workflow só roda na GPU da nuvem?"""
+    return bool(workflow) and (workflow in SO_NUVEM_FIXO or workflow in _so_nuvem_dos_manifestos())
+
+
 def separar_destino(texto: str) -> Tuple[Optional[str], str]:
     """(destino | None, resto). `nuvem ela vira de costas` → ("nuvem", "ela vira de costas")."""
     m = _MODIFICADOR.match(texto or "")
@@ -126,6 +154,8 @@ def _por_destino(mapper, connection, pedido):      # noqa: ARG001 — assinatura
         if escolhido not in DESTINOS:
             escolhido = connection.execute(select(Conta.render_destino).where(Conta.id == pedido.conta_id)).scalar()
         pedido.destino = escolhido if escolhido in DESTINOS else "local"
+    if so_nuvem(pedido.workflow):                  # só existe na nuvem: nem o padrão da conta nem "local" mudam isso
+        pedido.destino = "nuvem"
     pedido.workflow = workflow_do_destino(pedido.workflow, pedido.destino)
 
 
@@ -527,6 +557,9 @@ def _avisar_pronto(db: Session, p: RenderPedido, midia: dict) -> bool:
     if p.comando == "danca":
         texto = (f"💃 Dancinha pronta: *{titulo}*." if avulso(p) else
                  f"💃 Dancinha pronta: *{titulo}*. Ela é o vídeo base: siga com `/continuar` ou `/estender ...`.")
+    if p.comando == "danca2":
+        texto = (f"💃 Dancinha (Animate 2) pronta: *{titulo}*." if avulso(p) else
+                 f"💃 Dancinha (Animate 2) pronta: *{titulo}*. Ela é o vídeo base: siga com `/continuar` ou `/estender ...`.")
     if p.comando == WORKFLOW_LIVRE:
         texto = (f"🎬 Vídeo pronto: *{titulo}*. Ele é o vídeo base." if (p.tipo or "imagem") == "video"
                  else f"📸 Imagem pronta: *{titulo}*. Ela é a foto base.")
@@ -543,9 +576,12 @@ def _avisar_erro(db: Session, p: RenderPedido) -> bool:
     onde = "na nuvem" if nuvem else "no ComfyUI"
     # nada se perde: o pedido fica guardado em 'erro' e volta para a fila do PC com um comando
     refazer = f" O pedido ficou guardado: refaça no PC com `/render local {p.id}`." if nuvem else ""
+    if so_nuvem(p.workflow):          # no PC só existe o Animate 1: a oferta é refazer com ele, mesma foto e mesmo vídeo
+        refazer = (f" O pedido ficou guardado: refaça no PC com o `/danca` (Animate 1), com a mesma foto e o mesmo "
+                   f"vídeo: `/render danca {p.id}`.")
     if p.comando in EDICOES:
         oque = {"fotoedit": "a edição", "removeroupa": "a edição", "addperson": "a pessoa nova",
-                "quadro_pessoa": "a pessoa no último quadro", "entrada": "a entrada da pessoa", "danca": "a dancinha",
+                "quadro_pessoa": "a pessoa no último quadro", "entrada": "a entrada da pessoa", "danca": "a dancinha", "danca2": "a dancinha (Animate 2)",
                 "quadro_corte": "a câmera nova", "corte": "o trecho do corte de câmera", "estender": "a extensão do vídeo", "continuar": "a continuação do vídeo"}.get(p.comando, "o vídeo")
         return _entregar(db, p, f"⚠️ Não consegui fazer {oque} *{titulo}* {onde}: {p.erro or 'erro desconhecido'}.{refazer}")
     return _entregar(db, p, f"⚠️ Não consegui gerar a foto de *{titulo}* {onde}: {p.erro or 'erro desconhecido'}. "
@@ -556,7 +592,7 @@ def _avisar_erro(db: Session, p: RenderPedido) -> bool:
 _ROTULOS = {"pendente": "⏳ na fila", "rodando": "🎨 gerando", "pronto": "✅ pronta", "erro": "⚠️ erro", "cancelado": "🚫 cancelado"}
 
 
-_ICONES = {"danca": "💃 ", "fotoedit": "✏️ ", "removeroupa": "🩱 ", "animafoto": "🎬 ", "estender": "⏩ ", "continuar": "🤖 ", "roupa": "👗 ", "cosplay": "🎭 ", "addperson": "👥 ", "quadro_pessoa": "👥 ", "entrada": "🚪 ", "quadro_corte": "🎥 ", "corte": "🎥 ", "realismo": "📸 ", "criativo": "📸 "}
+_ICONES = {"danca": "💃 ", "danca2": "💃 ", "fotoedit": "✏️ ", "removeroupa": "🩱 ", "animafoto": "🎬 ", "estender": "⏩ ", "continuar": "🤖 ", "roupa": "👗 ", "cosplay": "🎭 ", "addperson": "👥 ", "quadro_pessoa": "👥 ", "entrada": "🚪 ", "quadro_corte": "🎥 ", "corte": "🎥 ", "realismo": "📸 ", "criativo": "📸 "}
 
 
 def _linha(p: RenderPedido) -> str:
@@ -580,6 +616,9 @@ def mudar_destino(db: Session, conta: Conta, destino: str, alvo: str) -> str:
         return f"O pedido #{p.id} já terminou ({_ROTULOS.get(p.status, p.status)}): só dá para mudar um da fila ou com erro."
     if p.workflow in ENVIADOS + ("models", "quadro"):
         return f"O pedido #{p.id} não passa pelo ComfyUI."
+    if destino == "local" and so_nuvem(p.workflow):
+        return (f"☁️ {SO_NUVEM_AVISO} Para refazer o pedido #{p.id} no PC com o `/danca` (Animate 1), com a mesma foto e "
+                f"o mesmo vídeo: `/render danca {p.id}`.")
     voltou = p.status == "erro"
     p.destino, p.status, p.erro, p.reservado_ate, p.progresso = destino, "pendente", None, None, 0
     p.workflow = workflow_do_destino(p.workflow, destino)
@@ -590,6 +629,33 @@ def mudar_destino(db: Session, conta: Conta, destino: str, alvo: str) -> str:
     return f"{_ONDE[destino]} Pedido #{p.id} {'voltou para a fila' if voltou else 'mudou'}: vai rodar {lugar}."
 
 
+def refazer_com_animate1(db: Session, conta: Conta, alvo: str) -> str:
+    """/render danca N: o pedido N de Dançar com Animate 2 (na fila ou que deu erro) vira um /danca comum (Animate 1) no
+    PC, com a mesma foto e o mesmo vídeo de referência. É a saída quando a nuvem falha ou o crédito acaba."""
+    if not alvo.lstrip("#").isdigit():
+        return "Diga qual: `/render danca 12`."
+    p = db.get(RenderPedido, int(alvo.lstrip("#")))
+    if not p or p.conta_id != conta.id:
+        return "Não achei esse pedido na sua fila."
+    if p.comando != "danca2":
+        return f"O pedido #{p.id} não é um Dançar com Animate 2. Para mudar onde ele roda: `/render local {p.id}`."
+    if p.status == "rodando":
+        return f"O pedido #{p.id} está rodando agora; espere terminar ou cancele com `/render cancelar {p.id}`."
+    if p.status not in ("pendente", "erro"):
+        return f"O pedido #{p.id} já terminou ({_ROTULOS.get(p.status, p.status)})."
+    if not _arquivo_ref(p, 1):
+        return f"O vídeo de referência do pedido #{p.id} já saiu do servidor. Mande o vídeo de novo com a legenda `/danca`."
+    if p.base_id and not caminho(db.get(RenderPedido, p.base_id)):
+        p.base_id = None                         # a foto saiu do servidor: o agente pega a foto base atual
+    workflow, tipo = EDICOES["danca"]
+    p.workflow, p.comando, p.tipo, p.destino = workflow, "danca", tipo, "local"
+    p.positivo = ""                              # o texto estruturado é só do Animate 2
+    p.status, p.erro, p.reservado_ate, p.progresso, p.tentativas = "pendente", None, None, 0, 0
+    db.commit()
+    return (f"🖥️ Pedido #{p.id} voltou para a fila como `/danca` (Animate 1): vai rodar no ComfyUI do PC, com a mesma "
+            "foto e o mesmo vídeo.")
+
+
 def comando(db: Session, conta: Conta, argumento: str = "") -> str:
     """/render: a fila da conta. /render cancelar N tira um pedido aberto."""
     if not conta.admin:
@@ -597,6 +663,8 @@ def comando(db: Session, conta: Conta, argumento: str = "") -> str:
     partes = (argumento or "").strip().split()
     if partes and partes[0].lower() in DESTINOS:
         return mudar_destino(db, conta, partes[0].lower(), partes[1] if len(partes) > 1 else "")
+    if partes and _sem_acento(partes[0].lower()) == "danca":
+        return refazer_com_animate1(db, conta, partes[1] if len(partes) > 1 else "")
     if partes and _sem_acento(partes[0].lower()) in ("cancelar", "cancela", "tirar"):
         if len(partes) < 2 or not partes[1].lstrip("#").isdigit():
             return "Diga qual: `/render cancelar 12`."
@@ -971,9 +1039,12 @@ def limpar_arquivos(db: Session, conta_id: int) -> int:
     pasta = Path(config.RENDER_DIR) / str(conta_id)      # referências de pedidos que já terminaram
     abertos = {i for (i,) in db.query(RenderPedido.id).filter(RenderPedido.conta_id == conta_id,
                                                               RenderPedido.status.in_(("pendente", "rodando")))}
+    # as de um pedido que deu erro ficam enquanto ele não vence: é com elas que ele é refeito (/render local N, /render danca N)
+    com_erro = {i for (i,) in db.query(RenderPedido.id).filter(RenderPedido.conta_id == conta_id, RenderPedido.status == "erro",
+                                                               RenderPedido.criado_em >= limite)}
     for alvo in pasta.glob("*_ref*.*") if pasta.is_dir() else []:
         try:
-            if int(alvo.name.split("_ref", 1)[0]) not in abertos:
+            if int(alvo.name.split("_ref", 1)[0]) not in abertos | com_erro:
                 alvo.unlink(missing_ok=True)
         except (ValueError, OSError):
             continue
@@ -1567,6 +1638,145 @@ def _dancar(db: Session, conta: Conta, canal: Optional[str], conteudo: bytes, mi
         fila += f" — sem foto base, usei a {usou.titulo}"
     tempo = f" de até {total or duracao} s" if (total or duracao) else ""
     return f"💃 Dancinha `#{p.id}`{tempo} na fila{fila}: o vídeo chega aqui quando o ComfyUI terminar."
+
+
+# ── Dançar com o Wan Animate 2 (danca2): só na nuvem, e o fundo vem do texto ─────────────────────────
+# O Animate 2 lê o vídeo de referência direto (sem esqueleto de pose) e NÃO copia o fundo da foto: o cenário sai do texto,
+# no formato "Character Description: ...\nBackground description: ...". A IA escreve as duas linhas vendo a foto.
+INSTRUCAO_DANCA2 = """You write the text prompt for Wan Animate 2, a model that makes the person of a reference photo
+perform the motion of a driving video. The background of the result comes ONLY from your text, not from the photo.
+You receive the reference photo and, sometimes, a scene requested by the user (in Portuguese).
+
+Answer with EXACTLY two lines, in English, and nothing else:
+Character Description: <how the person in the photo looks>
+Background description: <the scene behind the person>
+
+Rules:
+- Line 1: only the LOOKS of the person in the photo: gender, adult age range, skin tone, hair (color, length, style),
+  build, outfit (pieces, colors, fabric), shoes and accessories. No name, no motion, no pose, no camera words.
+- Line 2: the place and the light, in one or two sentences. If the user asked for a scene, translate it faithfully and
+  complete it with coherent light and depth. If there is no request, describe the place that is visible in the photo.
+- No motion and no camera movement in either line. No markdown, no quotes, no extra lines.
+- If the person in the photo looks under 18, or the photo or the request shows or names a real, famous or otherwise
+  identifiable public person, answer with a single line: RECUSA: <short reason in Portuguese>"""
+_DANCA2_FORMATO = re.compile(r"^\s*Character\s+Description\s*:\s*(\S.*?)\s*\n+\s*Background\s+description\s*:\s*(\S.*?)\s*$",
+                             re.I | re.S)
+
+
+def texto_do_animate2(texto: str) -> Optional[str]:
+    """As duas linhas no formato que o Animate 2 espera, ou None se o texto não está nesse formato."""
+    m = _DANCA2_FORMATO.match(texto or "")
+    if not m:
+        return None
+    personagem, fundo = (re.sub(r"\s+", " ", parte).strip() for parte in m.groups())
+    return f"Character Description: {personagem}\nBackground description: {fundo}"
+
+
+def criar_texto_danca2(foto: bytes, mime: str, cenario: str = "", espera: float = 45) -> Tuple[Optional[str], Optional[str]]:
+    """(texto estruturado, recusa). A mesma IA do /continuar descreve a pessoa da foto e monta o cenário: o pedido pelo
+    usuário ou, sem pedido, o da própria foto. Texto None e recusa None = a IA não respondeu direito."""
+    pedido = ("USER SCENE (Portuguese): " + cenario) if cenario else "USER SCENE: none — describe the place visible in the photo"
+    try:
+        from nucleo import grok
+        saida = grok.gerar(INSTRUCAO_DANCA2, pedido, max_tokens=500, temperatura=.3, timeout=espera,
+                           imagens=[(mime or "image/jpeg", base64.b64encode(foto).decode("ascii"))])
+    except Exception:  # noqa: BLE001
+        log.exception("Falha ao escrever o texto do Dançar com Animate 2")
+        saida = None
+    saida = re.sub(r"^```[a-z]*\s*|\s*```$", "", (saida or "").strip()).strip().strip('"“”').strip()
+    if saida.upper().startswith("RECUSA"):
+        return None, (saida.split(":", 1)[-1].strip() or "a foto ou o pedido não pode ser usado")
+    pronto = texto_do_animate2(saida)
+    return (pronto if pronto and len(pronto) <= 2500 else None), None
+
+
+def dancar2(db: Session, conta: Conta, canal: Optional[str], conteudo: bytes, mime: str, texto: str = "",
+            foto_id: Optional[int] = None, modelo: Optional[str] = None) -> str:
+    """Vídeo enviado com a legenda /danca2 [8s] [cenário]: a pessoa da foto repete o movimento do vídeo com o Wan
+    Animate 2 (workflow `danca2`). Roda SEMPRE na nuvem: com o padrão da conta em "local", ou com "local" no texto, o
+    pedido vai para a nuvem do mesmo jeito e a resposta avisa. O texto é o cenário (opcional): a IA monta as duas
+    linhas que o modelo espera. Com `foto_id` ou `modelo` (Solo Camarim) a foto vale só para esta dança."""
+    pedido, texto = separar_destino(texto)
+    avisar = pedido == "local" or (pedido is None and destino_da_conta(conta) == "local")
+    with usando_destino("nuvem"):
+        resposta = _com_destino(db, conta, "nuvem", _dancar2(db, conta, canal, conteudo, mime, texto, foto_id, modelo))
+    return resposta + (f"\n☁️ {SO_NUVEM_AVISO}" if avisar and "na fila" in resposta else "")
+
+
+def _dancar2(db: Session, conta: Conta, canal: Optional[str], conteudo: bytes, mime: str, texto: str,
+             foto_id: Optional[int] = None, modelo_da_foto: Optional[str] = None) -> str:
+    if not conta.admin:
+        return "🔒 A sessão de edição do ComfyUI é só do Arquiteto, por enquanto."
+    from canais import midia as _midia
+    video = _midia.validar({"base64": base64.b64encode(conteudo or b"").decode("ascii"),
+                            "mime": (mime or "").split(";")[0].strip()})
+    if not video or video["tipo"] != "video":
+        return ("💃 O vídeo de referência precisa ser .mp4 de até "
+                f"{_midia.VIDEO_MAX // 1048576} MB. Vídeos .mov (iPhone) precisam ser convertidos para .mp4 antes.")
+    texto = (texto or "").strip()
+    duracao, m = None, _DURACAO.match(texto)
+    if m:
+        duracao, texto = max(1, min(DANCA_MAX_S, int(m.group(1)))), texto[m.end():].strip()
+    cru = texto.startswith("!")                      # "!" = o texto já vem pronto, em inglês, nas duas linhas
+    cenario = texto[1:].strip() if cru else re.sub(r"\s+", " ", texto).strip()
+    if _tem_termo_de_menor(cenario):
+        return "🚫 Não faço isso: o pedido tem termos que sugerem menor de idade."
+    # A foto é escolhida agora (e não quando o agente pega o pedido): é dela que sai a descrição da pessoa.
+    modelo = _selecionado(conta)
+    usou = escolhida = None
+    if foto_id:
+        escolhida = db.get(RenderPedido, foto_id)
+        if not (escolhida and escolhida.conta_id == conta.id and escolhida.status == "pronto"
+                and (escolhida.tipo or "imagem") == "imagem" and caminho(escolhida)):
+            return "🖼️ Não achei essa foto (ou o arquivo dela já saiu do servidor). Escolha outra."
+    elif modelo_da_foto:
+        escolhida = base_da_modelo(db, conta, modelo_da_foto, virar_base=False)
+        if not escolhida:
+            return "🖼️ Não consegui pegar a foto dessa modelo no Solo Models. Escolha outra foto."
+    foto = escolhida or base_atual(db, conta, modelo)
+    if not foto and _ha_base_ou_foto_a_caminho(db, conta, modelo):
+        return "🖼️ A foto base ainda está sendo gerada. Espere ela ficar pronta e mande o vídeo de novo com `/danca2`."
+    if not foto:
+        foto = usou = base_da_modelo(db, conta, modelo)
+    alvo = caminho(foto) if foto else None
+    if not alvo:
+        return ("🖼️ Não há foto de quem vai dançar. Gere uma com `/promptmodelo` (com `/autorender` ligado), "
+                "mande uma foto com a legenda `/base` ou escolha uma modelo no Solo Models.")
+    if cru:
+        positivo = texto_do_animate2(cenario)
+        if not positivo:
+            return ("💃 Com `!` o texto precisa vir pronto, em inglês, em duas linhas: `Character Description: ...` e "
+                    "`Background description: ...`. Sem o `!`, escreva só o cenário e a IA monta o resto.")
+    else:
+        positivo, recusa = criar_texto_danca2(alvo.read_bytes(), _MIME_EXT.get(alvo.suffix.lower(), "image/jpeg"), cenario)
+        if recusa:
+            return "🚫 Não dá para fazer essa dança: " + recusa
+        if not positivo:
+            return "⚠️ A IA não conseguiu descrever a foto agora. Tente de novo em instantes."
+    if _tem_termo_de_menor(positivo):
+        return "🚫 Não faço isso: o pedido tem termos que sugerem menor de idade."
+    segundos = _duracao_mp4(conteudo)
+    total = min(DANCA_MAX_S, max(1, round(segundos))) if segundos else None
+    if duracao and total:
+        total = min(total, duracao)
+    workflow, tipo = EDICOES["danca2"]
+    p = RenderPedido(conta_id=conta.id, workflow=workflow, comando="danca2", tipo=tipo, prompt_solo_id="",
+                     usuario_solo_id="", titulo=(cenario if cenario and not cru else "dancinha (Animate 2)")[:120],
+                     positivo=positivo[:_CAMPOS_HISTORIA], duracao=duracao, video_total=total or duracao,
+                     canal=(canal or None) and canal[:16], modelo_id=(foto.modelo_id or None) if escolhida else modelo,
+                     base_id=foto.id, seguinte=AVULSO if escolhida else None, destino="nuvem")
+    db.add(p)
+    db.flush()
+    if not _guardar_ref(p, 1, base64.b64decode(video["base64"]), "video/mp4"):
+        db.rollback()
+        return "⚠️ Não consegui guardar o vídeo de referência no servidor."
+    db.commit()
+    na_frente = db.query(RenderPedido).filter(RenderPedido.status.in_(ESTADOS_ABERTOS), RenderPedido.id < p.id).count()
+    fila = f" ({na_frente} na frente)" if na_frente else ""
+    if usou:
+        fila += f" — sem foto base, usei a {usou.titulo}"
+    tempo = f" de até {total or duracao} s" if (total or duracao) else ""
+    return f"💃 Dancinha (Animate 2) `#{p.id}`{tempo} na fila{fila}: o vídeo chega aqui quando o ComfyUI terminar."
 
 
 def _entrar_no_video(db: Session, conta: Conta, canal: str, comando: str, conteudo: bytes, mime: str,

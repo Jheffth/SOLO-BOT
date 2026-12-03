@@ -342,10 +342,14 @@ namespace Bella {
                     case "estudio_acao": await Acao(Vista.Texto(d,"comando"),Vista.Texto(d,"texto"),Vista.Inteiro(d,"duracao"),destino); break;
                     case "estudio_acoes": await Acoes(); break;
                     case "estudio_destino": await Simples("destino","/api/bella/estudio/destino",new {destino=destino ?? "local"}); break;
-                    case "estudio_refazer": await Simples("refazer","/api/bella/estudio/refazer",new {id=Vista.Inteiro(d,"id") ?? 0,destino=destino ?? "local"}); break;
+                    case "estudio_refazer":
+                        // um Dançar (Animate 2) só roda na nuvem: no PC ele é refeito com o Dançar comum (o campo só vai quando é o caso)
+                        if(Vista.Logico(d,"animate1")==true) await Simples("refazer","/api/bella/estudio/refazer",new {id=Vista.Inteiro(d,"id") ?? 0,destino="local",animate1=true});
+                        else await Simples("refazer","/api/bella/estudio/refazer",new {id=Vista.Inteiro(d,"id") ?? 0,destino=destino ?? "local"});
+                        break;
                     case "estudio_ref_escolher": EscolherReferencia(Vista.Texto(d,"tipo")); break;
                     case "estudio_danca": await Dancar(Vista.Texto(d,"video") ?? Vista.Texto(d,"origem"),Vista.Texto(d,"foto"),Vista.Texto(d,"modelo"),
-                        Vista.Logico(d,"recortar")==true,NumeroDe(d,"ini"),NumeroDe(d,"fim"),Vista.Inteiro(d,"duracao"),destino); break;
+                        Vista.Logico(d,"recortar")==true,NumeroDe(d,"ini"),NumeroDe(d,"fim"),Vista.Inteiro(d,"duracao"),destino,Vista.Texto(d,"acao"),Vista.Texto(d,"cenario")); break;
                     case "estudio_workflow": {
                         string wf=Vista.Texto(d,"workflow") ?? "";
                         if(!Regex.IsMatch(wf,"^[a-z0-9_]{1,40}$")) throw new InvalidOperationException("Não conheço esse workflow.");
@@ -656,7 +660,8 @@ namespace Bella {
         /// <summary>O Dançar do modal: a foto de quem dança (opcional; sem ela vale a foto base) e o vídeo do movimento.
         /// A foto que só existe neste computador sobe antes, por /estudio/danca/foto, e o id dela vai junto com o vídeo
         /// (um corpo binário por pedido, como o resto do app). Com `recortar`, só o trecho [ini, fim] do vídeo é enviado.</summary>
-        async Task Dancar(string video,string foto,string modelo,bool recortar,double ini,double fim,int? duracao,string destino) {
+        /// Com `acao` "danca2" é o Dançar com Animate 2 (só na nuvem): o `cenario` vai na descrição e a IA do servidor monta o texto.
+        async Task Dancar(string video,string foto,string modelo,bool recortar,double ini,double fim,int? duracao,string destino,string acao=null,string cenario=null) {
             string caminho=CaminhoDaOrigem(video);
             if(caminho==null || !File.Exists(caminho)) throw new InvalidOperationException("Escolha antes o vídeo do movimento.");
             if(Midias.MimeDoArquivo(caminho)!="video/mp4" || !Midias.Confere(caminho,"mp4")) throw new InvalidOperationException("O vídeo do movimento precisa ser .mp4.");
@@ -676,6 +681,8 @@ namespace Bella {
                 var consulta=new List<string>();
                 if(destino!=null) consulta.Add("destino="+destino);
                 if(duracao.HasValue && duracao.Value>0) consulta.Add("duracao="+Math.Min(30,duracao.Value));
+                if(acao=="danca2") consulta.Add("acao=danca2");
+                var textos=acao=="danca2" && !String.IsNullOrWhiteSpace(cenario) ? new Dictionary<string,string> { {"X-Bella-Descricao",cenario.Trim()} } : null;
                 foto=foto ?? "";
                 if(!String.IsNullOrEmpty(modelo) && Regex.IsMatch(modelo,"^[A-Za-z0-9-]{1,36}$") && foto.Length==0) consulta.Add("modelo="+modelo);
                 else if(foto.Length>0) {
@@ -689,7 +696,7 @@ namespace Bella {
                 }
                 byte[] bytes=await Task.Run(()=>File.ReadAllBytes(caminho));
                 Dictionary<string,object> r;
-                using(var c=Novo()) r=await c.Enviar("/api/bella/estudio/danca"+(consulta.Count>0 ? "?"+String.Join("&",consulta) : ""),bytes,"video/mp4",null,600);
+                using(var c=Novo()) r=await c.Enviar("/api/bella/estudio/danca"+(consulta.Count>0 ? "?"+String.Join("&",consulta) : ""),bytes,"video/mp4",textos,600);
                 // a foto da Galeria já saiu do servidor, mas a cópia está aqui: sobe a cópia e tenta de novo
                 bool ok=Em(r,"ok") is bool && (bool)Em(r,"ok");
                 if(!ok && foto.StartsWith("render:",StringComparison.Ordinal) && (Texto(Em(r,"texto")) ?? "").Contains("essa foto")) {
@@ -697,7 +704,7 @@ namespace Bella {
                     if(copia!=null && File.Exists(copia)) {
                         consulta.RemoveAll(x=>x.StartsWith("foto=",StringComparison.Ordinal));
                         consulta.Add("foto="+await EnviarFotoDaDanca(copia));
-                        using(var c=Novo()) r=await c.Enviar("/api/bella/estudio/danca?"+String.Join("&",consulta),bytes,"video/mp4",null,600);
+                        using(var c=Novo()) r=await c.Enviar("/api/bella/estudio/danca?"+String.Join("&",consulta),bytes,"video/mp4",textos,600);
                     }
                 }
                 Responder("danca",r);

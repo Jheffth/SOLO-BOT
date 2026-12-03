@@ -1,5 +1,5 @@
 {
-  "gerado_em": "2026-12-02T17:19:48",
+  "gerado_em": "2026-12-02T21:20:58",
   "comfyui": {
     "pasta": "C:\\JEFFERSON\\IA\\ComfyUI",
     "url": "https://github.com/comfyanonymous/ComfyUI.git",
@@ -8,7 +8,7 @@
   },
   "workflows": {
     "adicionar": {
-      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem-onnx\\tools\\solo_render\\workflows\\adicionar\\workflow_api.json",
+      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem\\tools\\solo_render\\workflows\\adicionar\\workflow_api.json",
       "classes": [
         "CLIPLoader",
         "ImageScale",
@@ -33,7 +33,7 @@
       ]
     },
     "cena": {
-      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem-onnx\\tools\\solo_render\\workflows\\cena\\workflow_api.json",
+      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem\\tools\\solo_render\\workflows\\cena\\workflow_api.json",
       "classes": [
         "CLIPLoader",
         "ImageScale",
@@ -57,7 +57,7 @@
       ]
     },
     "corte_quadro": {
-      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem-onnx\\tools\\solo_render\\workflows\\corte_quadro\\workflow_api.json",
+      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem\\tools\\solo_render\\workflows\\corte_quadro\\workflow_api.json",
       "classes": [
         "CLIPLoader",
         "ImageScaleToTotalPixels",
@@ -83,7 +83,7 @@
       ]
     },
     "danca": {
-      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem-onnx\\tools\\solo_render\\workflows\\danca\\workflow_api.json",
+      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem\\tools\\solo_render\\workflows\\danca\\workflow_api.json",
       "classes": [
         "BlockifyMask",
         "CLIPVisionLoader",
@@ -141,8 +141,54 @@
         "vae/wan_2.1_vae.safetensors"
       ]
     },
+    "danca2": {
+      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem\\tools\\solo_render\\workflows\\danca2\\workflow_api.json",
+      "classes": [
+        "BasicScheduler",
+        "CLIPLoader",
+        "CLIPTextEncode",
+        "CLIPVisionEncode",
+        "CLIPVisionLoader",
+        "ComfyMathExpression",
+        "ComfySwitchNode",
+        "ContextWindowsManual",
+        "CreateList",
+        "CreateVideo",
+        "EndLoop",
+        "GetImageSize",
+        "GetItemFromList",
+        "GetVideoComponents",
+        "ImageFromBatch",
+        "KSamplerSelect",
+        "LoadImage",
+        "LoadVideo",
+        "LoraLoaderModelOnly",
+        "ModelSamplingSD3",
+        "PrimitiveInt",
+        "RebatchImages",
+        "ResizeImageMaskNode",
+        "SamplerCustom",
+        "SaveVideo",
+        "StartLoop",
+        "TrimVideoLatent",
+        "UNETLoader",
+        "VAEDecode",
+        "VAELoader",
+        "Video Slice",
+        "WanAnimate2Cache",
+        "WanAnimate2ToVideo"
+      ],
+      "nos_personalizados": [],
+      "modelos": [
+        "clip_vision/clip_vision_h.safetensors",
+        "diffusion_models/wan_animate_2_bf16.safetensors",
+        "loras/lightx2v_I2V_14B_480p_cfg_step_distill_rank64_bf16.safetensors",
+        "text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors",
+        "vae/Wan2_1_VAE_bf16.safetensors"
+      ]
+    },
     "danca_nuvem": {
-      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem-onnx\\tools\\solo_render\\workflows\\danca_nuvem\\workflow_api.json",
+      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem\\tools\\solo_render\\workflows\\danca_nuvem\\workflow_api.json",
       "classes": [
         "BlockifyMask",
         "CLIPVisionLoader",
@@ -197,7 +243,7 @@
       ]
     },
     "edicao": {
-      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem-onnx\\tools\\solo_render\\workflows\\edicao\\workflow_api.json",
+      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem\\tools\\solo_render\\workflows\\edicao\\workflow_api.json",
       "classes": [
         "CLIPLoader",
         "KSampler",
@@ -220,7 +266,7 @@
       ]
     },
     "modelo": {
-      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem-onnx\\tools\\solo_render\\workflows\\modelo\\workflow_api.json",
+      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem\\tools\\solo_render\\workflows\\modelo\\workflow_api.json",
       "classes": [
         "CLIPLoader",
         "EmptyHunyuanImageLatent",
@@ -246,7 +292,7 @@
       ]
     },
     "video_mystic": {
-      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem-onnx\\tools\\solo_render\\workflows\\video_mystic\\workflow_api.json",
+      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem\\tools\\solo_render\\workflows\\video_mystic\\workflow_api.json",
       "classes": [
         "BasicGuider",
         "BasicScheduler",
@@ -278,7 +324,7 @@
       ]
     },
     "video_quadro_final": {
-      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem-onnx\\tools\\solo_render\\workflows\\video_quadro_final\\workflow_api.json",
+      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem\\tools\\solo_render\\workflows\\video_quadro_final\\workflow_api.json",
       "classes": [
         "BasicGuider",
         "BasicScheduler",
@@ -308,7 +354,7 @@
       ]
     },
     "video_ref": {
-      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem-onnx\\tools\\solo_render\\workflows\\video_ref\\workflow_api.json",
+      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem\\tools\\solo_render\\workflows\\video_ref\\workflow_api.json",
       "classes": [
         "BasicGuider",
         "BasicScheduler",
@@ -342,7 +388,7 @@
       ]
     },
     "video_ref_latente": {
-      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem-onnx\\tools\\solo_render\\workflows\\video_ref_latente\\workflow_api.json",
+      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\.claude\\worktrees\\render-nuvem\\tools\\solo_render\\workflows\\video_ref_latente\\workflow_api.json",
       "classes": [
         "BasicGuider",
         "BasicScheduler",
@@ -388,6 +434,7 @@
       "bytes": 1264219396,
       "usado_por": [
         "danca",
+        "danca2",
         "danca_nuvem"
       ],
       "origem": "workflow"
@@ -459,10 +506,25 @@
       "origem": "workflow"
     },
     {
+      "caminho": "diffusion_models/wan_animate_2_bf16.safetensors",
+      "bytes": 32789894104,
+      "usado_por": [
+        "danca2"
+      ],
+      "origem": "hugging face (só na nuvem)",
+      "so_nuvem": true,
+      "hf": {
+        "repo": "Comfy-Org/Wan-Animate-2",
+        "arquivo": "diffusion_models/wan_animate_2_bf16.safetensors",
+        "licenca": "apache-2.0"
+      }
+    },
+    {
       "caminho": "loras/lightx2v_I2V_14B_480p_cfg_step_distill_rank64_bf16.safetensors",
       "bytes": 738005744,
       "usado_por": [
         "danca",
+        "danca2",
         "danca_nuvem"
       ],
       "origem": "workflow"
@@ -584,6 +646,20 @@
       "origem": "workflow"
     },
     {
+      "caminho": "text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors",
+      "bytes": 6735906897,
+      "usado_por": [
+        "danca2"
+      ],
+      "origem": "hugging face (só na nuvem)",
+      "so_nuvem": true,
+      "hf": {
+        "repo": "Comfy-Org/Wan-Animate-2",
+        "arquivo": "text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors",
+        "licenca": "apache-2.0"
+      }
+    },
+    {
       "caminho": "upscale_models/4x-UltraSharp.pth",
       "bytes": 66961958,
       "usado_por": [
@@ -624,6 +700,20 @@
         "modelo"
       ],
       "origem": "workflow"
+    },
+    {
+      "caminho": "vae/Wan2_1_VAE_bf16.safetensors",
+      "bytes": 253806278,
+      "usado_por": [
+        "danca2"
+      ],
+      "origem": "hugging face (só na nuvem)",
+      "so_nuvem": true,
+      "hf": {
+        "repo": "Comfy-Org/Wan-Animate-2",
+        "arquivo": "vae/Wan2_1_VAE_bf16.safetensors",
+        "licenca": "apache-2.0"
+      }
     },
     {
       "caminho": "vae/wan_2.1_vae.safetensors",
@@ -720,10 +810,6 @@
     {
       "caminho": "SEEDVR2/seedvr2_ema_3b_fp8_e4m3fn.safetensors",
       "bytes": 3391544696
-    },
-    {
-      "caminho": "text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors",
-      "bytes": 6735906897
     },
     {
       "caminho": "upscale_models/RealESRGAN_x4plus.pth",
@@ -1138,7 +1224,8 @@
     "yarl": "1.25.1",
     "zipp": "4.1.2"
   },
-  "total_bytes": 124180521083,
-  "total_gb": 115.65,
+  "total_bytes": 163960128362,
+  "total_gb": 152.7,
+  "so_nuvem_gb": 37.05,
   "pasta_models_gb": 163.78
 }

@@ -19,7 +19,7 @@
     cosplay: "Cosplay", realismo: "Cena", criativo: "Cena criativa", base: "Foto enviada", video_base: "Vídeo enviado",
     quadro_pessoa: "Preparando a pessoa", quadro_corte: "Preparando a câmera", quadro: "Quadro",
     imagem: "Imagem criada", imagem_edit: "Imagem modificada", imagem_anima: "Imagem animada", imagem_foto: "Foto enviada", projeto: "Projeto finalizado",
-    danca: "Dancinha", trecho: "Trecho do editor", workflow: "Workflow"
+    danca: "Dancinha", danca2: "Dancinha (Animate 2)", trecho: "Trecho do editor", workflow: "Workflow"
   };
   const EXIGE_TEXTO = { animafoto: true, estender: true, fotoedit: true };      // Continuar e Corte aceitam vazio
   const SEM_DURACAO = { fotoedit: true };
@@ -203,7 +203,10 @@
       topo.appendChild(el("span", null, "erro"));
       const pe = el("div", "fila-pe");
       pe.appendChild(el("span", null, p.titulo || ""));
-      pe.appendChild(botao(nuvem(p) ? "Refazer no PC" : "Tentar de novo", () => C.enviar("estudio_refazer", { id: p.id, destino: "local" }), "pri",
+      // o Dançar (Animate 2) só roda na nuvem: no PC ele é refeito com o Dançar comum (Animate 1), mesma foto e mesmo vídeo
+      if (p.so_nuvem) pe.appendChild(botao("Refazer no PC com o Dançar comum", () => C.enviar("estudio_refazer", { id: p.id, destino: "local", animate1: true }), "pri",
+        "O Animate 2 roda só na nuvem. O pedido volta para a fila do PC como um Dançar comum (Animate 1), com a mesma foto e o mesmo vídeo"));
+      else pe.appendChild(botao(nuvem(p) ? "Refazer no PC" : "Tentar de novo", () => C.enviar("estudio_refazer", { id: p.id, destino: "local" }), "pri",
         nuvem(p) ? "O pedido volta para a fila do ComfyUI deste PC, com tudo o que ele tinha" : "O pedido volta para a fila"));
       item.append(topo, el("div", "fila-titulo", (nuvem(p) ? "A nuvem não conseguiu: " : "Não deu certo: ") + (p.erro || "erro desconhecido")), pe);
       lista.appendChild(item);
@@ -353,6 +356,35 @@
     const relogio = s => { s = Math.max(0, s); const m = Math.floor(s / 60); return m + ":" + String(Math.floor(s - m * 60)).padStart(2, "0"); };
     const importados = () => (C.importados || []);
     const limite = () => (acao && acao.duracao && acao.duracao.max) || 30;
+    // Dançar (Animate 2): o fundo vem do texto, então o mesmo modal ganha o campo Cenário (criado aqui, sem tela nova);
+    // e, como o modelo só roda na nuvem, o seletor PC/Nuvem fica travado em Nuvem, com a explicação ao lado.
+    const cenario = (() => {
+      const caixa = el("label", "danca-cenario"), campo = el("input", "imp-link");
+      caixa.style.cssText = "display:none;flex-direction:column;gap:6px;margin:0 0 12px";
+      campo.id = "danca-cenario"; campo.type = "text"; campo.maxLength = 300; campo.autocomplete = "off";
+      campo.style.cssText = "background:rgba(0,0,0,.25);color:inherit;border:1px solid rgba(255,255,255,.16);border-radius:10px;padding:10px 12px;font:inherit;width:100%;box-sizing:border-box";
+      campo.placeholder = "ex.: num estúdio com luz neon"; campo.setAttribute("aria-label", "Cenário (opcional)");
+      campo.oninput = () => { mexeu = true; };
+      caixa.append(el("span", null, "Cenário (opcional)"), campo,
+        el("small", null, "O Animate 2 não copia o fundo da foto: o cenário vem deste texto. Vazio, a IA descreve o lugar da foto."));
+      caixa.lastChild.style.opacity = ".7";
+      const pe = modal.querySelector(".danca-pe"); if (pe) pe.parentNode.insertBefore(caixa, pe);
+      return { caixa: caixa, campo: campo };
+    })();
+    const segOnde = modal.querySelector(".seg.onde");
+    const soNuvem = () => !!(acao && acao.so_nuvem);
+    function travar() {
+      if (!segOnde) return;
+      const sim = soNuvem(), dica = (acao && acao.so_nuvem_dica) || "Roda só na nuvem.";
+      segOnde.querySelectorAll("button").forEach(b => {
+        b.disabled = sim && b.dataset.destino !== "nuvem";
+        if (sim) b.setAttribute("aria-checked", String(b.dataset.destino === "nuvem"));
+      });
+      let aviso = $("danca-onde-dica");
+      if (!aviso) { aviso = el("small"); aviso.id = "danca-onde-dica"; segOnde.parentNode.appendChild(aviso); }
+      aviso.textContent = sim ? dica + " O modelo dele não roda no PC." : ""; aviso.hidden = !sim;
+      segOnde.title = sim ? dica : "";
+    }
     // de onde cada coisa pode vir: [valor, rótulo, endereço para a prévia]
     function fotos() {
       const lista = [], b = estado && estado.base;
@@ -400,6 +432,7 @@
     }
     function desenhar() {
       if (modal.hidden || !acao) return;
+      travar();
       const lf = fotos(), lv = videos();
       encher(selFoto, lf, lf.length && lf[0][0] === "" ? null : "Escolha a foto…");
       encher(selVideo, lv, "Escolha o vídeo…"); tira(lv);
@@ -430,12 +463,12 @@
         : r.recortar ? "O vídeo tem " + dur.toFixed(1).replace(".", ",") + " s: serão usados " + r.usa.toFixed(1).replace(".", ",") + " s, de " + relogio(r.ini) + " a " + relogio(r.fim) + "."
         : "Duração: " + dur.toFixed(1).replace(".", ",") + " s. Para usar só um pedaço, ajuste o início e o fim abaixo.";
       // tempo e custo, pelo que o servidor informou
-      const s = temVideo && dur ? r.usa : max / 2, onde2 = onde.valor();
+      const s = temVideo && dur ? r.usa : max / 2, onde2 = soNuvem() ? "nuvem" : onde.valor();
       const segundos = d => { const p = acao.por_segundo && acao.por_segundo[d]; return p ? p.fixo + p.cada * s : (acao.estimado_s || {})[d]; };
       const custo = d => { const c = acao.custo && acao.custo[d], t = segundos(d); return c && t != null ? " · cerca de " + (c.moeda || "US$") + " " + (c.por_s * t + (c.espera || 0)).toFixed(2).replace(".", ",") + " (com a espera da GPU)" : d === "local" ? " · sem custo por pedido" : ""; };
       const frase = d => segundos(d) != null ? (d === "nuvem" ? "Na nuvem" : "No PC") + ": cerca de " + tempo(segundos(d)).replace("~", "") + custo(d) : "";
       $("danca-tempo").textContent = (temVideo && dur ? "" : "Para um vídeo de " + Math.round(s) + " s. ") + frase(onde2) + ".";
-      $("danca-tempo").title = frase(onde2 === "nuvem" ? "local" : "nuvem");
+      $("danca-tempo").title = soNuvem() ? "" : frase(onde2 === "nuvem" ? "local" : "nuvem");
       const falta = !temFoto ? "Falta a foto de quem dança." : !temVideo ? "Falta o vídeo do movimento." : !dur ? "Lendo o vídeo…" : "";
       $("danca-falta").textContent = enviando ? "Enviando… pode levar um minuto." : falta;
       const gerar = $("danca-gerar"); gerar.disabled = enviando || bloqueado || !!falta;
@@ -451,6 +484,12 @@
     function abrir(a) {
       acao = a; enviando = false; mexeu = false; esperaDoPc = null; dur = 0; somLigado = false; trazidos = new Set();
       caixaDoModal.style.removeProperty("--dx"); caixaDoModal.style.removeProperty("--dy"); $("danca-video-tira").dataset.chave = "";
+      const comCenario = !!(a.pede && a.pede.cenario), sub = modal.querySelector(".danca-topo p");
+      $("danca-titulo").textContent = a.nome || "Dançar";
+      if (sub) sub.textContent = comCenario ? "A pessoa da foto repete o movimento do vídeo, lido direto pelo Wan Animate 2. O fundo vem do cenário escrito, não da foto."
+        : "A pessoa da foto repete o movimento do vídeo.";
+      cenario.caixa.style.display = comCenario ? "flex" : "none"; cenario.campo.value = "";
+      if (segOnde) segOnde.querySelectorAll("button").forEach(b => b.setAttribute("aria-checked", String(b.dataset.destino === onde.valor())));
       selFoto.dataset.chave = selVideo.dataset.chave = ""; selFoto.replaceChildren(); selVideo.replaceChildren();
       $("danca-ini").value = 0; $("danca-fim").value = limite(); $("danca-confirma").hidden = true; erro("");
       conhecidos = new Set(importados().map(i => i.nome));
@@ -523,7 +562,8 @@
       const r = recorte(), f = selFoto.value, eModelo = f.indexOf("modelo:") === 0;
       enviando = true; erro(""); $("danca-confirma").hidden = true; desenhar();
       C.enviar("estudio_danca", { video: selVideo.value, foto: eModelo ? "" : f, modelo: eModelo ? f.slice(7) : "", recortar: r.recortar, ini: r.ini, fim: r.fim,
-        duracao: Math.max(1, Math.min(limite(), Math.ceil(r.usa - 0.05))), destino: onde.paraEnviar() });
+        duracao: Math.max(1, Math.min(limite(), Math.ceil(r.usa - 0.05))), destino: soNuvem() ? "nuvem" : onde.paraEnviar(),
+        acao: acao.comando || "danca", cenario: acao.pede && acao.pede.cenario ? cenario.campo.value.trim() : "" });
     };
     onde.aoMudar(() => desenhar());
     return { abrir: abrir, aberto: () => !modal.hidden, desenhar: desenhar, chegaram: chegaram,
@@ -670,6 +710,10 @@
       acao("continuar", "Continuar", "continuar", pede("video", "opcional")), acao("corte", "Corte de câmera", "camera", pede("video", "opcional")),
       acao("fotoedit", "Editar foto", "editar", pede("foto", "obrigatorio", { duracao: false }), { duracao: null, tipo: "imagem" }),
       acao("danca", "Dançar", "danca", pede("foto", "nao", { video: true }), { como: "danca", workflow: "danca", descricao: "A modelo da foto base repete o movimento do vídeo de referência.", duracao: { min: 1, max: 30, padrao: 15 }, estimado_s: { local: 1200, nuvem: 150 }, por_segundo: { local: { fixo: 0, cada: 222 }, nuvem: { fixo: 60, cada: 25 } }, custo: { nuvem: { por_s: 0.000942, espera: 0.11, moeda: "US$" } } })] });
+    acoes.push(acao("danca2", "Dançar (Animate 2)", "danca", pede("foto", "nao", { video: true, cenario: true }), { como: "danca", workflow: "danca2", so_nuvem: true, so_nuvem_dica: "O Dançar com Animate 2 roda só na nuvem.",
+      descricao: "A pessoa da foto repete o movimento do vídeo (Animate 2). O cenário vem do texto.", duracao: { min: 1, max: 30, padrao: 30 }, estimado_s: { local: null, nuvem: 300 }, por_segundo: { nuvem: { fixo: 60, cada: 90 } }, custo: { nuvem: { por_s: 0.000942, espera: 0.11, moeda: "US$" } } }));
+    desenharAcoes();
+    if (new URLSearchParams(location.search).get("form") === "danca2") setTimeout(() => danca.abrir(acoes.find(a => a.id === "danca2")), 300);
     if (new URLSearchParams(location.search).get("form") === "danca") setTimeout(() => { onde.doServidor("nuvem"); danca.abrir(acoes.find(a => a.id === "danca")); }, 300);
   }
 
