@@ -190,8 +190,17 @@
       editar.onclick = () => { if (!urlV) return; video.pause(); abrirVisor(v, urlV); if (C.abrirEditor) C.abrirEditor("render:" + v.id); };
     }
   }
+  // erros que o usuário descartou da fila: só some da tela deste PC (o servidor os mostra por 24 h)
+  const DESCARTADOS = "camarim.erros_descartados";
+  let descartados = [];
+  try { descartados = JSON.parse(localStorage.getItem(DESCARTADOS) || "[]").filter(Number.isInteger); } catch (e) { }
+  function descartarErro(id) {
+    descartados = descartados.filter(x => x !== id).concat(id).slice(-50);
+    try { localStorage.setItem(DESCARTADOS, JSON.stringify(descartados)); } catch (e) { }
+    desenharFila();
+  }
   function desenharFila() {
-    const fila = estado.fila || [], erros = estado.erros || [];
+    const fila = estado.fila || [], erros = (estado.erros || []).filter(p => !descartados.includes(p.id));
     $("est-fila-conta").textContent = fila.length ? "(" + fila.length + ")" : "";
     if (!mudou("fila", [fila, erros])) return;
     const lista = $("est-fila"); lista.replaceChildren();
@@ -201,14 +210,18 @@
       const item = el("div", "fila-item erro"), topo = el("div", "fila-topo");
       topo.appendChild(el("b", null, "#" + p.id + " · " + rotulo(p.comando) + (p.duracao ? " · " + p.duracao + " s" : "") + marca(p)));
       topo.appendChild(el("span", null, "erro"));
-      const pe = el("div", "fila-pe");
-      pe.appendChild(el("span", null, p.titulo || ""));
+      const pe = el("div", "fila-pe"), acoesErro = el("div", "fila-acoes");
+      pe.appendChild(el("span", "fila-nome", p.titulo || ""));
       // o Dançar (Animate 2) só roda na nuvem: no PC ele é refeito com o Dançar comum (Animate 1), mesma foto e mesmo vídeo
-      if (p.so_nuvem) pe.appendChild(botao("Refazer no PC com o Dançar comum", () => C.enviar("estudio_refazer", { id: p.id, destino: "local", animate1: true }), "pri",
-        "O Animate 2 roda só na nuvem. O pedido volta para a fila do PC como um Dançar comum (Animate 1), com a mesma foto e o mesmo vídeo"));
-      else pe.appendChild(botao(nuvem(p) ? "Refazer no PC" : "Tentar de novo", () => C.enviar("estudio_refazer", { id: p.id, destino: "local" }), "pri",
-        nuvem(p) ? "O pedido volta para a fila do ComfyUI deste PC, com tudo o que ele tinha" : "O pedido volta para a fila"));
-      item.append(topo, el("div", "fila-titulo", (nuvem(p) ? "A nuvem não conseguiu: " : "Não deu certo: ") + (p.erro || "erro desconhecido")), pe);
+      if (p.so_nuvem) acoesErro.appendChild(botao("Refazer", () => C.enviar("estudio_refazer", { id: p.id, destino: "local", animate1: true }), "pri",
+        "Refaz no PC com o Dançar comum: o Animate 2 roda só na nuvem, então o pedido volta para a fila do PC como um Dançar comum (Animate 1), com a mesma foto e o mesmo vídeo"));
+      else acoesErro.appendChild(botao("Refazer", () => C.enviar("estudio_refazer", { id: p.id, destino: "local" }), "pri",
+        nuvem(p) ? "Refaz no PC: o pedido volta para a fila do ComfyUI deste PC, com tudo o que ele tinha" : "O pedido volta para a fila"));
+      acoesErro.appendChild(botao("Descartar", () => descartarErro(p.id), null, "Tira este erro da fila (só nesta tela)"));
+      pe.appendChild(acoesErro);
+      const msg = el("div", "fila-titulo", (nuvem(p) ? "A nuvem não conseguiu: " : "Não deu certo: ") + (p.erro || "erro desconhecido"));
+      msg.title = msg.textContent;          // a mensagem inteira, quando o card corta em duas linhas
+      item.append(topo, msg, pe);
       lista.appendChild(item);
     });
     fila.forEach((p, i) => {

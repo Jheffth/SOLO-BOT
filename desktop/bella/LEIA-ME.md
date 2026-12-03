@@ -65,7 +65,8 @@ Por enquanto é só para a conta administradora, como o Solo Render no chat.
   só para os três e começa no padrão.
 - A marca ☁ aparece nos pedidos da fila, nos resultados, na cadeia do Criar e nos trechos do editor feitos na nuvem.
 - Se a nuvem falhar (por exemplo, o crédito do mês acabou), o pedido aparece na Fila com a mensagem do servidor e o
-  botão **Refazer no PC**, que o devolve à fila do ComfyUI deste computador.
+  botão **Refazer**, que o devolve à fila do ComfyUI deste computador (um Dançar com Animate 2 volta como Dançar
+  comum). O **Descartar** ao lado tira o card da Fila só nesta tela (fica guardado no PC; o servidor mostra erros por 24 h).
 
 **Dançar** — no Estúdio, o botão Dançar abre um modal com dois espaços e o Gerar. Fecha no X, no Esc ou clicando
 fora (pede confirmação se algo já foi escolhido). A janela se move arrastando o cabeçalho, e o fundo não é desfocado.
