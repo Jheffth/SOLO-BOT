@@ -594,7 +594,8 @@ def test_destino_padrao_da_conta_e_modificador_do_comando(banco):
     r = fila_render.pedir(db, conta, "telegram", "animafoto", "nuvem 8s ela dança")
     p = _ultimo(db)
     assert (p.destino, p.duracao, p.positivo) == ("nuvem", 8, "ela dança")
-    assert r.startswith("☁️") and "GPU da nuvem terminar" in r and "mais antigo(s) na fila do PC" in r
+    # as duas animações partem da mesma foto e uma não depende da outra: o PC e a nuvem geram ao mesmo tempo, sem aviso de espera
+    assert r.startswith("☁️") and "GPU da nuvem terminar" in r and "⏳" not in r
     assert "nuvem" in fila_render.comando_destino(db, conta, "") and conta.render_destino is None
     assert "nuvem*" in fila_render.comando_destino(db, conta, "nuvem") and conta.render_destino == "nuvem"
     fila_render.pedir(db, conta, "telegram", "fotoedit", "de óculos")
@@ -641,6 +642,57 @@ def test_corrente_que_mistura_destinos_nao_se_parte(banco):
     fila_render.concluir(db, do_pc.id, base64.b64encode(MP4).decode(), "video/mp4")
     pego = fila_render.reservar(db, "nuvem")
     assert pego.id == da_nuvem.id and pego.base_id == do_pc.id  # continua do vídeo que o PC acabou de fazer
+
+
+def test_pc_e_nuvem_geram_ao_mesmo_tempo_quando_um_nao_depende_do_outro(cliente, banco):
+    """O PC e a nuvem não disputam a fila: um pedido só espera o outro executor quando parte do resultado dele."""
+    db, conta = banco
+    foto = _pronto(db, conta)
+    video = _pronto(db, conta, tipo="video", conteudo=MP4, workflow="video_ref", comando="animafoto", duracao=6, video_total=6)
+    # uma dancinha avulsa na nuvem (não vira o vídeo base) e um Continuar no PC: os dois rodam juntos
+    danca = RenderPedido(conta_id=conta.id, workflow="danca2", comando="danca2", tipo="video", prompt_solo_id="", usuario_solo_id="",
+                         positivo="x", titulo="dancinha", base_id=foto.id, seguinte=fila_render.AVULSO, destino="nuvem")
+    db.add(danca)
+    db.commit()
+    r = fila_render.pedir(db, conta, "telegram", "estender", "local !ela levanta")
+    continuar = _ultimo(db)
+    assert "⏳" not in r and fila_render.espera_por(db, continuar) is None
+    assert fila_render.reservar(db, "nuvem").id == danca.id
+    pego = fila_render.reservar(db, "local")                    # com a nuvem ocupada, o PC já pega o dele
+    assert pego.id == continuar.id and pego.base_id == video.id
+    # uma edição de foto na nuvem enquanto o PC faz o vídeo: também não se esperam (um mexe na foto, o outro no vídeo)
+    r = fila_render.pedir(db, conta, "telegram", "fotoedit", "nuvem de óculos")
+    edicao = _ultimo(db)
+    assert "⏳" not in r and fila_render.espera_por(db, edicao) is None
+    # uma animação no PC DEPOIS dessa edição parte da foto que a nuvem ainda está fazendo: aí espera, e diz de quem
+    r = fila_render.pedir(db, conta, "telegram", "animafoto", "local !ela acena")
+    animar = _ultimo(db)
+    assert fila_render.espera_por(db, animar) == edicao.id
+    assert f"`#{edicao.id}`" in r and "fila da nuvem" in r and "espera aquele terminar" in r
+    # e outro trecho do MESMO vídeo, pedido na nuvem, espera o trecho do PC (senão os dois partiriam do mesmo ponto)
+    r = fila_render.pedir(db, conta, "telegram", "estender", "nuvem !ela senta")
+    outro = _ultimo(db)
+    assert fila_render.espera_por(db, outro) == continuar.id
+    assert f"`#{continuar.id}`" in r and "fila do PC" in r and f"/render nuvem {continuar.id}" in r
+    # a tela recebe de quem cada um espera (o campo `espera` de cada item da fila)
+    from routers import bella_estudio
+    assert bella_estudio._na_fila(db, conta, outro)["espera"] == continuar.id
+    assert bella_estudio._na_fila(db, conta, edicao)["espera"] is None
+    # o corte pedido num espaço do editor é rascunho solto: a 1ª etapa dele não segura os trechos do vídeo base
+    fila_render.concluir(db, continuar.id, base64.b64encode(MP4).decode(), "video/mp4")
+    solto = RenderPedido(conta_id=conta.id, workflow="corte_quadro", comando="quadro_corte", tipo="imagem", prompt_solo_id="",
+                         usuario_solo_id="", positivo="<qma> x", titulo="corte", canal=fila_render.RASCUNHO, destino="local",
+                         seguinte=json.dumps({"positivo": "x", "duracao": 6, "trecho": True}))
+    db.add(solto)
+    db.commit()
+    fila_render.pedir(db, conta, "telegram", "estender", "nuvem !ela anda")
+    novo = _ultimo(db)
+    assert fila_render.espera_por(db, novo) == animar.id       # quem segura é a animação do PC (um vídeo novo), não o corte solto
+    animar.status = "cancelado"
+    db.commit()
+    assert fila_render.espera_por(db, novo) is None
+    assert not fila_render._troca_a_base(solto, True) and not fila_render._troca_a_base(danca, True)
+    assert fila_render._troca_a_base(edicao, False) and not fila_render._troca_a_base(edicao, True)
 
 
 def test_falha_na_nuvem_nao_perde_o_pedido_e_oferece_o_pc(cliente, banco, caixa):

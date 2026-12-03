@@ -585,8 +585,14 @@ bot / Camarim ──▶ Solo Bot (VPS): RenderPedido.destino = local | nuvem
 - As etapas de um pedido em duas partes (`/corte`, pessoa entrando no vídeo) rodam onde a primeira rodou.
 - O `/danca` na nuvem roda o workflow `danca_nuvem` (a `danca` sem a economia de memória, mesmo vídeo, mais rápida);
   no PC, a `danca`. O bot troca sozinho, também quando o pedido muda de executor.
-- Um pedido que precisa de base espera enquanto houver pedido mais antigo da mesma conta aberto no **outro** destino,
-  para os dois agentes não partirem a corrente em duas. O bot avisa quando isso acontece.
+- **O PC e a nuvem geram ao mesmo tempo** (03/12/2026). Um pedido só espera o outro executor quando **depende** dele:
+  quando há, no outro destino, um pedido mais antigo da mesma conta, ainda aberto, que vai trocar a base de que este
+  parte (`fila_render._de_quem_depende`). É o caso de outro trecho do mesmo vídeo, de um vídeo novo que este vai
+  continuar, ou da foto que este vai editar ou animar. Sem dependência, cada agente pega o seu na hora: uma dancinha
+  avulsa na nuvem e um Continuar no PC, uma edição de foto num e um trecho de vídeo no outro, duas animações da
+  mesma foto. Rascunhos soltos do editor (trecho, casal, corte num espaço) e a Versão HD nunca seguram ninguém.
+  Quando há espera, o bot diz de qual pedido (`⏳ Ele parte do resultado do pedido #N…`) e a Fila do Camarim mostra
+  "espera o #N" (campo `espera` de cada item de `/estudio/estado`); a posição na Fila é contada dentro de cada destino.
 - **Camarim (seletor "PC / Nuvem", feito em 02/12/2026):** o campo é `destino`, com os valores `"local"` ou `"nuvem"`;
   sem o campo, vale o padrão da conta.
   - Aceitam o campo: `POST /api/bella/estudio/acao` e `/estudio/modelo` (no corpo), `/estudio/pessoa`,

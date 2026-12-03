@@ -403,12 +403,42 @@ def descartar_antigos(db: Session) -> int:
     return len(velhos)
 
 
-def _espera_outro_destino(db: Session, p: RenderPedido) -> bool:
-    """Há um pedido mais antigo da mesma conta, ainda aberto, no OUTRO destino? Então este espera: a base (foto ou
-    vídeo) dele pode ser o resultado daquele, e os dois agentes não podem partir a corrente em duas."""
-    return db.query(RenderPedido.id).filter(
+def _troca_a_base(q: RenderPedido, de_video: bool) -> bool:
+    """O pedido aberto `q` vai trocar a base da conta (o vídeo base, ou a foto base) quando terminar?"""
+    if q.comando in LIVRES + SOLTOS:
+        return False
+    if de_video:
+        if q.comando in ("quadro_pessoa", "quadro_corte"):      # 1ª etapa de um trecho que continua o vídeo base
+            try:                                               # (menos o corte pedido num espaço do editor: é rascunho solto)
+                return not json.loads(q.seguinte or "{}").get("trecho")
+            except (ValueError, AttributeError):
+                return True
+        return (q.tipo or "imagem") == "video" and not avulso(q)
+    return (q.tipo or "imagem") != "video" and q.comando not in INTERNOS and q.canal != RASCUNHO
+
+
+def _de_quem_depende(db: Session, p: RenderPedido) -> Optional[int]:
+    """O PC e a nuvem trabalham ao mesmo tempo: um pedido só espera o outro executor quando DEPENDE dele. Isso acontece
+    quando há, no outro destino, um pedido mais antigo da mesma conta, ainda aberto, que vai trocar a base de que este
+    parte: outro trecho do mesmo vídeo (ou o vídeo novo que este vai continuar), ou a foto que este vai editar ou
+    animar. Sem isso, os dois agentes partiriam do mesmo ponto e um resultado atropelaria o outro. Devolve o id do
+    pedido que segura este, ou None (pode rodar já)."""
+    de_video = p.comando in CONTINUACOES
+    abertos = (db.query(RenderPedido).filter(
         RenderPedido.conta_id == p.conta_id, RenderPedido.id < p.id, RenderPedido.status.in_(ESTADOS_ABERTOS),
-        func.coalesce(RenderPedido.destino, "local") != _destino(p), _FORA_DO_LIVRE).first() is not None
+        func.coalesce(RenderPedido.destino, "local") != _destino(p), _FORA_DO_LIVRE).order_by(RenderPedido.id).all())
+    return next((q.id for q in abertos if _troca_a_base(q, de_video)), None)
+
+
+def espera_por(db: Session, p: Optional[RenderPedido]) -> Optional[int]:
+    """Para a tela: o pedido do outro destino que este, ainda na fila, está esperando terminar (ou None)."""
+    if not p or p.status != "pendente" or p.comando not in PRECISA_BASE or p.base_id:
+        return None
+    return _de_quem_depende(db, p)
+
+
+def _espera_outro_destino(db: Session, p: RenderPedido) -> bool:
+    return _de_quem_depende(db, p) is not None
 
 
 def reservar(db: Session, destino: str = "local") -> Optional[RenderPedido]:
@@ -2509,14 +2539,21 @@ def remover_roupa(alvo: str) -> str:
 
 def _com_destino(db: Session, conta: Conta, destino: Optional[str], resposta: str) -> str:
     """A resposta de um pedido que entrou na fila, dizendo onde ele vai rodar quando é na nuvem."""
-    if (destino or destino_da_conta(conta)) != "nuvem" or "na fila" not in resposta:
+    if "na fila" not in resposta:
         return resposta
-    resposta = "☁️ " + resposta.replace("quando o ComfyUI terminar", "quando a GPU da nuvem terminar")
-    presos = db.query(RenderPedido).filter(RenderPedido.conta_id == conta.id, RenderPedido.status.in_(ESTADOS_ABERTOS),
-                                           func.coalesce(RenderPedido.destino, "local") == "local", _FORA_DO_LIVRE).count()
-    if presos:
-        resposta += (f"\n⏳ Há {presos} pedido(s) seu(s) mais antigo(s) na fila do PC: este espera a vez deles. Com o PC "
-                     "desligado, mande-os para a nuvem com `/render nuvem N` ou cancele com `/render cancelar N`.")
+    if (destino or destino_da_conta(conta)) == "nuvem":
+        resposta = "☁️ " + resposta.replace("quando o ComfyUI terminar", "quando a GPU da nuvem terminar")
+    # O PC e a nuvem rodam ao mesmo tempo. Só há espera quando este pedido parte do resultado de um que está no outro.
+    m = re.search(r"`#(\d+)`", resposta)
+    p = db.get(RenderPedido, int(m.group(1))) if m else None
+    dono = espera_por(db, p) if (p and p.conta_id == conta.id) else None
+    if dono:
+        if _destino(p) == "nuvem":
+            resposta += (f"\n⏳ Ele parte do resultado do pedido `#{dono}`, que está na fila do PC: espera aquele terminar. "
+                         f"Com o PC desligado, mande-o para a nuvem com `/render nuvem {dono}` ou cancele com "
+                         f"`/render cancelar {dono}`.")
+        else:
+            resposta += f"\n⏳ Ele parte do resultado do pedido `#{dono}`, que está na fila da nuvem: espera aquele terminar."
     return resposta
 
 

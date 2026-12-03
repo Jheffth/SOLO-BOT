@@ -154,11 +154,14 @@
     }
     $("est-autorender").checked = !!estado.autorender;
     const fila = estado.fila || [], chip = $("est-fila-estado");
-    const rodando = fila.find(p => p.status === "rodando");
-    const resta = fila.reduce((s, p) => s + (p.restante_s || 0), 0), semPrevisao = fila.some(p => p.restante_s == null);
+    const rodando = fila.find(p => p.status === "rodando"), ativos = fila.filter(p => p.status === "rodando");
+    // o PC e a nuvem geram ao mesmo tempo: a espera total é a da fila mais demorada das duas, não a soma
+    const soma = lado => fila.filter(p => nuvem(p) === lado).reduce((s, p) => s + (p.restante_s || 0), 0);
+    const resta = Math.max(soma(true), soma(false)), semPrevisao = fila.some(p => p.restante_s == null);
     chip.classList.toggle("ativa", !!fila.length);
     if (!fila.length) chip.textContent = "Fila vazia";
-    else chip.textContent = (rodando ? "Gerando" + (nuvem(rodando) ? " na nuvem" : "") + (rodando.progresso ? " " + rodando.progresso + "%" : "") : fila.every(nuvem) ? "Aguardando a nuvem" : "Aguardando o PC") + " · " + fila.length + " na fila" + (resta && !semPrevisao ? " · " + tempo(resta) : "");
+    else chip.textContent = (ativos.some(nuvem) && ativos.some(p => !nuvem(p)) ? "Gerando no PC e na nuvem"
+      : rodando ? "Gerando" + (nuvem(rodando) ? " na nuvem" : "") + (rodando.progresso ? " " + rodando.progresso + "%" : "") : fila.every(nuvem) ? "Aguardando a nuvem" : "Aguardando o PC") + " · " + fila.length + " na fila" + (resta && !semPrevisao ? " · " + tempo(resta) : "");
     onde.doServidor(estado.destino);
     if (m.erro) avisar(m.erro, true);
     else if (!estado.servidor_pronto) avisar("O servidor está sem RENDER_TOKEN: os pedidos ficam na fila até ele existir.", true);
@@ -228,7 +231,13 @@
       const item = el("div", "fila-item " + p.status);
       const topo = el("div", "fila-topo");
       topo.appendChild(el("b", null, "#" + p.id + " · " + rotulo(p.comando) + (p.duracao ? " · " + p.duracao + " s" : "") + marca(p)));
-      topo.appendChild(el("span", null, p.status === "rodando" ? (p.progresso || 0) + "%" : i === 0 ? "próximo" : (i + 1) + "º"));
+      // o PC e a nuvem trabalham ao mesmo tempo: a posição é dentro da fila do próprio destino. Quem parte do resultado
+      // de um pedido do outro destino mostra de quem espera
+      const antes = fila.slice(0, i).filter(q => nuvem(q) === nuvem(p)).length;
+      const vez = el("span", null, p.status === "rodando" ? (p.progresso || 0) + "%" : p.espera ? "espera o #" + p.espera : antes === 0 ? "próximo" : (antes + 1) + "º");
+      if (p.status !== "rodando") vez.title = p.espera ? "Parte do resultado do pedido #" + p.espera + ", que está " + (nuvem(p) ? "no PC" : "na nuvem") + ": roda quando ele terminar"
+        : (antes === 0 ? "O próximo" : "O " + (antes + 1) + "º") + " da fila " + (nuvem(p) ? "da nuvem" : "do PC") + " (o PC e a nuvem geram ao mesmo tempo)";
+      topo.appendChild(vez);
       const barra = el("div", "fila-barra"); const nivel = el("i"); nivel.style.width = (p.status === "rodando" ? p.progresso || 0 : 0) + "%"; barra.appendChild(nivel);
       const pe = el("div", "fila-pe");
       pe.appendChild(el("span", null, p.status === "rodando" ? (p.restante_s != null ? "falta " + tempo(p.restante_s) : "gerando…") : (p.estimado_s != null ? "leva " + tempo(p.estimado_s) : "na fila")));

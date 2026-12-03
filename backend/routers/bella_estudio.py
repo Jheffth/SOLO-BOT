@@ -126,6 +126,8 @@ def _na_fila(db: Session, conta: Conta, p: RenderPedido) -> dict:
     item = _item(p)
     total = _estimativa(db, conta, p)
     item["estimado_s"] = total
+    # o PC e a nuvem rodam ao mesmo tempo; `espera` é o pedido do outro destino de cujo resultado este parte (ou None)
+    item["espera"] = fila_render.espera_por(db, p)
     item["restante_s"] = (None if total is None else
                           max(1, round(total * (100 - (p.progresso or 0)) / 100)) if p.status == "rodando" else total)
     return item
