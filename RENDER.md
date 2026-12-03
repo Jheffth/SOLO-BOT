@@ -1042,6 +1042,21 @@ tools\solo_render\nuvem\teste_real.py --onde nuvem --conta reserva --minimo   (u
 - A URL e a chave da reserva ficam em `%LOCALAPPDATA%\Solo\Render\nuvem_reserva.json`, fora do repositório (a da
   principal continua em `nuvem.json`). `teste_real.py --conta reserva` só lê esse arquivo.
 
+**Montagem da reserva (03/12/2026, workspace `jefferson-jcs-santos`, endpoint em `nuvem_reserva.json`):**
+
+| Passo | Tempo | Resultado |
+|---|---|---|
+| Secrets `solo-render-nuvem` (chave nova) e `solo-render-hf` (`HF_TOKEN` = `vazio`: os dois repositórios são públicos) | — | criados |
+| Deploy (um só, a imagem montada do zero) | 650 s | `imagem_ok` sem GPU: nenhum aviso, SageAttention no commit `93128b9`, ONNX com CUDA, os 20 nós |
+| Envio do PC (28 arquivos) | ~37 min, ~56 MB/s | 119,28 GiB |
+| Hugging Face (6 "só na nuvem", em paralelo, só CPU) | ~4 min | 128,90 GiB, todos com o tamanho do inventário |
+| `sincronizar_modelos.py --perfil reserva` | — | zero faltando: 34 arquivos, 248,2 GiB (266,5 GB) |
+| Pedido mínimo pelo endpoint (`teste_real.py --minimo`) | 38,5 s (27,7 s de fila e arranque, 23 s do ComfyUI, 1 s de geração), `us-central` | PNG de volta; o contêiner da GPU foi parado à mão logo depois (`modal container stop -y`), sem os 120 s de espera |
+
+Gasto pelo relatório da Modal logo depois (`modal billing summary --profile reserva`): US$ 0,22 medidos (app
+publicado US$ 0,12, a conferência da imagem US$ 0,03, tráfego US$ 0,08 coberto pela franquia), US$ 0,14 tirados do
+crédito, nada cobrado. A hora em curso ainda podia não estar fechada no relatório.
+
 **Na VPS: as duas contas no agente da nuvem** (`tools/solo_render/contas_nuvem.py`).
 
 | `.env` da VPS | Para quê |
@@ -1085,6 +1100,35 @@ com a fila vazia) e isso mantinha o contêiner `web` ligado o dia inteiro: no re
 sem pedido custou US$ 0,0069 (0,125 núcleo de CPU e a memória), ~US$ 0,17/dia, ~US$ 5/mês por conta. Agora o agente
 da nuvem só fala com a Modal quando há pedido (ou uma retomada); se a nuvem não responde, o pedido volta à fila sem
 contar tentativa (`/devolver`). No PC nada muda.
+
+**Propostas de economia (03/12/2026, não aplicadas; esperam o ok do Arquiteto).** Valores de hoje, nas duas contas:
+nenhum `min_containers` nem `buffer_containers` (0, o padrão), `Executor` com `scaledown_window` de 120 s, `web` com
+300 s (só CPU, 0,125 núcleo e a memória padrão), `baixar_do_hf` e `conferir_imagem` com o padrão da Modal (60 s).
+
+1. **`scaledown_window` do Executor de 120 s para 60 s.** Cada sessão de GPU termina com essa espera: 120 s custam
+   ~US$ 0,115 (GPU + memória parada). O arranque frio custa a mais 45 s (`video_ref`), 65 s (`danca`), 96 s
+   (`danca_nuvem`) ou 48 s (`danca2`) de GPU, US$ 0,04 a 0,09, e ~25 a 35 s de espera. Com 60 s: economiza ~US$ 0,057
+   em todo pedido isolado (o uso pelo Camarim, em que se vê o vídeo antes de pedir o próximo, quase sempre passa de
+   120 s entre um e outro); pedidos em fila (menos de 60 s entre eles) seguem com a GPU quente; só a faixa de 60 a
+   120 s troca a espera por um arranque, que custa mais ou menos o mesmo. Com ~100 pedidos isolados no mês: ~US$ 5,70.
+2. **Melhor, depois:** a GPU desliga logo depois do pedido quando a fila da nuvem está vazia
+   (`modal.experimental.stop_fetching_inputs()` no executor, pedido pelo agente quando o Solo Bot diz que não há outro
+   pedido de nuvem esperando) e fica ligada quando há. Economiza os ~US$ 0,115 inteiros por pedido isolado sem perder
+   o agrupamento.
+3. **`web`:** já é só CPU e o menor contêiner da Modal; com o agente consertado ele só fica ligado enquanto há pedido.
+   Baixar de 300 s para 60 s economizaria ~US$ 0,0005 por pedido: não vale mexer.
+4. **Modelos guardados entre pedidos do mesmo contêiner.** Hoje o `rodador` manda `POST /free` (descarrega modelos e o
+   cache) ao fim de **todo** pedido; por isso a variante estúdio quente (91,6 a 100,7 s) quase não ganha da fria
+   (97,8 s): relê os ~92 GiB do volume a cada trecho. Proposta: o `rodador` guarda a "assinatura" dos modelos do
+   pedido (os nós de carregar e os arquivos) e só manda o `/free` **antes** de um pedido que usa outros modelos; com
+   os mesmos, o `--cache-classic` reaproveita as saídas dos nós de carregar e o ComfyUI mantém os pesos na GPU. O
+   resultado não muda (mesmos pesos, mesma seed). Estimativa: a amostragem em 736x1280 leva ~35 a 45 s (o int8 em
+   512x896 quente leva 26 s com leitura do cache do disco), então o trecho quente cai de ~100 s para ~40 a 50 s:
+   ~US$ 0,05 a 0,06 a menos por trecho (de ~US$ 0,10 para ~US$ 0,045). A corrente de 4 trechos medida (US$ 0,37)
+   ficaria em ~US$ 0,21. Só vale quando os pedidos chegam com a GPU ainda ligada, por isso combina com o item 2. Custo
+   extra: o que ficar na memória do contêiner na espera final (~25 GiB do codificador de texto fora da GPU por 60 a
+   120 s: menos de US$ 0,01). Risco a conferir no teste: um pedido de outro workflow logo depois de uma variante de
+   94,5 GB de pico (o `/free` antes dele cobre).
 
 ### Quando o crédito acaba (ou a Modal falha)
 
