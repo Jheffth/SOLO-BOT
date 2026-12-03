@@ -23,13 +23,15 @@ def detectar(texto):
     return bella_galeria.detectar_pedido(texto)
 
 
-def catalogo(conta,perfil,tipo=None):
-    # O envio padrão fica no nível 0. Níveis íntimos exigem sua própria autorização.
-    rota='/api/servico/modelos/'+quote(perfil['id'],safe='')+'/midias?nivel_max=0'
+def catalogo(conta,perfil,tipo=None,nivel_max=0):
+    # O envio padrão fica no nível 0. Níveis íntimos exigem sua própria autorização: só quem pede `nivel_max` (até 4)
+    # os recebe, e o Solo Models ainda corta para 0 a modelo de classificação geral ou com o conteúdo adulto desligado.
+    nivel_max=max(0,min(4,int(nivel_max)))
+    rota='/api/servico/modelos/'+quote(perfil['id'],safe='')+'/midias?nivel_max='+str(nivel_max)
     if tipo:rota+='&tipo='+tipo
     itens=models._requisicao('GET',rota,conta,perfil['id'])
     if not isinstance(itens,list):raise models.ErroModels('Não consegui consultar a galeria desta modelo.')
-    return [v for v in itens if isinstance(v,dict) and type(v.get('nivel')) is int and v['nivel']==0
+    return [v for v in itens if isinstance(v,dict) and type(v.get('nivel')) is int and 0<=v['nivel']<=nivel_max
             and v.get('tipo') in ('imagem','video') and (not tipo or v['tipo']==tipo)]
 
 

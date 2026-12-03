@@ -385,10 +385,11 @@
       aviso.textContent = sim ? dica + " O modelo dele não roda no PC." : ""; aviso.hidden = !sim;
       segOnde.title = sim ? dica : "";
     }
-    // As fotos da galeria de uma modelo do catálogo (Solo Models; só as fotos, os vídeos dela não entram) não ficam
+    // As fotos da galeria de uma modelo do catálogo (Solo Models; as fotos de todos os níveis, sem os vídeos dela) não ficam
     // neste computador: são pedidas ao servidor quando a modelo é escolhida. As miniaturas chegam uma a uma, e a foto
     // escolhida (de início, a capa) é baixada inteira para a prévia. Sem fotos, fica o motivo no lugar da prévia.
-    const galerias = {};                 // id da modelo → { pedindo, texto, fotos: [{id, capa, mini, url, pedida}], escolhida }
+    const galerias = {};                 // id da modelo → { pedindo, texto, fotos: [{id, capa, nivel, mini, url, pedida}], escolhida }
+    const NIVEIS_DE_FOTO = { 1: "sensual", 2: "lingerie", 3: "topless", 4: "nu" };      // os níveis de mídia do Solo Models acima do normal
     const escolhidaDe = g => (g && g.fotos && (g.fotos.find(x => x.id === g.escolhida) || g.fotos.find(x => x.capa) || g.fotos[0])) || null;
     function pedirGaleria(id) {
       if (galerias[id]) return;
@@ -422,9 +423,10 @@
       if (caixa.dataset.chave !== chave) {
         caixa.dataset.chave = chave; caixa.replaceChildren();
         lista.forEach(x => {
-          const b = el("button", "danca-mini"); b.type = "button"; b.dataset.foto = x.id; b.title = x.capa ? "A capa dela" : "Foto da galeria dela"; b.setAttribute("role", "option");
+          const nivel = NIVEIS_DE_FOTO[x.nivel] || "";             // o nível da foto no Solo Models (o 0, normal, não leva etiqueta)
+          const b = el("button", "danca-mini"); b.type = "button"; b.dataset.foto = x.id; b.title = (x.capa ? "A capa dela" : "Foto da galeria dela") + (nivel ? " · " + nivel : ""); b.setAttribute("role", "option");
           const i = el("img"); i.alt = ""; i.decoding = "async"; b.appendChild(i);
-          if (x.capa) b.appendChild(el("i", null, "capa"));
+          if (x.capa || nivel) b.appendChild(el("i", null, x.capa ? "capa" : nivel));
           b.onclick = () => { const atual = galerias[modelo]; if (!atual) return; atual.escolhida = x.id; mexeu = true; desenhar(); };
           caixa.appendChild(b);
         });

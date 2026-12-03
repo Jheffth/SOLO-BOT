@@ -607,12 +607,18 @@ bot / Camarim ──▶ Solo Bot (VPS): RenderPedido.destino = local | nuvem
     como imagem interna (`comando = "quadro"`), **não vira a foto base**, e a dancinha pronta **não vira o vídeo
     base**. Sem os dois, tudo segue como no chat. Cada pedido de dança traz `foto_id` em `/estado` e `/resultados`.
     Um vídeo maior que `DANCA_MAX_S` é usado só até o limite; o Camarim recorta o trecho escolhido antes de enviar.
-  - **A galeria da modelo no modal:** `GET /estudio/modelo/{id}/galeria` lista as fotos de nível 0 da modelo no Solo
-    Models, a capa primeiro (`{id, capa}`; os vídeos dela não entram). `GET /estudio/modelo/{id}/foto/{midia}` devolve
-    uma delas (`?miniatura=true` para a tira do modal). `POST /estudio/modelo/{id}/foto/{midia}` copia a foto escolhida
-    como imagem interna e devolve `{ok, id}`, que vai em `?foto=<id>` da dança: o pedido fica com a modelo e com aquela
-    foto, sem mexer na foto base. Só passam as fotos que estão na galeria de nível 0 dela. O Camarim guarda as
-    miniaturas e a foto escolhida em `Imagens\Solo Camarim\Modelos\<modelo>`.
+  - **A galeria da modelo no modal:** `GET /estudio/modelo/{id}/galeria` lista as fotos da modelo no Solo Models, a
+    capa primeiro e depois por nível (`{id, capa, nivel}`; os vídeos dela não entram). `GET
+    /estudio/modelo/{id}/foto/{midia}` devolve uma delas (`?miniatura=true` para a tira do modal). `POST
+    /estudio/modelo/{id}/foto/{midia}` copia a foto escolhida como imagem interna e devolve `{ok, id}`, que vai em
+    `?foto=<id>` da dança: o pedido fica com a modelo e com aquela foto, sem mexer na foto base. Só passam as fotos
+    que estão na galeria dela. O Camarim guarda as miniaturas e a foto escolhida em
+    `Imagens\Solo Camarim\Modelos\<modelo>`.
+  - **Níveis:** essa galeria traz **todos os níveis** de foto do Solo Models, 0 a 4 (`GALERIA_NIVEL_MAX` em
+    `fila_render.py`; decisão do Arquiteto em 02/12/2026, tela só da conta administradora). O Solo Models ainda corta
+    para o nível 0 a modelo de classificação geral ou com o conteúdo adulto desligado, e registra o acesso às fotos de
+    nível 2 em diante. O que o bot escolhe sozinho (a capa, o `base_da_modelo`) e o que ele manda nas conversas
+    continuam no nível 0: `models_galeria.catalogo` só passa do 0 para quem pede `nivel_max`.
   - Na tela: o padrão muda no topo do Estúdio; o seletor "Gerar em PC / Nuvem" do Estúdio, do Criar e da caixinha do
     editor é um valor só, que começa no padrão. A marca ☁ aparece na fila, nos resultados, na cadeia do Criar e nos
     trechos do editor.
