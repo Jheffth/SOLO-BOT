@@ -744,6 +744,8 @@ com a GPU fria e 157 s no total. Pelos segundos de GPU: ~US$ 0,07 e ~US$ 0,13, m
 desligar em cada um (a GPU desligou entre os dois). Os dois chegaram ao Camarim com a marca ☁ e viraram o vídeo base.
 No #335 o agente avisou no log que o PNG do último quadro (512x896) não bate com o vídeo base enviado (720x1280) e
 seguiu sem ele: o trecho seguinte parte do quadro tirado do .mp4.
+Pelo modal do Dançar (#338, a foto base e 5 s do vídeo, `danca_nuvem`): 31,2 s de fila e arranque, 103,0 s de geração
+com a GPU fria e 160 s no total, ~US$ 0,13 de GPU mais ~US$ 0,11 de espera.
 
 **O resultado bateu?**
 
