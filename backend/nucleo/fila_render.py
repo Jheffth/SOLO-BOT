@@ -511,7 +511,8 @@ def concluir(db: Session, pedido_id: int, b64: str, mime: str, seed=None, segund
     _guardar(p, base64.b64decode(midia["base64"]), midia["mime"])
     if esperado == "video" and quadro_final and p.arquivo:     # o último quadro, para a IA do /continuar ver
         _guardar_quadro(p, quadro_final)
-    if esperado == "imagem" and p.arquivo and p.comando not in INTERNOS + LIVRES:   # a foto pronta vira a base da edição
+    # a foto pronta vira a base da edição (menos a que o editor pediu para um projeto: essa só volta para o projeto)
+    if esperado == "imagem" and p.arquivo and p.comando not in INTERNOS + LIVRES and p.canal != RASCUNHO:
         conta = db.get(Conta, p.conta_id)
         if conta:
             conta.render_base_id = p.id
@@ -523,7 +524,9 @@ def concluir(db: Session, pedido_id: int, b64: str, mime: str, seed=None, segund
                else _corte_seguinte(db, p) if p.comando == "quadro_corte" else None)
     db.commit()
     limpar_arquivos(db, p.conta_id)
-    if proximo and proximo.comando == "corte":
+    if proximo and proximo.comando == TRECHO:      # corte pedido no editor: nada vai para o chat
+        pass
+    elif proximo and proximo.comando == "corte":
         _avisar_conta(db, p.conta_id, p.canal, f"🎥 Câmera nova pronta. Agora o trecho `#{proximo.id}` "
                       f"desse ângulo ({proximo.duracao} s) está na fila.", midia)
     elif proximo:
@@ -629,6 +632,8 @@ def _avisar_pronto(db: Session, p: RenderPedido, midia: dict) -> bool:
     if p.comando == WORKFLOW_LIVRE:
         texto = (f"🎬 Vídeo pronto: *{titulo}*. Ele é o vídeo base." if (p.tipo or "imagem") == "video"
                  else f"📸 Imagem pronta: *{titulo}*. Ela é a foto base.")
+    if p.comando == CASAL:
+        texto = f"👫 Casal pronto: *{titulo}*. A foto é a nova foto base (`/base voltar` desfaz): anime com `/animafoto ...`."
     if p.comando == HD:
         texto = (f"✨ Versão HD pronta ({_total(p)} s): *{titulo}*. O vídeo base continua sendo o original: "
                  "`/continuar` e `/estender` seguem dele.")
@@ -651,6 +656,8 @@ def _avisar_erro(db: Session, p: RenderPedido) -> bool:
     if p.comando == HD:               # só existe na nuvem: não há o que refazer no PC, e o vídeo original continua lá
         return _entregar(db, p, f"⚠️ Não consegui fazer a versão HD de *{titulo}* na nuvem: {p.erro or 'erro desconhecido'}. "
                                 f"O vídeo original continua guardado; tente de novo com `/hd {p.base_id}`.")
+    if p.comando == CASAL:
+        return _entregar(db, p, f"⚠️ Não consegui juntar o casal *{titulo}* {onde}: {p.erro or 'erro desconhecido'}.{refazer}")
     if p.comando in EDICOES:
         oque = {"fotoedit": "a edição", "removeroupa": "a edição", "addperson": "a pessoa nova",
                 "quadro_pessoa": "a pessoa no último quadro", "entrada": "a entrada da pessoa", "danca": "a dancinha", "danca2": "a dancinha (Animate 2)",
@@ -664,7 +671,7 @@ def _avisar_erro(db: Session, p: RenderPedido) -> bool:
 _ROTULOS = {"pendente": "⏳ na fila", "rodando": "🎨 gerando", "pronto": "✅ pronta", "erro": "⚠️ erro", "cancelado": "🚫 cancelado"}
 
 
-_ICONES = {"danca": "💃 ", "danca2": "💃 ", "fotoedit": "✏️ ", "removeroupa": "🩱 ", "animafoto": "🎬 ", "estender": "⏩ ", "continuar": "🤖 ", "roupa": "👗 ", "cosplay": "🎭 ", "addperson": "👥 ", "quadro_pessoa": "👥 ", "entrada": "🚪 ", "quadro_corte": "🎥 ", "corte": "🎥 ", "realismo": "📸 ", "criativo": "📸 "}
+_ICONES = {"casal": "👫 ", "hd": "✨ ", "danca": "💃 ", "danca2": "💃 ", "fotoedit": "✏️ ", "removeroupa": "🩱 ", "animafoto": "🎬 ", "estender": "⏩ ", "continuar": "🤖 ", "roupa": "👗 ", "cosplay": "🎭 ", "addperson": "👥 ", "quadro_pessoa": "👥 ", "entrada": "🚪 ", "quadro_corte": "🎥 ", "corte": "🎥 ", "realismo": "📸 ", "criativo": "📸 "}
 
 
 def _linha(p: RenderPedido) -> str:
@@ -1506,6 +1513,114 @@ def _adicionar_pessoa(db: Session, conta: Conta, canal: str, conteudo: bytes, mi
     return f"👥 Pessoa `#{p.id}` na fila{fila}: a foto com ela chega aqui quando o ComfyUI terminar.{extra}"
 
 
+# ── Juntar casal: duas pessoas, cada uma de uma foto, numa foto nova (workflow "casal") ──
+# Picture 1 e Picture 2 são fotos (ou quadros tirados de um vídeo no editor) com uma pessoa cada. A pessoa escreve a
+# ideia em português, como no /continuar, e a IA vê as duas fotos e monta o prompt do Qwen-Image 2.1.
+CASAL = "casal"
+INSTRUCAO_CASAL = """You write the English prompt for an image model (Qwen-Image 2.1) that receives two reference pictures
+and creates ONE new photorealistic photo with the two people together. You receive the same two pictures (the first
+attached is Picture 1, the second is Picture 2) and, maybe, a short idea from the user in Portuguese saying what the
+couple does and where.
+Write ONE paragraph, in this order:
+1. "Picture 1 is ..." and "Picture 2 is ...": who each person is, in a few concrete visual words (apparent sex, build,
+   skin tone, hair, facial hair, glasses). If a picture shows more than one person, pick the one the user's idea points
+   to, or else the most prominent one, and say which ("the man on the left of Picture 2").
+2. "Create one photorealistic photo of the two of them together, ..." then the scene: what they do, how they touch or
+   look at each other, the pose of each one, clothing (as in the references unless the idea changes it), the place and
+   the light. Follow the user's idea faithfully and complete it with coherent details. With no idea, put them standing
+   close side by side, relaxed, in the place of Picture 1.
+3. Framing: both people fully recognizable in the frame, natural scale between them, faces visible unless the idea says
+   otherwise.
+4. End with: "Keep the exact same face, hair and body of each person from their reference. Sharp focus, natural skin
+   texture."
+Keep exactly the level of nudity or explicitness the idea describes; do not add, soften or censor anything.
+Adults only: if either person looks under 18, or the idea involves a minor, or it names a real, famous or public person,
+answer only with one line starting with "RECUSA:" and a short reason in Portuguese.
+At most 200 words. Answer only with the prompt, no quotes, no comments, no markdown."""
+
+
+def criar_casal(pessoa1: bytes, mime1: str, pessoa2: bytes, mime2: str, ideia: str = "",
+                espera: float = 45) -> Tuple[Optional[str], Optional[str]]:
+    """A IA vê as duas fotos e a ideia e escreve o prompt do casal: (prompt, None), (None, recusa) ou (None, None)."""
+    try:
+        from nucleo import grok
+        saida = grok.gerar(INSTRUCAO_CASAL, "USER IDEA (Portuguese): " + (ideia or "(none: choose a natural pose)"),
+                           max_tokens=700, temperatura=.4, timeout=espera,
+                           imagens=[(mime1, base64.b64encode(pessoa1).decode("ascii")),
+                                    (mime2, base64.b64encode(pessoa2).decode("ascii"))])
+    except Exception:  # noqa: BLE001
+        log.exception("Falha ao escrever o prompt do casal")
+        return None, None
+    saida = re.sub(r"^```[a-z]*\s*|\s*```$", "", (saida or "").strip()).strip().strip('"“”').strip()
+    if saida.upper().startswith("RECUSA"):
+        return None, saida.split(":", 1)[-1].strip() or "a IA recusou"
+    if not saida or len(saida) > 3000:
+        return None, None
+    return re.sub(r"\s+", " ", saida), None
+
+
+def juntar_casal(db: Session, conta: Conta, canal: Optional[str], pessoa2: bytes, mime2: str, texto: str = "",
+                 pessoa1: Optional[bytes] = None, mime1: str = "", destino: Optional[str] = None) -> str:
+    """Junta duas pessoas numa foto nova. `pessoa2` é a foto (ou o quadro) da segunda pessoa; a primeira é `pessoa1`
+    (o editor manda os dois quadros) ou, sem ela, a foto base atual (o botão do Estúdio). O `texto` é a ideia, em
+    português: a IA vê as duas fotos e escreve o prompt (com `!` na frente, o texto vai como está).
+    No Estúdio a foto pronta vira a foto base, para animar. Com o canal RASCUNHO (editor) ela só volta para o projeto."""
+    if not conta.admin:
+        return "🔒 A sessão de edição do ComfyUI é só do Arquiteto, por enquanto."
+    from canais import midia as _midia
+    segunda = _midia.validar({"base64": base64.b64encode(pessoa2 or b"").decode("ascii"), "mime": (mime2 or "").split(";")[0].strip()})
+    if not segunda or segunda["tipo"] != "imagem":
+        return "🖼️ A foto da segunda pessoa precisa ser JPG, PNG ou WebP."
+    texto = re.sub(r"\s+", " ", texto or "").strip()
+    cru = texto.startswith("!")
+    ideia = texto[1:].strip() if cru else texto
+    if _tem_termo_de_menor(ideia):
+        return "🚫 Não faço isso: o pedido tem termos que sugerem menor de idade."
+    base = None
+    if pessoa1:                                   # o editor mandou o quadro da primeira pessoa
+        primeira = _midia.validar({"base64": base64.b64encode(pessoa1).decode("ascii"), "mime": (mime1 or "").split(";")[0].strip()})
+        if not primeira or primeira["tipo"] != "imagem":
+            return "🖼️ A foto da primeira pessoa precisa ser JPG, PNG ou WebP."
+        bytes1, tipo1 = base64.b64decode(primeira["base64"]), primeira["mime"]
+    else:
+        base = base_atual(db, conta)
+        alvo = caminho(base) if base else None
+        if not alvo:
+            return "🖼️ Não há foto base para ser a primeira pessoa. Gere uma foto ou mande uma com a legenda `/base`."
+        bytes1, tipo1 = alvo.read_bytes(), _MIME_EXT.get(alvo.suffix.lower(), "image/jpeg")
+    if cru:
+        if not ideia:
+            return "✍️ Depois do `!` escreva o prompt inteiro, em inglês."
+        positivo = ideia
+    else:
+        positivo, recusa = criar_casal(bytes1, tipo1, base64.b64decode(segunda["base64"]), segunda["mime"], ideia)
+        if recusa:
+            return "🚫 Não dá para juntar essas duas pessoas: " + recusa
+        if not positivo:
+            return "⚠️ A IA não conseguiu montar o prompt do casal agora. Tente de novo em instantes."
+    if _tem_termo_de_menor(positivo):
+        return "🚫 Não faço isso: o prompt criado tinha termos que sugerem menor de idade."
+    with usando_destino(destino):
+        if not base:
+            base = quadro_de_trecho(db, conta, bytes1, tipo1)
+            if not base:
+                return "⚠️ Não consegui guardar a foto da primeira pessoa no servidor."
+        p = RenderPedido(conta_id=conta.id, workflow=CASAL, comando=CASAL, tipo="imagem", prompt_solo_id="",
+                         usuario_solo_id="", titulo=("casal: " + ideia if ideia else "casal")[:120], positivo=positivo,
+                         base_id=base.id, modelo_id=base.modelo_id, canal=(canal or None) and canal[:16])
+        db.add(p)
+        db.flush()
+        if not _guardar_ref(p, 1, base64.b64decode(segunda["base64"]), segunda["mime"]):
+            db.rollback()
+            return "⚠️ Não consegui guardar a foto da segunda pessoa no servidor."
+        db.commit()
+    na_frente = db.query(RenderPedido).filter(RenderPedido.status.in_(ESTADOS_ABERTOS), RenderPedido.id < p.id).count()
+    fila = f" ({na_frente} na frente)" if na_frente else ""
+    fim = ("ela entra no espaço do projeto quando ficar pronta, para animar." if canal == RASCUNHO
+           else "ela vira a foto base quando ficar pronta, para animar com `/animafoto`.")
+    return f"👫 Casal `#{p.id}` na fila{fila}: {fim}"
+
+
 # ── Editor do Camarim: gerar um trecho num espaço vazio da linha do tempo ──
 # O editor manda dois quadros do projeto: o último do trecho que vem antes do espaço e o primeiro do que vem depois.
 # O workflow "video_quadro_final" gera o vídeo que vai de um ao outro. O resultado é rascunho (não vai para o chat nem
@@ -1535,7 +1650,7 @@ def quadro_de_trecho(db: Session, conta: Conta, conteudo: bytes, mime: str) -> O
     return p
 
 
-MODOS_DE_TRECHO = ("ligar", "continuar", "estender", "animar")
+MODOS_DE_TRECHO = ("ligar", "continuar", "estender", "animar", "corte")
 TRECHO_SEGUE = "the scene continues naturally from this exact frame, smooth and coherent motion, same person, same place"
 
 
@@ -1545,7 +1660,9 @@ def trecho_do_editor(db: Session, conta: Conta, primeiro: bytes, mime: str, fim_
     ligar — de `primeiro` (o quadro antes do espaço) até o quadro `fim_id` (o de depois, enviado por `quadro_de_trecho`);
     continuar — segue de `primeiro` e a IA decide o que acontece (o texto, se houver, é só uma ideia);
     estender — segue de `primeiro` fazendo o que o texto diz;
-    animar — `primeiro` é uma imagem carregada no espaço, e o texto diz o que acontece nela."""
+    animar — `primeiro` é uma imagem carregada no espaço, e o texto diz o que acontece nela;
+    corte — a mesma cena de `primeiro` vista de outra câmera (como o /corte): a IA escolhe o ângulo e escreve o trecho.
+            São duas etapas na fila: a câmera nova (`quadro_corte`) e o trecho animado a partir dela."""
     if modo not in MODOS_DE_TRECHO:
         return "⚠️ Não conheço esse jeito de gerar o trecho."
     if not conta.admin:
@@ -1565,6 +1682,8 @@ def trecho_do_editor(db: Session, conta: Conta, primeiro: bytes, mime: str, fim_
     if not inicio:
         return "🖼️ O quadro do começo do espaço precisa ser JPG, PNG ou WebP."
     segundos = max(config.RENDER_VIDEO_MIN_S, min(config.RENDER_VIDEO_MAX_S, int(duracao or config.RENDER_VIDEO_PADRAO_S)))
+    if modo == "corte":
+        return _corte_do_editor(db, conta, inicio, primeiro, original, segundos)
     if cru:
         positivo = original
     elif modo == "ligar":
@@ -1589,6 +1708,38 @@ def trecho_do_editor(db: Session, conta: Conta, primeiro: bytes, mime: str, fim_
     na_frente = db.query(RenderPedido).filter(RenderPedido.status.in_(ESTADOS_ABERTOS), RenderPedido.id < p.id).count()
     fila = f" ({na_frente} na frente)" if na_frente else ""
     return f"🎬 Trecho `#{p.id}` de {segundos} s na fila{fila}: ele entra no espaço vazio do projeto quando ficar pronto."
+
+
+def _corte_do_editor(db: Session, conta: Conta, inicio: RenderPedido, quadro: bytes, ideia: str, segundos: int) -> str:
+    """O corte de câmera num espaço do editor: a 1ª etapa (a câmera nova, a partir do quadro de antes do espaço) entra
+    na fila agora; quando ela termina, `_corte_seguinte` põe na fila o trecho animado a partir do ângulo novo."""
+    corte = criar_corte([], ideia, segundos, quadro)
+    if not corte:
+        return "🎥 Não consegui planejar o corte agora (a IA não respondeu ou recusou). Tente de novo em instantes."
+    if _tem_termo_de_menor(corte["video"]):
+        return "🚫 O trecho criado tinha termos que sugerem menor de idade; não enviei."
+    titulo = ("corte: " + (ideia or corte["titulo"]))[:120]
+    etapa = RenderPedido(conta_id=conta.id, workflow="corte_quadro", comando="quadro_corte", tipo="imagem",
+                         prompt_solo_id="", usuario_solo_id="", titulo=titulo, positivo=corte["qma"], base_id=inicio.id,
+                         canal=RASCUNHO,
+                         seguinte=json.dumps({"positivo": corte["video"], "duracao": segundos, "titulo": titulo, "trecho": True}))
+    db.add(etapa)
+    db.commit()
+    na_frente = db.query(RenderPedido).filter(RenderPedido.status.in_(ESTADOS_ABERTOS), RenderPedido.id < etapa.id).count()
+    fila = f" ({na_frente} na frente)" if na_frente else ""
+    return (f"🎥 Corte `#{etapa.id}` na fila{fila}: *{corte['titulo']}* (`{corte['qma']}`). Duas etapas: a câmera nova e o "
+            f"trecho de {segundos} s desse ângulo, que entra no espaço vazio do projeto quando ficar pronto.")
+
+
+def origem_do_trecho(p: Optional[RenderPedido]) -> Optional[int]:
+    """O pedido que o editor acompanha quando o trecho nasceu em duas etapas (o corte de câmera): o id da 1ª etapa."""
+    if not p or p.comando != TRECHO or not p.seguinte:
+        return None
+    try:
+        de = json.loads(p.seguinte).get("de")
+    except (ValueError, AttributeError):
+        return None
+    return int(de) if isinstance(de, int) and de > 0 else None
 
 
 # ── Pessoa entrando no vídeo: /estender ou /continuar + foto ────────
@@ -1737,6 +1888,10 @@ def pedir_workflow(db: Session, conta: Conta, canal: Optional[str], workflow: st
         return "⚠️ Não conheço esse workflow."
     if workflow == HD_WORKFLOW:               # o botão "Versão HD" do Camarim: o mesmo que o /hd
         return pedir_hd(db, conta, canal, "local" if destino == "local" else "")
+    if workflow == CASAL:                     # o botão "Juntar casal": a foto base + a foto enviada, com o prompt pela IA
+        if not ref:
+            return "🖼️ Faltou a foto da segunda pessoa."
+        return juntar_casal(db, conta, canal, ref, mime, texto, destino=destino)
     texto = re.sub(r"\s+", " ", texto or "").strip()
     if _tem_termo_de_menor(texto):
         return "🚫 Não faço isso: o pedido tem termos que sugerem menor de idade."
@@ -2170,6 +2325,16 @@ def _corte_seguinte(db: Session, p: RenderPedido) -> Optional[RenderPedido]:
     alvo = caminho(p)
     if not dados or not alvo:
         return None
+    if dados.get("trecho"):               # corte pedido num espaço do editor: o trecho só anima o ângulo novo (rascunho)
+        segundos = int(dados.get("duracao") or config.RENDER_VIDEO_PADRAO_S)
+        t = RenderPedido(conta_id=p.conta_id, workflow=EDICOES["animafoto"][0], comando=TRECHO, tipo="video",
+                         prompt_solo_id="", usuario_solo_id="", titulo=(dados.get("titulo") or "")[:120] or None,
+                         positivo=dados.get("positivo") or "", duracao=segundos, video_total=segundos, base_id=p.id,
+                         canal=RASCUNHO, destino=_destino(p), seguinte=json.dumps({"de": p.id}))
+        db.add(t)
+        db.flush()
+        p.seguinte = None
+        return t
     workflow, tipo = EDICOES["corte"]
     b = RenderPedido(conta_id=p.conta_id, workflow=workflow, comando="corte", tipo=tipo, prompt_solo_id="",
                      usuario_solo_id="", titulo=(dados.get("titulo") or "")[:120] or None,

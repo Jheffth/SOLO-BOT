@@ -720,6 +720,12 @@
           <button class="btn mini" id="ed-aparar-fim" type="button" title="Remove tudo depois do ponto atual">Aparar fim</button>
           <button class="btn mini" id="ed-desfazer" type="button" disabled title="Desfaz a última mudança (Ctrl + Z)">Desfazer</button>
           <button class="btn mini" id="ed-importar" type="button" title="Traz outro vídeo ou uma música do computador para este projeto, no ponto em que a agulha está">Trazer vídeo ou música</button>
+          <button class="btn mini" id="ed-capturar" type="button" title="Guarda o quadro que está na tela agora. Com dois quadros (uma pessoa em cada), dá para Juntar casal num espaço vazio">Capturar quadro</button>
+        </div>
+        <div class="ed-capturas" id="ed-capturas" hidden>
+          <b>Quadros capturados</b>
+          <span class="ed-capturas-lista" id="ed-capturas-lista"></span>
+          <small id="ed-capturas-dica"></small>
         </div>
         <div class="ed-trilhas" id="ed-trilhas">
           <div class="ed-trilha"><span title="A linha de cima cobre a de baixo enquanto o trecho dela dura">Vídeo 2</span><div class="ed-faixa" id="ed-imagem-1"></div></div>
@@ -738,8 +744,10 @@
               <select class="fio-dur" id="ed-gerar-dur" aria-label="Duração do trecho" hidden></select>
               <button class="btn mini" id="ed-gerar-continuar" type="button">Continuar</button>
               <button class="btn mini" id="ed-gerar-estender" type="button">Estender</button>
+              <button class="btn mini" id="ed-gerar-corte" type="button">Corte</button>
               <button class="btn mini" id="ed-gerar-animar" type="button">Animar</button>
               <button class="btn mini" id="ed-gerar" type="button">Ligar</button>
+              <button class="btn mini" id="ed-gerar-casal" type="button" hidden>Juntar casal</button>
             </div>
             <div class="ed-flutua-pe">
               <button type="button" id="ed-esquecer" hidden title="Desiste do trecho que está na fila para este espaço">Esquecer o pedido</button>

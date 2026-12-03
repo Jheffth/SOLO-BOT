@@ -106,6 +106,8 @@ def _item(p: Optional[RenderPedido]) -> Optional[dict]:
             "criado_em": _data(p.criado_em), "concluido_em": _data(p.concluido_em),
             "rascunho": p.canal == fila_render.RASCUNHO, "destino": fila_render._destino(p),
             "foto_id": p.base_id if p.comando in ("danca", "danca2") else None,        # a foto de quem dançou
+            # trecho que nasceu em duas etapas (corte de câmera no editor): o id da 1ª etapa, que o editor acompanha
+            "de": fila_render.origem_do_trecho(p),
             # só roda na nuvem (Dançar com Animate 2): "Refazer no PC" vira refazer com o Dançar comum (animate1)
             # (a Versão HD também só roda na nuvem, mas não tem o que refazer no PC: fica fora)
             "so_nuvem": fila_render.so_nuvem(p.workflow) and p.comando != fila_render.HD}
@@ -279,12 +281,14 @@ def trecho_quadro(request: Request, conteudo: bytes = Depends(_corpo), destino: 
 @router.post("/estudio/trecho")
 def trecho(request: Request, conteudo: bytes = Depends(_corpo), fim: int = Query(default=0, ge=0),
            duracao: int = Query(default=6, ge=1, le=60),
-           modo: Literal["ligar", "continuar", "estender", "animar"] = Query("ligar"), destino: Destino = Query(None),
+           modo: Literal["ligar", "continuar", "estender", "animar", "corte"] = Query("ligar"), destino: Destino = Query(None),
            x_bella_descricao: str = Header(""),
            conta: Conta = Depends(admin_do_app), db: Session = Depends(get_db)):
     """Gerar num espaço vazio do editor: o corpo é o quadro do COMEÇO do espaço (o último do trecho que vem antes) e
     `fim` é o id do quadro do fim. No modo `ligar` o trecho vai de um ao outro; em `continuar` e `estender` ele só parte
-    do quadro do começo; em `animar` o corpo é a imagem carregada no espaço. É rascunho: só entra no projeto."""
+    do quadro do começo; em `animar` o corpo é a imagem carregada no espaço. É rascunho: só entra no projeto.
+    No modo `corte` (a mesma cena de outra câmera) o pedido devolvido é a 1ª etapa, a câmera nova (`quadro_corte`); o
+    trecho que entra no projeto vem depois e traz `de` = o id dessa 1ª etapa."""
     _limitar(conta)
     if len(conteudo) > midia.IMAGEM_MAX:
         raise HTTPException(413, "O quadro passa do tamanho de uma imagem.")
@@ -293,7 +297,30 @@ def trecho(request: Request, conteudo: bytes = Depends(_corpo), fim: int = Query
         aviso = fila_render.trecho_do_editor(db, conta, conteudo, _mime(request), fim, _cabecalho(x_bella_descricao, 1500),
                                              duracao, modo)
     r = _resposta(db, conta, aviso, antes)
-    r["ok"] = bool(r["pedido"] and r["pedido"]["comando"] == fila_render.TRECHO)
+    r["ok"] = bool(r["pedido"] and r["pedido"]["comando"] == ("quadro_corte" if modo == "corte" else fila_render.TRECHO))
+    return r
+
+
+@router.post("/estudio/casal")
+def casal(request: Request, conteudo: bytes = Depends(_corpo), pessoa2: int = Query(ge=1), destino: Destino = Query(None),
+          x_bella_descricao: str = Header(""), conta: Conta = Depends(admin_do_app), db: Session = Depends(get_db)):
+    """Juntar casal pelo editor: o corpo é o quadro da PRIMEIRA pessoa e `pessoa2` é o id do quadro da segunda, enviado
+    antes por `/estudio/trecho/quadro` (um corpo binário por pedido). A descrição é a ideia; a IA monta o prompt. É
+    rascunho: a foto pronta só volta para o projeto (não vira a foto base) e o editor a põe no espaço, para animar."""
+    _limitar(conta)
+    if len(conteudo) > midia.IMAGEM_MAX:
+        raise HTTPException(413, "O quadro passa do tamanho de uma imagem.")
+    outro = db.get(RenderPedido, pessoa2)
+    alvo = fila_render.caminho(outro) if (outro and outro.conta_id == conta.id and outro.comando == "quadro"
+                                          and outro.workflow == "upload") else None
+    if not alvo:
+        raise HTTPException(404, "Não achei o quadro da segunda pessoa. Tente de novo.")
+    antes = _ultimo_id(db, conta)
+    aviso = fila_render.juntar_casal(db, conta, fila_render.RASCUNHO, alvo.read_bytes(),
+                                     _MIMES.get(alvo.suffix.lower(), "image/jpeg"), _cabecalho(x_bella_descricao, 1500),
+                                     pessoa1=conteudo, mime1=_mime(request), destino=destino)
+    r = _resposta(db, conta, aviso, antes)
+    r["ok"] = bool(r["pedido"] and r["pedido"]["comando"] == fila_render.CASAL)
     return r
 
 
@@ -486,7 +513,7 @@ async def workflow_livre(workflow: str, request: Request, destino: Destino = Que
     aviso = fila_render.pedir_workflow(db, conta, "bella", workflow, acao["tipo"], texto, duracao, anexo, _mime(request),
                                        com_base=bool(acao["pede"].get("base")), destino=destino)
     r = _resposta(db, conta, aviso, antes)
-    r["ok"] = bool(r["pedido"] and r["pedido"]["comando"] in (fila_render.WORKFLOW_LIVRE, fila_render.HD))
+    r["ok"] = bool(r["pedido"] and r["pedido"]["comando"] in (fila_render.WORKFLOW_LIVRE, fila_render.HD, fila_render.CASAL))
     return r
 
 

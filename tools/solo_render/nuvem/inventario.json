@@ -1,5 +1,5 @@
 {
-  "gerado_em": "2026-12-02T22:49:09",
+  "gerado_em": "2026-12-03T00:14:51",
   "comfyui": {
     "pasta": "C:\\JEFFERSON\\IA\\ComfyUI",
     "url": "https://github.com/comfyanonymous/ComfyUI.git",
@@ -28,6 +28,26 @@
         "diffusion_models/qwen_image_2.1_bf16.safetensors",
         "loras/Qwen_2.1_Unlocked_V1.safetensors",
         "loras/qwen-image-2.1-consistency.safetensors",
+        "text_encoders/qwen3vl_8b_int8_convrot.safetensors",
+        "vae/qwen_image_2.1_vae_bf16.safetensors"
+      ]
+    },
+    "casal": {
+      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\tools\\solo_render\\workflows\\casal\\workflow_api.json",
+      "classes": [
+        "CLIPLoader",
+        "KSampler",
+        "LoadImage",
+        "QwenImage21Cache",
+        "SaveImage",
+        "TextEncodeQwenImage21",
+        "UNETLoader",
+        "VAEDecode",
+        "VAELoader"
+      ],
+      "nos_personalizados": [],
+      "modelos": [
+        "diffusion_models/qwen_image_2.1_bf16.safetensors",
         "text_encoders/qwen3vl_8b_int8_convrot.safetensors",
         "vae/qwen_image_2.1_vae_bf16.safetensors"
       ]
@@ -638,6 +658,7 @@
       "bytes": 14230280616,
       "usado_por": [
         "adicionar",
+        "casal",
         "cena",
         "corte_quadro",
         "edicao",
@@ -816,6 +837,7 @@
       "bytes": 9350798360,
       "usado_por": [
         "adicionar",
+        "casal",
         "cena",
         "corte_quadro",
         "edicao",
@@ -900,6 +922,7 @@
       "bytes": 675509688,
       "usado_por": [
         "adicionar",
+        "casal",
         "cena",
         "corte_quadro",
         "edicao",
