@@ -1,5 +1,5 @@
 {
-  "gerado_em": "2026-12-04T00:36:22",
+  "gerado_em": "2026-12-04T04:19:26",
   "comfyui": {
     "pasta": "C:\\JEFFERSON\\IA\\ComfyUI",
     "url": "https://github.com/comfyanonymous/ComfyUI.git",
@@ -370,8 +370,8 @@
       "nos_personalizados": [],
       "modelos": [
         "diffusion_models/qwen_image_2.1_bf16.safetensors",
+        "loras/NSFW Qwen by TheseAlpacas V2.safetensors",
         "loras/Qwen_2.1_Unlocked_V1.safetensors",
-        "loras/chatrlabs-omni-lora-v0.1-bf16.safetensors",
         "text_encoders/qwen3vl_8b_int8_convrot.safetensors",
         "vae/qwen_image_2.1_vae_bf16.safetensors"
       ]
@@ -716,14 +716,6 @@
       }
     },
     {
-      "caminho": "loras/chatrlabs-omni-lora-v0.1-bf16.safetensors",
-      "bytes": 671151136,
-      "usado_por": [
-        "pose_casal"
-      ],
-      "origem": "workflow"
-    },
-    {
       "caminho": "loras/lightx2v_I2V_14B_480p_cfg_step_distill_rank64_bf16.safetensors",
       "bytes": 738005744,
       "usado_por": [
@@ -772,6 +764,14 @@
       "usado_por": [
         "video_mystic",
         "video_quadro_final"
+      ],
+      "origem": "workflow"
+    },
+    {
+      "caminho": "loras/NSFW Qwen by TheseAlpacas V2.safetensors",
+      "bytes": 79744352,
+      "usado_por": [
+        "pose_casal"
       ],
       "origem": "workflow"
     },
@@ -1048,6 +1048,10 @@
     {
       "caminho": "ipadapter/ip-adapter_sdxl_vit-h.safetensors",
       "bytes": 698391064
+    },
+    {
+      "caminho": "loras/chatrlabs-omni-lora-v0.1-bf16.safetensors",
+      "bytes": 671151136
     },
     {
       "caminho": "loras/MysticXXX_MMH3-V4.safetensors",
@@ -1486,8 +1490,8 @@
     "yarl": "1.25.1",
     "zipp": "4.1.2"
   },
-  "total_bytes": 267153787024,
-  "total_gb": 248.81,
+  "total_bytes": 266562380240,
+  "total_gb": 248.26,
   "so_nuvem_gb": 128.9,
-  "pasta_models_gb": 164.4
+  "pasta_models_gb": 164.48
 }

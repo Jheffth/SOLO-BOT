@@ -29,8 +29,8 @@
   },
   "3": {
     "inputs": {
-      "lora_name": "chatrlabs-omni-lora-v0.1-bf16.safetensors",
-      "strength_model": 1.0,
+      "lora_name": "NSFW Qwen by TheseAlpacas V2.safetensors",
+      "strength_model": 0.9,
       "model": [
         "2",
         0
@@ -186,8 +186,8 @@
   "9": {
     "inputs": {
       "seed": 123456789,
-      "steps": 35,
-      "cfg": 5.0,
+      "steps": 30,
+      "cfg": 4.0,
       "sampler_name": "er_sde",
       "scheduler": "beta",
       "denoise": 1.0,

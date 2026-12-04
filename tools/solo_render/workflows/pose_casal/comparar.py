@@ -7,7 +7,7 @@ LoRA), com a mesma seed, e sai uma prancha (grade em PNG, com rótulos) por posi
                        [--lora-a "A.safetensors"] [--lora-c "C.safetensors"] [--comfy-url http://127.0.0.1:8188]
 
 `--prompts` é um JSON com as posições (ver prompts.exemplo.json): [{"id", "titulo", "positivo"}], com o prompt em
-inglês. A mesma seed vale para todas as configurações de uma posição.
+inglês; "negativo" é opcional (sem ele vale o do manifesto). A mesma seed vale para todas as configurações de uma posição.
 
 Configurações (nó 2 = LoRA Unlocked; nó 3 = LoRA da posição):
     puro_cfg1        sem LoRA, CFG 1, 30 passos
@@ -227,8 +227,9 @@ def main(argv=None) -> int:
             if motivo:
                 registro["pulado"] = motivo
             else:
-                pronto, _usados = wf.montar({**valores_fixos, "positivo": texto, "seed": args.seed, "cfg": c["cfg"],
-                                             "passos": c["passos"]})
+                proprio = {"negativo": pos["negativo"]} if (pos.get("negativo") or "").strip() else {}
+                pronto, _usados = wf.montar({**valores_fixos, **proprio, "positivo": texto, "seed": args.seed,
+                                             "cfg": c["cfg"], "passos": c["passos"]})
                 pronto = com_loras(pronto, c["unlocked"], lora, c["forca"])
                 inicio = time.monotonic()
                 try:

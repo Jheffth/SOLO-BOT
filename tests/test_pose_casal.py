@@ -39,9 +39,11 @@ def test_workflow_pose_casal_tres_imagens_lora_e_sampler():
     assert api["2"]["inputs"]["lora_name"] == "Qwen_2.1_Unlocked_V1.safetensors" and api["2"]["inputs"]["strength_model"] == 0.0
     assert not [n for n in loras if "consistency" in n["inputs"]["lora_name"].lower()]
     assert wf.campos["unlocked_forca"]["no"] == "2" and wf.campos["lora_forca"]["no"] == "3"
-    # er_sde / beta (euler muda o rosto); CFG 5 e 35 passos, os valores do cartão do LoRA que está no nó 3 hoje
+    # nó 3 = o LoRA (a) a 0,9: foi o que manteve rostos e roupa no teste de troca de pose (o Omni tira a roupa e muda ela)
+    assert (api["3"]["inputs"]["lora_name"], api["3"]["inputs"]["strength_model"]) == ("NSFW Qwen by TheseAlpacas V2.safetensors", 0.9)
+    # er_sde / beta (euler muda o rosto); CFG 4 e 30 passos
     s = api["9"]["inputs"]
-    assert (s["sampler_name"], s["scheduler"], s["cfg"], s["steps"], s["model"]) == ("er_sde", "beta", 5.0, 35, ["4", 0])
+    assert (s["sampler_name"], s["scheduler"], s["cfg"], s["steps"], s["model"]) == ("er_sde", "beta", 4.0, 30, ["4", 0])
     # a saída tem o tamanho da image 1: resolution 0 e o latente que o próprio nó do prompt devolve
     e = api["8"]["inputs"]
     assert e["resolution"] == 0 and s["latent_image"] == ["8", 2]
@@ -55,7 +57,7 @@ def test_pose_casal_monta_com_e_sem_o_rosto_dele():
     wf = Workflow(PASTA)
     cheio, usados = wf.montar({"imagem": "casal.png", "ref1": "ela.png", "ref2": "ele.png", "positivo": "they sit on the sofa"})
     assert cheio["8"]["inputs"]["images.image_3"] == ["17", 0] and cheio["14"]["inputs"]["image"] == "ele.png"
-    assert (usados["lora_forca"], usados["unlocked_forca"], usados["cfg"], usados["passos"]) == (1.0, 0.0, 5.0, 35)
+    assert (usados["lora_forca"], usados["unlocked_forca"], usados["cfg"], usados["passos"]) == (0.9, 0.0, 4.0, 30)
     assert isinstance(cheio["9"]["inputs"]["steps"], int)
     assert "merged faces" in cheio["8"]["inputs"]["negative_prompt"] and "__" not in json.dumps(cheio)
     # sem o rosto dele: a entrada e os dois nós dela saem do grafo, em vez de repetir a foto do casal

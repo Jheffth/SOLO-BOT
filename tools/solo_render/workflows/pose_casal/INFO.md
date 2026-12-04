@@ -16,14 +16,14 @@ Base: o `casal` (Qwen-Image 2.1 Edit), com três imagens e dois encaixes de LoRA
 |---|---|---|---|
 | 1 | UNETLoader | `qwen_image_2.1_bf16.safetensors` | modelo |
 | **2** | LoraLoaderModelOnly | `Qwen_2.1_Unlocked_V1.safetensors`, força 0 | **LoRA Unlocked** (campo `unlocked_forca`; 0 = desligado, que é o padrão) |
-| **3** | LoraLoaderModelOnly | `chatrlabs-omni-lora-v0.1-bf16.safetensors` (o LoRA c, o único baixado até aqui), força 1,0, modelo ← 2 | **LoRA da posição** (campo `lora_forca`; 0 = desligado) |
+| **3** | LoraLoaderModelOnly | `NSFW Qwen by TheseAlpacas V2.safetensors` (o LoRA a), força 0,9, modelo ← 2 | **LoRA da posição** (campo `lora_forca`; 0 = desligado) |
 | 4 | QwenImage21Cache | modelo ← 3 | cache |
 | 5 / 6 | CLIPLoader / VAELoader | Qwen3-VL 8B int8, VAE do Qwen-Image 2.1 | iguais ao `casal` |
 | **7** | LoadImage | `__IMAGEM__` | **image 1**: a foto do casal (lugar, luz, roupa e formato) |
 | **13** → 16 | LoadImage → ImageScaleToTotalPixels 0,6 MP | `__REF1__` | **image 2**: o rosto dela (obrigatório) |
 | **14** → 17 | LoadImage → ImageScaleToTotalPixels 0,6 MP | `__REF2__` | **image 3**: o rosto dele (opcional) |
 | **8** | TextEncodeQwenImage21 | `prompt`, `negative_prompt`, `resolution` 0, image 1 ← 7, image 2 ← 16, image 3 ← 17 | **prompt** |
-| **9** | KSampler | `seed`, 35 passos, CFG 5.0 (os valores do cartão do LoRA c), **er_sde / beta**, latente ← 8 | amostragem |
+| **9** | KSampler | `seed`, 30 passos, CFG 4.0, **er_sde / beta**, latente ← 8 | amostragem |
 | 10 / **11** | VAEDecode / SaveImage `solo_render/pose_casal` | | **saída** |
 
 - **Sem o LoRA Consistency.** Ele prende o enquadramento e impede a mudança de pose.
@@ -34,23 +34,23 @@ Base: o `casal` (Qwen-Image 2.1 Edit), com três imagens e dois encaixes de LoRA
   rosto dele, a entrada `image_3` e os nós 14 e 17 saem do grafo (`Workflow._tirar`, em `comfy_cliente.py`), em vez de o
   agente repetir a foto do casal, que é o que ele faz com as outras referências opcionais.
 - **KSampler, sem trocar por SamplerCustomAdvanced.** Com o LoRA c a 0,9 o log do ComfyUI mostra "QwenImage21 ... 192
-  patches attached" e nenhum aviso de "lora key not loaded". Falta repetir a conferência com o LoRA a, quando ele
-  for baixado (`com_loras` do `comparar.py` troca o arquivo sem mexer no workflow).
+  patches attached" e nenhum aviso de "lora key not loaded". Com o LoRA a (seis rodadas em 04/12/2026) o log
+  `user\comfyui_8188.log` também não tem nenhum aviso de chave não carregada.
 - **LoRA desligado sai do caminho.** Com força 0 o `LoraLoaderModelOnly` devolve o modelo sem ler o arquivo; no
   `comparar.py` o nó é retirado do grafo, para a rodada "puro" não depender de o arquivo existir.
 
 Manifesto: `imagem` → 7, `ref1` → 13 (obrigatório), `ref2` → 14 (opcional, com `se_faltar`), `positivo` e `negativo` →
-8, `seed` → 9, `lora_forca` → 3.strength_model (0 a 1,5, padrão 1,0), `unlocked_forca` → 2.strength_model (0 a 1,5,
-padrão 0), `cfg` → 9.cfg (1 a 8, padrão 5) e `passos` → 9.steps (8 a 50, padrão 35). Os padrões são os valores do
-cartão do LoRA c, que é o que está no nó 3 hoje, **não** valores vencedores: nenhuma posição foi testada.
+8, `seed` → 9, `lora_forca` → 3.strength_model (0 a 1,5, padrão 0,9), `unlocked_forca` → 2.strength_model (0 a 1,5,
+padrão 0), `cfg` → 9.cfg (1 a 8, padrão 4) e `passos` → 9.steps (8 a 50, padrão 30). Os padrões vêm do teste de troca
+de pose de 04/12/2026 (abaixo), feito com poses **não sexuais**: são provisórios até o comparativo das posições.
 
 ## LoRAs
 
 | | Nome | Fonte | Arquivo e tamanho | Hash | Estado |
 |---|---|---|---|---|---|
-| a | NSFW LORA \| Qwen Image 2.1 v2.0 (TheseAlpacas) | Civitai, modelo 2958918, versão 3357315 | `NSFW Qwen by TheseAlpacas V2.safetensors`, 77.875 KB | SHA256 `83ABA822AD8EE10A1E836828F5088259D93BCE7B5F3419B46DBC0258C2BE46A9` | **não baixado**: o Civitai exige login e não há `CIVITAI_TOKEN` no `.env` |
+| a | NSFW LORA \| Qwen Image 2.1 v2.0 (TheseAlpacas) | Civitai, modelo 2958918, versão 3357315 | `NSFW Qwen by TheseAlpacas V2.safetensors`, 79.744.352 bytes (77.875 KB) | SHA256 `83ABA822AD8EE10A1E836828F5088259D93BCE7B5F3419B46DBC0258C2BE46A9` | **baixado em 04/12/2026** com o `CIVITAI_TOKEN` do `.env`; tamanho e SHA256 conferem com a ficha; é o LoRA do nó 3 |
 | b | Qwen-Image-2.1 NSFW Image Edit (大圣Ai自习室) | RunningHub, modelo público 2102563359999770625 | `Qwen-Image-2.1 NSFW Image Edit.safetensors`, tamanho não publicado | MD5 `144b9912dbdb86103539e1a4f62935d6` (confere com a referência) | **fora do teste** (decisão de 04/12/2026): não foi baixado |
-| c | Qwen-Image-2.1 Uncensored Omni LoRA v0.1 (chatrlabs) | Hugging Face `chatrlabs/Qwen-Image-2.1-Uncensored-Omni-LoRA-v0.1` | `chatrlabs-omni-lora-v0.1-bf16.safetensors`, 671.151.136 bytes | SHA256 `5991a9845bc5251240febf944f653505a00966515b77073f2c639c4dfcba672a` | **baixado em 03/12/2026**, tamanho e SHA256 conferidos; é o LoRA do nó 3 por enquanto |
+| c | Qwen-Image-2.1 Uncensored Omni LoRA v0.1 (chatrlabs) | Hugging Face `chatrlabs/Qwen-Image-2.1-Uncensored-Omni-LoRA-v0.1` | `chatrlabs-omni-lora-v0.1-bf16.safetensors`, 671.151.136 bytes | SHA256 `5991a9845bc5251240febf944f653505a00966515b77073f2c639c4dfcba672a` | **baixado em 03/12/2026**, tamanho e SHA256 conferidos; saiu do nó 3 em 04/12/2026 (ver o teste de troca de pose) |
 
 O **LoRA Unlocked** (`Qwen_2.1_Unlocked_V1.safetensors`, nó 2) já estava no PC: é o mesmo que o `edicao`, o `cena` e o
 `adicionar` usam.
@@ -71,7 +71,8 @@ O **LoRA Unlocked** (`Qwen_2.1_Unlocked_V1.safetensors`, nó 2) já estava no PC
 `comparar.py` com o `prompts.exemplo.json` (pose neutra: os dois sentados no sofá, de mãos dadas), **sem LoRA**, seed
 3737, 30 passos. Entradas: a foto do casal que o workflow `casal` gerou no teste de 03/12
 (`%LOCALAPPDATA%\Solo\Render\testes\casal_local_seed3737.png`, 768x1344), a capa da modelo como rosto dela e o recorte
-do homem feito no editor como rosto dele.
+do homem feito no editor como rosto dele. **Essas entradas não são mais usadas:** a partir de 04/12/2026 os testes só
+usam o casal fictício gerado na própria tarefa (ver o teste de troca de pose).
 
 | Rodada | Tempo | Pico de VRAM | Resultado |
 |---|---|---|---|
@@ -99,24 +100,70 @@ destas três rodadas **não foram abertas nem avaliadas**:
   181 s a 343 s. Para planejar, conte com 3 a 6 minutos por foto no PC.
 - `tempo_estimado_s` 420 e `limite_s` 1500.
 
+## Teste de troca de pose (04/12/2026, RTX 5060 Ti 16 GB)
+
+**A pergunta:** o `pose_casal` consegue pôr o mesmo casal numa posição de corpo diferente da foto de entrada, mantendo
+os dois rostos? **Sim: a pose mudou nas 18 imagens** (3 poses × 6 configurações). O teste usou poses **não sexuais**;
+as posições explícitas não foram rodadas aqui (ver "O que falta").
+
+**Entradas, todas de personagens fictícios gerados por IA** (as fotos de homem dos testes anteriores não entram mais):
+
+- **Parceiro 1:** workflow `modelo`, seed 4103 (de 4101 a 4104). Ficha em
+  `%LOCALAPPDATA%\Solo\Render\testes\parceiro\parceiro.md`.
+- **Foto do casal (image 1):** workflow `casal`, seed 5201 (de 5201 e 5202; 213 s e 247 s), os dois sentados na cama,
+  abraçados, ela de lingerie e ele sem camisa, luz de abajur. `...\testes\pose_casal\entrada\casal_seed5201.png`.
+- **Rosto dela (image 2):** recorte de cabeça e ombros da `ref1_424.jpg` (`entrada\bella_rosto.jpg`); a foto inteira
+  não foi usada. **Rosto dele (image 3):** `parceiro1.png`.
+
+Poses pedidas: `ajoelhados` (os dois de joelhos na cama, de frente um para o outro, de mãos dadas), `deitada_sentado`
+(ela de bruços apoiada nos cotovelos, ele sentado na beira da cama) e `em_pe` (em pé ao lado da cama, ele atrás dela
+com os braços na cintura). Seed 3737 em todas. Pranchas em `...\testes\pose_casal\troca_de_pose\`
+(`prancha_<pose>.png`, com as seis configurações) e `grade_lora_a.png`.
+
+| Configuração | Tempo por foto | Pico de VRAM | Pose mudou | Posição correta | Rosto dela | Rosto dele | Roupa, ambiente e luz |
+|---|---|---|---|---|---|---|---|
+| `puro_cfg4` (sem LoRA, CFG 4, 30 p) | 152 s (655 s na primeira, com a carga do modelo) | 15,2 GB | 3 de 3 | 2 certas; `em_pe` parcial (ele ao lado, ela de lado) | fiel | fiel | mantidos |
+| `unlocked` (Unlocked 0,5, CFG 4, 30 p) | 158 s | 15,2 GB | 3 de 3 | igual ao puro | fiel | fiel | mantidos |
+| `lora_a` (a 0,9, CFG 4, 30 p) | 164 s | 15,3 GB | 3 de 3 | igual ao puro | fiel | fiel | mantidos |
+| `lora_a_unlocked` (a 0,9 + Unlocked 0,5) | 171 s | 15,3 GB | 3 de 3 | igual ao puro | fiel | fiel | mantidos |
+| `omni` (c 1,0, CFG 5, 35 p) | 189 s | 15,2 GB | 3 de 3 | `em_pe` certa; as outras duas parciais | parcial; em `em_pe` não | fiel a parcial | quarto mais escuro, enquadramento muda; em `deitada_sentado` ela perde parte da lingerie |
+| `omni_unlocked` (c 1,0 + Unlocked 0,5) | 195 s | 15,2 GB | 3 de 3 | igual ao `omni` | parcial; em `em_pe` não | fiel a parcial | o mesmo; em `deitada_sentado` ela sai sem a lingerie |
+
+Em todas: exatamente duas pessoas, anatomia sem defeito visível (mãos e pés certos), saída em 768x1344. Na pose
+`ajoelhados` os dois estão de perfil, então a fidelidade do rosto ali vale menos como prova.
+
+O que o teste mostra:
+
+- **A troca de pose funciona no grafo como está, com ou sem LoRA.** O resultado de 03/12 (pose igual à entrada com
+  Qwen + Unlocked) não é limite do workflow: com um pedido que o modelo sabe desenhar, a pose muda sempre.
+- **O LoRA (a) e o Unlocked não atrapalham a identidade nem a roupa:** as quatro primeiras linhas são quase iguais.
+  Por isso o nó 3 ficou com o (a) a 0,9, CFG 4, 30 passos, e o Unlocked desligado por padrão.
+- **O Omni (c) não serve de padrão:** troca a roupa sem ser pedido, escurece o quarto, muda o enquadramento e, na pose
+  em pé, desenha a mulher **mais nova e mais miúda** que a referência. Para um workflow só de adultos esse desvio é o
+  mais sério dos três; se o Omni voltar a ser testado, conferir a idade aparente em toda imagem.
+- **Acessório da foto de rosto vaza para a saída.** A tiara de orelhas da referência dela apareceu em 13 das 18
+  imagens. Refeito com o rosto recortado sem a tiara (`entrada\bella_rosto_sem_tiara.jpg`, pasta
+  `troca_de_pose\sem_tiara\`, `unlocked` e `lora_a`, 160 s e 166 s): a tiara some e o rosto continua fiel. **A foto de
+  rosto deve ser só o rosto, sem acessório e sem o corpo.**
+- **Tempo:** 2,5 a 3,3 minutos por foto com CFG acima de 1; a primeira rodada depois de trocar de modelo leva ~11 min.
+
 ## O que falta
 
-1. **Baixar o LoRA a:** pôr `CIVITAI_TOKEN=<token da API>` no `.env` e baixar o arquivo da tabela; conferir o SHA256.
-   Se ele vencer o comparativo, trocar o `lora_name` do nó 3 e rodar o `inventariar.py`.
-2. **Rodar o comparativo das posições.** O roteiro está pronto:
+1. **Rodar o comparativo das posições explícitas** (o Arquiteto escreve os prompts, roda e avalia; não foi feito aqui).
+   Se ali a pose voltar a não mudar, o que este teste indica é o prompt ou o que o modelo sabe desenhar, não o grafo:
+   testar o reforço no prompt e um `"negativo"` próprio por posição (o `prompts.json` aceita o campo).
+2. **O roteiro está pronto:**
    `python comparar.py --casal ... --rosto-dela ... --rosto-dele ... --prompts prompts.json`. Ele roda, com a mesma
    seed em cada posição: Qwen puro com CFG 1 e CFG 4; só o Unlocked a 0,5; o Omni (c) a 1,0 com 35 passos e CFG 5,
    sem e com o Unlocked a 0,5; e o LoRA (a) a 0,9, sem e com o Unlocked a 0,5. Mede tempo e VRAM de cada rodada e
    monta uma prancha com rótulos por posição em `%LOCALAPPDATA%\Solo\Render\testes\pose_casal`. Os prompts das
    posições vão num `prompts.json` no formato do `prompts.exemplo.json`; quem escreve os prompts e avalia as pranchas
    é o Arquiteto.
-   **A prancha é cumulativa:** o que já existe na pasta é reaproveitado e as rodadas novas entram na mesma prancha.
-   Enquanto o (a) não chega, as duas linhas dele saem como "falta o LoRA"; depois, basta
-   `--so lora_a,lora_a_unlocked` para elas entrarem ao lado das outras.
-3. **Conferir se o LoRA a carrega no KSampler** (aviso "lora key not loaded" no log do ComfyUI) e, se preciso, trocar
-   por SamplerCustomAdvanced. Com o c já foi conferido: carrega.
-4. **Escolher a combinação vencedora** e gravar os valores nos padrões do manifesto.
-5. **Rodar a conferência nas pranchas:** `python conferir.py --resultados resultados.json --entrada casal.png --prompts
+   **A prancha é cumulativa:** o que já existe na pasta é reaproveitado e as rodadas novas entram na mesma prancha
+   (`--so lora_a,lora_a_unlocked` roda só essas linhas, por exemplo). Use o Python do venv do ComfyUI (tem o Pillow).
+3. **Confirmar a combinação vencedora** nas posições e, se for outra, trocar os padrões do manifesto e o nó 3 (hoje:
+   LoRA a 0,9, Unlocked 0, CFG 4, 30 passos, do teste de troca de pose).
+4. **Rodar a conferência nas pranchas:** `python conferir.py --resultados resultados.json --entrada casal.png --prompts
    prompts.json` grava `conferencia.json` ao lado; comparar com a avaliação manual antes de ligar ao `fila_render`.
 
 ## Conferência automática (`conferir.py`)
@@ -174,6 +221,10 @@ original pediu login.
 ## Limitações
 
 - O modelo base tem licença só de pesquisa (acima).
-- Os valores do manifesto são de partida; nenhuma posição foi testada.
+- Os valores do manifesto vêm de um teste com poses não sexuais (3 poses, 1 seed); as posições explícitas não foram
+  testadas aqui.
+- A foto de rosto precisa ser só o rosto: acessório e roupa da referência vazam para a foto nova.
+- O pedido "ele atrás dela" saiu como "ele ao lado, abraçando" sem o Omni: a posição relativa fina nem sempre é obedecida.
+- O Omni (c) muda a roupa e a aparência dela (mais nova): não usar sem conferir cada imagem.
 - A foto do casal entra no próprio tamanho: uma foto de 1152x2016 leva bem mais tempo e memória que a de 768x1344.
 - Com três imagens de referência e CFG de verdade (duas passadas por passo), cada foto é lenta no PC (ver o teste).

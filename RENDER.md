@@ -1273,8 +1273,12 @@ manifesto: não vira botão no Camarim) e ainda não está ligado ao `fila_rende
 - **O que existe:** workflow e manifesto, `comparar.py` (roda as configurações do plano de teste com a mesma seed, mede
   tempo e VRAM e monta uma prancha cumulativa por posição: rodadas novas entram na mesma prancha) e `conferir.py`
   (protótipo da conferência pelo DeepSeek). No PC, cada foto leva de 1,5 a 6 minutos (96 s em CFG 1; 180 a 345 s nas demais) e ~15,3 GB de VRAM.
-- **O que falta:** baixar o LoRA (a) (o Civitai exige `CIVITAI_TOKEN` no `.env`), rodar o comparativo das posições e
-  escolher os valores. O LoRA (b) ficou fora do teste (só no RunningHub, prompt em chinês).
+- **Teste de troca de pose (04/12/2026):** com um casal fictício gerado na tarefa e três poses não sexuais, a pose
+  mudou nas 18 imagens, com os dois rostos, a roupa e o quarto mantidos, com ou sem LoRA (2,5 a 3,3 min por foto). O
+  nó 3 ficou com o LoRA (a) a 0,9, CFG 4, 30 passos. O Omni (c) saiu do padrão: troca a roupa e deixa a mulher com
+  aparência mais nova. A foto de rosto tem de ser só o rosto (acessório vaza para a saída). Detalhes no INFO.
+- **O que falta:** rodar o comparativo das posições e confirmar os valores. O LoRA (b) ficou fora do teste (só no
+  RunningHub, prompt em chinês).
 - **Licença:** o Qwen-Image 2.1 é só para pesquisa, sem uso comercial. Isso vale para todos os workflows que o usam
   (`modelo`, `edicao`, `cena`, `adicionar`, `casal`, `corte_quadro`). As alternativas com licença comercial estão
   levantadas no INFO.
