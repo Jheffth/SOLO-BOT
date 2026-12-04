@@ -3,23 +3,29 @@
 LoRA), com a mesma seed, e sai uma prancha (grade em PNG, com rótulos) por posição.
 
     python comparar.py --casal casal.png --rosto-dela ela.jpg [--rosto-dele ele.jpg] --prompts prompts.json
-                       [--seed 3737] [--passos 30] [--lora-a "A.safetensors"] [--lora-b "B.safetensors"]
-                       [--so puro_cfg1,lora_a] [--saida PASTA] [--comfy-url http://127.0.0.1:8188]
+                       [--seed 3737] [--so omni,omni_unlocked] [--refazer] [--saida PASTA]
+                       [--lora-a "A.safetensors"] [--lora-c "C.safetensors"] [--comfy-url http://127.0.0.1:8188]
 
-`--prompts` é um JSON com as posições (ver prompts.exemplo.json): [{"id", "titulo", "positivo", "positivo_zh"}].
-`positivo` é o prompt em inglês; `positivo_zh` é o prompt curto em chinês que o LoRA B espera (sem ele, a posição não
-roda nas configurações do LoRA B e a prancha anota "não cobre").
+`--prompts` é um JSON com as posições (ver prompts.exemplo.json): [{"id", "titulo", "positivo"}], com o prompt em
+inglês. A mesma seed vale para todas as configurações de uma posição.
 
-Configurações (as do plano de teste; a mesma seed em todas as de uma posição):
-    puro_cfg1   sem LoRA, CFG 1
-    puro_cfg4   sem LoRA, CFG 4
-    lora_a      LoRA A a 0,9, CFG 4, prompt em inglês
-    lora_b      LoRA B a 1,0, CFG 4, prompt em chinês
-    a_b         LoRA A a 0,7 + LoRA B a 0,7, CFG 4, prompt em inglês
+Configurações (nó 2 = LoRA Unlocked; nó 3 = LoRA da posição):
+    puro_cfg1        sem LoRA, CFG 1, 30 passos
+    puro_cfg4        sem LoRA, CFG 4, 30 passos
+    unlocked         só o Unlocked a 0,5, CFG 4, 30 passos
+    omni             Uncensored Omni (c) a 1,0 no nó 3, com os valores do cartão dele: CFG 5, 35 passos
+    omni_unlocked    o mesmo, com o Unlocked a 0,5
+    lora_a           LoRA (a) a 0,9 no nó 3, CFG 4, 30 passos
+    lora_a_unlocked  o mesmo, com o Unlocked a 0,5
 
-Mede o tempo de cada rodada e o pico de VRAM (nvidia-smi, a placa inteira). Tudo o que sai vai para --saida (padrão:
+A prancha é cumulativa: o que já foi gerado na pasta de saída é reaproveitado (a não ser com --refazer), e toda rodada
+nova entra na mesma prancha. Assim dá para rodar hoje o que já está no PC e, quando o LoRA (a) chegar, só
+`--so lora_a,lora_a_unlocked`: as linhas novas aparecem ao lado das antigas. Uma configuração cujo LoRA não está em
+models/loras é pulada, com o aviso na prancha.
+
+Mede o tempo de cada rodada e o pico de VRAM (nvidia-smi, a placa inteira). Tudo vai para --saida (padrão:
 %LOCALAPPDATA%\\Solo\\Render\\testes\\pose_casal), fora do repositório: é mídia privada. Precisa do Pillow (use o
-Python do venv do ComfyUI). Um LoRA que não está em models/loras é pulado, com o aviso na prancha.
+Python do venv do ComfyUI).
 """
 import argparse
 import io
@@ -38,32 +44,36 @@ sys.path.insert(0, str(AQUI.parent.parent))
 from comfy_cliente import Comfy, ErroComfy, Workflow  # noqa: E402
 
 PASTA_DADOS = Path(os.getenv("LOCALAPPDATA") or Path.home()) / "Solo" / "Render"
+UNLOCKED = "Qwen_2.1_Unlocked_V1.safetensors"
 LORA_A = "NSFW Qwen by TheseAlpacas V2.safetensors"
-LORA_B = "Qwen-Image-2.1 NSFW Image Edit.safetensors"
-# nome → (força do A, força do B, CFG, qual prompt)
+LORA_C = "chatrlabs-omni-lora-v0.1-bf16.safetensors"
+# nome → força do Unlocked (nó 2), qual LoRA no nó 3 ("" | "a" | "c"), força dele, CFG e passos
 CONFIGURACOES = {
-    "puro_cfg1": (0.0, 0.0, 1.0, "positivo"),
-    "puro_cfg4": (0.0, 0.0, 4.0, "positivo"),
-    "lora_a": (0.9, 0.0, 4.0, "positivo"),
-    "lora_b": (0.0, 1.0, 4.0, "positivo_zh"),
-    "a_b": (0.7, 0.7, 4.0, "positivo"),
+    "puro_cfg1": {"unlocked": 0.0, "lora": "", "forca": 0.0, "cfg": 1.0, "passos": 30},
+    "puro_cfg4": {"unlocked": 0.0, "lora": "", "forca": 0.0, "cfg": 4.0, "passos": 30},
+    "unlocked": {"unlocked": 0.5, "lora": "", "forca": 0.0, "cfg": 4.0, "passos": 30},
+    "omni": {"unlocked": 0.0, "lora": "c", "forca": 1.0, "cfg": 5.0, "passos": 35},
+    "omni_unlocked": {"unlocked": 0.5, "lora": "c", "forca": 1.0, "cfg": 5.0, "passos": 35},
+    "lora_a": {"unlocked": 0.0, "lora": "a", "forca": 0.9, "cfg": 4.0, "passos": 30},
+    "lora_a_unlocked": {"unlocked": 0.5, "lora": "a", "forca": 0.9, "cfg": 4.0, "passos": 30},
 }
 
 
-def com_loras(pronto: dict, lora_a: str, forca_a: float, lora_b: str, forca_b: float) -> dict:
-    """O grafo com os LoRAs desta rodada: o nó 2 é o LoRA A; o B entra como nó "3", depois dele. LoRA com força 0 sai
-    do grafo (assim a rodada "puro" não depende de o arquivo existir)."""
+def com_loras(pronto: dict, unlocked: float, lora: str, forca: float) -> dict:
+    """O grafo com os LoRAs desta rodada: nó 2 = Unlocked, nó 3 = o LoRA da posição (`lora` é o nome do arquivo).
+    LoRA com força 0 sai do grafo, e o modelo liga direto no que sobrou (a rodada "puro" não carrega arquivo nenhum)."""
     wf = deepcopy(pronto)
     origem = ["1", 0]
-    if forca_a > 0:
-        wf["2"]["inputs"].update(lora_name=lora_a, strength_model=forca_a, model=origem)
+    if unlocked > 0:
+        wf["2"]["inputs"].update(lora_name=UNLOCKED, strength_model=unlocked, model=origem)
         origem = ["2", 0]
     else:
         wf.pop("2", None)
-    if forca_b > 0:
-        wf["3"] = {"class_type": "LoraLoaderModelOnly", "inputs": {"lora_name": lora_b, "strength_model": forca_b, "model": origem},
-                   "_meta": {"title": "LoRA B"}}
+    if forca > 0 and lora:
+        wf["3"]["inputs"].update(lora_name=lora, strength_model=forca, model=origem)
         origem = ["3", 0]
+    else:
+        wf.pop("3", None)
     wf["4"]["inputs"]["model"] = origem
     return wf
 
@@ -103,6 +113,16 @@ def loras_instalados(comfy_url: str) -> set:
         return set()
 
 
+def rotulo(nome: str, r: dict) -> str:
+    """A linha de baixo de cada célula da prancha: o que a rodada mediu, ou por que não rodou."""
+    if r.get("pulado"):
+        return r["pulado"]
+    if r.get("erro"):
+        return "erro: " + r["erro"][:60]
+    c = CONFIGURACOES.get(nome, {})
+    return f"{r.get('segundos', 0):.0f} s · {r.get('vram_pico_mib', 0) / 1024:.1f} GB · CFG {c.get('cfg', 0):g} · {c.get('passos', 0)} p"
+
+
 def prancha(titulo: str, celulas: list, alvo: Path, altura: int = 720) -> None:
     """Uma grade de uma linha: cada célula é (rótulo, bytes da imagem | None, nota)."""
     from PIL import Image, ImageDraw, ImageFont
@@ -111,26 +131,40 @@ def prancha(titulo: str, celulas: list, alvo: Path, altura: int = 720) -> None:
     except OSError:
         fonte = pequena = ImageFont.load_default()
     quadros = []
-    for rotulo, conteudo, nota in celulas:
+    for nome, conteudo, nota in celulas:
         if conteudo:
             with Image.open(io.BytesIO(conteudo)) as img:
                 img = img.convert("RGB")
                 img = img.resize((max(1, round(img.width * altura / img.height)), altura), Image.LANCZOS)
         else:
             img = Image.new("RGB", (round(altura * 0.5625), altura), (40, 40, 40))
-        quadros.append((rotulo, img, nota))
+        quadros.append((nome, img, nota))
     largura = sum(q[1].width for q in quadros) + 8 * (len(quadros) + 1)
     folha = Image.new("RGB", (largura, altura + 118), (16, 16, 16))
     desenho = ImageDraw.Draw(folha)
     desenho.text((8, 8), titulo, fill=(255, 255, 255), font=fonte)
     x = 8
-    for rotulo, img, nota in quadros:
+    for nome, img, nota in quadros:
         folha.paste(img, (x, 44))
-        desenho.text((x, altura + 50), rotulo, fill=(255, 220, 140), font=fonte)
+        desenho.text((x, altura + 50), nome, fill=(255, 220, 140), font=fonte)
         desenho.text((x, altura + 80), nota, fill=(210, 210, 210), font=pequena)
         x += img.width + 8
     alvo.parent.mkdir(parents=True, exist_ok=True)
     folha.save(alvo, "PNG")
+
+
+def montar_prancha(pasta: Path, pos: dict, casal: bytes, feitos: dict, seed) -> Path:
+    """A prancha da posição com TUDO o que já existe dela na pasta, na ordem das configurações."""
+    celulas = [("entrada", casal, "foto do casal")]
+    for nome in CONFIGURACOES:
+        r = feitos.get((pos.get("id"), nome))
+        if not r:
+            continue
+        arquivo = Path(r["arquivo"]) if r.get("arquivo") else None
+        celulas.append((nome, arquivo.read_bytes() if arquivo and arquivo.is_file() else None, rotulo(nome, r)))
+    alvo = pasta / f"prancha_{pos.get('id')}.png"
+    prancha(f"pose_casal · {pos.get('titulo') or pos.get('id')} · seed {seed}", celulas, alvo)
+    return alvo
 
 
 def main(argv=None) -> int:
@@ -140,10 +174,10 @@ def main(argv=None) -> int:
     ap.add_argument("--rosto-dele", help="foto do rosto dele (image 3, opcional)")
     ap.add_argument("--prompts", required=True, help="JSON com as posições")
     ap.add_argument("--seed", default="3737")
-    ap.add_argument("--passos", type=int, default=30)
     ap.add_argument("--lora-a", default=LORA_A)
-    ap.add_argument("--lora-b", default=LORA_B)
+    ap.add_argument("--lora-c", default=LORA_C)
     ap.add_argument("--so", default="", help="só estas configurações, separadas por vírgula")
+    ap.add_argument("--refazer", action="store_true", help="gera de novo o que já existe na pasta de saída")
     ap.add_argument("--saida", default=str(PASTA_DADOS / "testes" / "pose_casal"))
     ap.add_argument("--comfy-url", default="http://127.0.0.1:8188")
     args = ap.parse_args(argv)
@@ -160,56 +194,57 @@ def main(argv=None) -> int:
     posicoes = json.loads(Path(args.prompts).read_text(encoding="utf-8-sig"))
     escolhidas = [c for c in (args.so.split(",") if args.so else CONFIGURACOES) if c in CONFIGURACOES]
     instalados = loras_instalados(args.comfy_url)
-    falta_a, falta_b = args.lora_a not in instalados, args.lora_b not in instalados
+    arquivos = {"a": args.lora_a, "c": args.lora_c, "": ""}
     casal = Path(args.casal).read_bytes()
     pasta = Path(args.saida)
     pasta.mkdir(parents=True, exist_ok=True)
+    registro_geral = pasta / "resultados.json"
+    feitos = {}
+    if registro_geral.is_file():                     # o que já foi rodado antes continua valendo (prancha cumulativa)
+        for r in json.loads(registro_geral.read_text(encoding="utf-8")):
+            feitos[(r.get("posicao"), r.get("configuracao"))] = r
     marca = f"pose_casal_teste_{int(time.time())}"
     valores_fixos = {"imagem": comfy.enviar_imagem(casal, f"{marca}_casal{Path(args.casal).suffix.lower()}"),
                      "ref1": comfy.enviar_imagem(Path(args.rosto_dela).read_bytes(), f"{marca}_ela{Path(args.rosto_dela).suffix.lower()}")}
     if args.rosto_dele:
         valores_fixos["ref2"] = comfy.enviar_imagem(Path(args.rosto_dele).read_bytes(), f"{marca}_ele{Path(args.rosto_dele).suffix.lower()}")
     limite = float(wf.manifesto.get("limite_s") or 1500)
-    resultados = []
     for pos in posicoes:
-        celulas = [("entrada", casal, "foto do casal")]
         for nome in escolhidas:
-            forca_a, forca_b, cfg, qual = CONFIGURACOES[nome]
-            texto = (pos.get(qual) or "").strip()
-            motivo = ("não cobre (sem prompt em chinês)" if not texto and qual == "positivo_zh" else "sem prompt" if not texto
-                      else f"falta o LoRA A ({args.lora_a})" if forca_a > 0 and falta_a
-                      else f"falta o LoRA B ({args.lora_b})" if forca_b > 0 and falta_b else "")
-            registro = {"posicao": pos.get("id"), "configuracao": nome, "lora_a": forca_a, "lora_b": forca_b, "cfg": cfg,
-                        "passos": args.passos, "seed": int(args.seed)}
+            c = CONFIGURACOES[nome]
+            chave = (pos.get("id"), nome)
+            antigo = feitos.get(chave)
+            if antigo and antigo.get("arquivo") and Path(antigo["arquivo"]).is_file() and not args.refazer:
+                print(json.dumps({**antigo, "reaproveitado": True}, ensure_ascii=False))
+                continue
+            texto = (pos.get("positivo") or "").strip()
+            lora = arquivos[c["lora"]]
+            motivo = ("sem prompt" if not texto
+                      else f"falta o LoRA Unlocked ({UNLOCKED})" if c["unlocked"] > 0 and UNLOCKED not in instalados
+                      else f"falta o LoRA ({lora})" if c["forca"] > 0 and lora not in instalados else "")
+            registro = {"posicao": pos.get("id"), "configuracao": nome, "unlocked": c["unlocked"], "lora": lora,
+                        "lora_forca": c["forca"], "cfg": c["cfg"], "passos": c["passos"], "seed": int(args.seed)}
             if motivo:
                 registro["pulado"] = motivo
-                celulas.append((nome, None, motivo))
-                resultados.append(registro)
-                print(json.dumps(registro, ensure_ascii=False))
-                continue
-            pronto, _usados = wf.montar({**valores_fixos, "positivo": texto, "seed": args.seed, "cfg": cfg, "passos": args.passos,
-                                         "lora_forca": max(forca_a, 0.0)})
-            pronto = com_loras(pronto, args.lora_a, forca_a, args.lora_b, forca_b)
-            inicio = time.monotonic()
-            try:
-                with MedidorDeVram() as vram:
-                    hist = comfy.esperar(comfy.enfileirar(pronto), limite, lambda s: None)
-                    imagem = comfy.baixar(wf.arquivo_de_saida(hist))
-                registro.update(segundos=round(time.monotonic() - inicio, 1), vram_pico_mib=vram.pico)
-                alvo = pasta / f"{pos.get('id')}_{nome}.png"
-                alvo.write_bytes(imagem)
-                registro["arquivo"] = str(alvo)
-                celulas.append((nome, imagem, f"{registro['segundos']:.0f} s · {vram.pico / 1024:.1f} GB · CFG {cfg:g}"))
-            except ErroComfy as e:
-                registro["erro"] = str(e)[:300]
-                celulas.append((nome, None, "erro: " + str(e)[:60]))
-            resultados.append(registro)
+            else:
+                pronto, _usados = wf.montar({**valores_fixos, "positivo": texto, "seed": args.seed, "cfg": c["cfg"],
+                                             "passos": c["passos"]})
+                pronto = com_loras(pronto, c["unlocked"], lora, c["forca"])
+                inicio = time.monotonic()
+                try:
+                    with MedidorDeVram() as vram:
+                        hist = comfy.esperar(comfy.enfileirar(pronto), limite, lambda s: None)
+                        imagem = comfy.baixar(wf.arquivo_de_saida(hist))
+                    alvo = pasta / f"{pos.get('id')}_{nome}.png"
+                    alvo.write_bytes(imagem)
+                    registro.update(segundos=round(time.monotonic() - inicio, 1), vram_pico_mib=vram.pico, arquivo=str(alvo))
+                except ErroComfy as e:
+                    registro["erro"] = str(e)[:300]
+            feitos[chave] = registro
             print(json.dumps(registro, ensure_ascii=False))
-        folha = pasta / f"prancha_{pos.get('id')}.png"
-        prancha(f"pose_casal · {pos.get('titulo') or pos.get('id')} · seed {args.seed} · {args.passos} passos", celulas, folha)
-        print("prancha:", folha)
-    (pasta / "resultados.json").write_text(json.dumps(resultados, ensure_ascii=False, indent=2), encoding="utf-8")
-    print("resultados:", pasta / "resultados.json")
+            registro_geral.write_text(json.dumps(list(feitos.values()), ensure_ascii=False, indent=2), encoding="utf-8")
+        print("prancha:", montar_prancha(pasta, pos, casal, feitos, args.seed))
+    print("resultados:", registro_geral)
     return 0
 
 

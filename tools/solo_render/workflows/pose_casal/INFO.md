@@ -10,19 +10,20 @@ escolha dos valores vencedores **não foram feitos** (ver "O que falta").
 
 ## Nós do `workflow_api.json`
 
-Base: o `casal` (Qwen-Image 2.1 Edit), com três imagens e um LoRA entre o modelo e o sampler.
+Base: o `casal` (Qwen-Image 2.1 Edit), com três imagens e dois encaixes de LoRA entre o modelo e o sampler.
 
 | ID | `class_type` | Entradas principais | Papel |
 |---|---|---|---|
 | 1 | UNETLoader | `qwen_image_2.1_bf16.safetensors` | modelo |
-| **2** | LoraLoaderModelOnly | `chatrlabs-omni-lora-v0.1-bf16.safetensors` (o LoRA c, o único baixado até aqui), força 0,9 | **LoRA** (campo `lora_forca`; 0 = desligado) |
-| 4 | QwenImage21Cache | modelo ← 2 | cache |
+| **2** | LoraLoaderModelOnly | `Qwen_2.1_Unlocked_V1.safetensors`, força 0 | **LoRA Unlocked** (campo `unlocked_forca`; 0 = desligado, que é o padrão) |
+| **3** | LoraLoaderModelOnly | `chatrlabs-omni-lora-v0.1-bf16.safetensors` (o LoRA c, o único baixado até aqui), força 1,0, modelo ← 2 | **LoRA da posição** (campo `lora_forca`; 0 = desligado) |
+| 4 | QwenImage21Cache | modelo ← 3 | cache |
 | 5 / 6 | CLIPLoader / VAELoader | Qwen3-VL 8B int8, VAE do Qwen-Image 2.1 | iguais ao `casal` |
 | **7** | LoadImage | `__IMAGEM__` | **image 1**: a foto do casal (lugar, luz, roupa e formato) |
 | **13** → 16 | LoadImage → ImageScaleToTotalPixels 0,6 MP | `__REF1__` | **image 2**: o rosto dela (obrigatório) |
 | **14** → 17 | LoadImage → ImageScaleToTotalPixels 0,6 MP | `__REF2__` | **image 3**: o rosto dele (opcional) |
 | **8** | TextEncodeQwenImage21 | `prompt`, `negative_prompt`, `resolution` 0, image 1 ← 7, image 2 ← 16, image 3 ← 17 | **prompt** |
-| **9** | KSampler | `seed`, 30 passos, CFG 4.0, **er_sde / beta**, latente ← 8 | amostragem |
+| **9** | KSampler | `seed`, 35 passos, CFG 5.0 (os valores do cartão do LoRA c), **er_sde / beta**, latente ← 8 | amostragem |
 | 10 / **11** | VAEDecode / SaveImage `solo_render/pose_casal` | | **saída** |
 
 - **Sem o LoRA Consistency.** Ele prende o enquadramento e impede a mudança de pose.
@@ -35,21 +36,29 @@ Base: o `casal` (Qwen-Image 2.1 Edit), com três imagens e um LoRA entre o model
 - **KSampler, sem trocar por SamplerCustomAdvanced.** Com o LoRA c a 0,9 o log do ComfyUI mostra "QwenImage21 ... 192
   patches attached" e nenhum aviso de "lora key not loaded". Falta repetir a conferência com o LoRA a, quando ele
   for baixado (`com_loras` do `comparar.py` troca o arquivo sem mexer no workflow).
+- **LoRA desligado sai do caminho.** Com força 0 o `LoraLoaderModelOnly` devolve o modelo sem ler o arquivo; no
+  `comparar.py` o nó é retirado do grafo, para a rodada "puro" não depender de o arquivo existir.
 
 Manifesto: `imagem` → 7, `ref1` → 13 (obrigatório), `ref2` → 14 (opcional, com `se_faltar`), `positivo` e `negativo` →
-8, `seed` → 9, `lora_forca` → 2.strength_model (0 a 1,5, padrão 0,9), `cfg` → 9.cfg (1 a 8, padrão 4) e `passos` →
-9.steps (8 a 50, padrão 30). Os padrões são os valores de partida do plano de teste, **não** valores vencedores.
+8, `seed` → 9, `lora_forca` → 3.strength_model (0 a 1,5, padrão 1,0), `unlocked_forca` → 2.strength_model (0 a 1,5,
+padrão 0), `cfg` → 9.cfg (1 a 8, padrão 5) e `passos` → 9.steps (8 a 50, padrão 35). Os padrões são os valores do
+cartão do LoRA c, que é o que está no nó 3 hoje, **não** valores vencedores: nenhuma posição foi testada.
 
 ## LoRAs
 
 | | Nome | Fonte | Arquivo e tamanho | Hash | Estado |
 |---|---|---|---|---|---|
 | a | NSFW LORA \| Qwen Image 2.1 v2.0 (TheseAlpacas) | Civitai, modelo 2958918, versão 3357315 | `NSFW Qwen by TheseAlpacas V2.safetensors`, 77.875 KB | SHA256 `83ABA822AD8EE10A1E836828F5088259D93BCE7B5F3419B46DBC0258C2BE46A9` | **não baixado**: o Civitai exige login e não há `CIVITAI_TOKEN` no `.env` |
-| b | Qwen-Image-2.1 NSFW Image Edit (大圣Ai自习室) | RunningHub, modelo público 2102563359999770625 | `Qwen-Image-2.1 NSFW Image Edit.safetensors`, tamanho não publicado | MD5 `144b9912dbdb86103539e1a4f62935d6` (confere com a referência) | **não baixado**: a página não oferece download direto |
-| c | Qwen-Image-2.1 Uncensored Omni LoRA v0.1 (chatrlabs) | Hugging Face `chatrlabs/Qwen-Image-2.1-Uncensored-Omni-LoRA-v0.1` | `chatrlabs-omni-lora-v0.1-bf16.safetensors`, 671.151.136 bytes | SHA256 `5991a9845bc5251240febf944f653505a00966515b77073f2c639c4dfcba672a` | **baixado em 03/12/2026**, tamanho e SHA256 conferidos; é o LoRA do nó 2 por enquanto |
+| b | Qwen-Image-2.1 NSFW Image Edit (大圣Ai自习室) | RunningHub, modelo público 2102563359999770625 | `Qwen-Image-2.1 NSFW Image Edit.safetensors`, tamanho não publicado | MD5 `144b9912dbdb86103539e1a4f62935d6` (confere com a referência) | **fora do teste** (decisão de 04/12/2026): não foi baixado |
+| c | Qwen-Image-2.1 Uncensored Omni LoRA v0.1 (chatrlabs) | Hugging Face `chatrlabs/Qwen-Image-2.1-Uncensored-Omni-LoRA-v0.1` | `chatrlabs-omni-lora-v0.1-bf16.safetensors`, 671.151.136 bytes | SHA256 `5991a9845bc5251240febf944f653505a00966515b77073f2c639c4dfcba672a` | **baixado em 03/12/2026**, tamanho e SHA256 conferidos; é o LoRA do nó 3 por enquanto |
+
+O **LoRA Unlocked** (`Qwen_2.1_Unlocked_V1.safetensors`, nó 2) já estava no PC: é o mesmo que o `edicao`, o `cena` e o
+`adicionar` usam.
 
 - **a:** o autor indica força 0,8 a 1, 25 passos ou mais, CFG 3 a 6, `er_sde` com `beta`. Sem palavras de ativação.
-- **b:** espera instruções curtas em chinês (em inglês "quase não foi treinado") e lista quatro categorias. No Civitai
+- **b: pulado.** Só existe no RunningHub, sem download direto; pela descrição dele, não cobre uma das três posições do
+  teste (a de quatro) e exige o prompt em chinês. Por isso saiu do `comparar.py`.
+- **b (detalhes):** espera instruções curtas em chinês (em inglês "quase não foi treinado") e lista quatro categorias. No Civitai
   há uma versão posterior e maior, que é **outro arquivo** (modelo 3043346, `Qwen-Image-2.1 NSFW Image EditV3.safetensors`,
   245.817 KB, SHA256 `23BB64E12FFF7FF6D219BA2D2C68B983BADDE6CB92239FE2224628EAD17E656F`).
 - **c:** o cartão indica 35 passos, CFG 5 e força 1,0. A cópia no Civitai (modelo 2999120) é um arquivo diferente.
@@ -73,18 +82,37 @@ do homem feito no editor como rosto dele.
   da foto de entrada mantida. Com CFG 4 cada passo faz duas passadas, e o tempo triplica (300 s contra 96 s).
 - A prancha saiu em `%LOCALAPPDATA%\Solo\Render\testes\pose_casal\neutro\prancha_sofa.png`, com o tempo e a VRAM de
   cada rodada no rótulo.
-- `tempo_estimado_s` 320 e `limite_s` 1500, pelos 300 s do CFG 4.
+
+**Rodadas com LoRA, só para medir e conferir que o grafo roda (04/12/2026).** Mesma pose neutra, mesma seed, pelo
+`comparar.py` (as duas rodadas sem LoRA foram reaproveitadas da pasta, como a prancha cumulativa prevê). As imagens
+destas três rodadas **não foram abertas nem avaliadas**:
+
+| Configuração | Nós 2 e 3 | CFG e passos | Tempo | Pico de VRAM |
+|---|---|---|---|---|
+| `unlocked` | Unlocked 0,5 | 4 · 30 | 181 s | 15,4 GB |
+| `omni` | Omni (c) 1,0 | 5 · 35 | 343 s | 15,3 GB |
+| `omni_unlocked` | Unlocked 0,5 + Omni (c) 1,0 | 5 · 35 | 206 s | 15,3 GB |
+| `lora_a` | LoRA (a) 0,9 | 4 · 30 | pulada: "falta o LoRA" | |
+
+- Todas rodaram sem erro e sem estourar a memória (a placa tem 16 GB; o pico fica em ~15,3 GB com ou sem LoRA).
+- Os tempos variam com o que mais está usando a placa na hora: a mesma conta (CFG acima de 1, 30 a 35 passos) deu de
+  181 s a 343 s. Para planejar, conte com 3 a 6 minutos por foto no PC.
+- `tempo_estimado_s` 420 e `limite_s` 1500.
 
 ## O que falta
 
 1. **Baixar o LoRA a:** pôr `CIVITAI_TOKEN=<token da API>` no `.env` e baixar o arquivo da tabela; conferir o SHA256.
-   Se ele vencer o comparativo, trocar o `lora_name` do nó 2 e rodar o `inventariar.py`.
+   Se ele vencer o comparativo, trocar o `lora_name` do nó 3 e rodar o `inventariar.py`.
 2. **Rodar o comparativo das posições.** O roteiro está pronto:
-   `python comparar.py --casal ... --rosto-dela ... --rosto-dele ... --prompts prompts.json`. Ele roda as cinco
-   configurações do plano (Qwen puro com CFG 1 e 4; LoRA A a 0,9; LoRA B a 1,0 com o prompt em chinês; A + B a 0,7)
-   com a mesma seed, mede tempo e VRAM de cada rodada e monta uma prancha com rótulos por posição em
-   `%LOCALAPPDATA%\Solo\Render\testes\pose_casal`. Os prompts das posições vão num `prompts.json` no formato do
-   `prompts.exemplo.json`; quem escreve os prompts e avalia as pranchas é o Arquiteto.
+   `python comparar.py --casal ... --rosto-dela ... --rosto-dele ... --prompts prompts.json`. Ele roda, com a mesma
+   seed em cada posição: Qwen puro com CFG 1 e CFG 4; só o Unlocked a 0,5; o Omni (c) a 1,0 com 35 passos e CFG 5,
+   sem e com o Unlocked a 0,5; e o LoRA (a) a 0,9, sem e com o Unlocked a 0,5. Mede tempo e VRAM de cada rodada e
+   monta uma prancha com rótulos por posição em `%LOCALAPPDATA%\Solo\Render\testes\pose_casal`. Os prompts das
+   posições vão num `prompts.json` no formato do `prompts.exemplo.json`; quem escreve os prompts e avalia as pranchas
+   é o Arquiteto.
+   **A prancha é cumulativa:** o que já existe na pasta é reaproveitado e as rodadas novas entram na mesma prancha.
+   Enquanto o (a) não chega, as duas linhas dele saem como "falta o LoRA"; depois, basta
+   `--so lora_a,lora_a_unlocked` para elas entrarem ao lado das outras.
 3. **Conferir se o LoRA a carrega no KSampler** (aviso "lora key not loaded" no log do ComfyUI) e, se preciso, trocar
    por SamplerCustomAdvanced. Com o c já foi conferido: carrega.
 4. **Escolher a combinação vencedora** e gravar os valores nos padrões do manifesto.

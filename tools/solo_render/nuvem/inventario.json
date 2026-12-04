@@ -1,5 +1,5 @@
 {
-  "gerado_em": "2026-12-03T23:59:58",
+  "gerado_em": "2026-12-04T00:36:22",
   "comfyui": {
     "pasta": "C:\\JEFFERSON\\IA\\ComfyUI",
     "url": "https://github.com/comfyanonymous/ComfyUI.git",
@@ -370,6 +370,7 @@
       "nos_personalizados": [],
       "modelos": [
         "diffusion_models/qwen_image_2.1_bf16.safetensors",
+        "loras/Qwen_2.1_Unlocked_V1.safetensors",
         "loras/chatrlabs-omni-lora-v0.1-bf16.safetensors",
         "text_encoders/qwen3vl_8b_int8_convrot.safetensors",
         "vae/qwen_image_2.1_vae_bf16.safetensors"
@@ -800,7 +801,8 @@
         "cena",
         "corte_quadro",
         "edicao",
-        "modelo"
+        "modelo",
+        "pose_casal"
       ],
       "origem": "workflow"
     },

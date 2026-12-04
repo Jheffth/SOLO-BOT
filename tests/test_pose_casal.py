@@ -29,15 +29,19 @@ def test_workflow_pose_casal_tres_imagens_lora_e_sampler():
     wf = Workflow(PASTA)
     api = wf.api
     assert wf.tipo_saida == "imagem" and wf.precisa_de_base() and wf.referencias() == ["ref1", "ref2"]
-    assert list(wf.campos) == ["imagem", "ref1", "ref2", "positivo", "negativo", "seed", "lora_forca", "cfg", "passos"]
+    assert list(wf.campos) == ["imagem", "ref1", "ref2", "positivo", "negativo", "seed", "lora_forca", "unlocked_forca", "cfg", "passos"]
     assert wf.campos["ref1"]["obrigatorio"] is True and wf.campos["ref2"]["obrigatorio"] is False
-    # um LoRA entre o modelo e o sampler, e NADA do LoRA Consistency (ele prende o enquadramento)
+    # dois encaixes entre o modelo e o sampler: nó 2 = Unlocked (desligado por padrão), nó 3 = o LoRA da posição.
+    # NADA do LoRA Consistency (ele prende o enquadramento)
     loras = [n for n in api.values() if n["class_type"] == "LoraLoaderModelOnly"]
-    assert len(loras) == 1 and api["2"]["inputs"]["model"] == ["1", 0] and api["4"]["inputs"]["model"] == ["2", 0]
-    assert "consistency" not in loras[0]["inputs"]["lora_name"].lower()
-    # er_sde / beta (euler muda o rosto); CFG de verdade e 30 passos como ponto de partida
+    assert len(loras) == 2 and api["2"]["inputs"]["model"] == ["1", 0] and api["3"]["inputs"]["model"] == ["2", 0]
+    assert api["4"]["inputs"]["model"] == ["3", 0]
+    assert api["2"]["inputs"]["lora_name"] == "Qwen_2.1_Unlocked_V1.safetensors" and api["2"]["inputs"]["strength_model"] == 0.0
+    assert not [n for n in loras if "consistency" in n["inputs"]["lora_name"].lower()]
+    assert wf.campos["unlocked_forca"]["no"] == "2" and wf.campos["lora_forca"]["no"] == "3"
+    # er_sde / beta (euler muda o rosto); CFG 5 e 35 passos, os valores do cartão do LoRA que está no nó 3 hoje
     s = api["9"]["inputs"]
-    assert (s["sampler_name"], s["scheduler"], s["cfg"], s["steps"], s["model"]) == ("er_sde", "beta", 4.0, 30, ["4", 0])
+    assert (s["sampler_name"], s["scheduler"], s["cfg"], s["steps"], s["model"]) == ("er_sde", "beta", 5.0, 35, ["4", 0])
     # a saída tem o tamanho da image 1: resolution 0 e o latente que o próprio nó do prompt devolve
     e = api["8"]["inputs"]
     assert e["resolution"] == 0 and s["latent_image"] == ["8", 2]
@@ -51,13 +55,14 @@ def test_pose_casal_monta_com_e_sem_o_rosto_dele():
     wf = Workflow(PASTA)
     cheio, usados = wf.montar({"imagem": "casal.png", "ref1": "ela.png", "ref2": "ele.png", "positivo": "they sit on the sofa"})
     assert cheio["8"]["inputs"]["images.image_3"] == ["17", 0] and cheio["14"]["inputs"]["image"] == "ele.png"
-    assert (usados["lora_forca"], usados["cfg"], usados["passos"]) == (0.9, 4.0, 30) and isinstance(cheio["9"]["inputs"]["steps"], int)
+    assert (usados["lora_forca"], usados["unlocked_forca"], usados["cfg"], usados["passos"]) == (1.0, 0.0, 5.0, 35)
+    assert isinstance(cheio["9"]["inputs"]["steps"], int)
     assert "merged faces" in cheio["8"]["inputs"]["negative_prompt"] and "__" not in json.dumps(cheio)
     # sem o rosto dele: a entrada e os dois nós dela saem do grafo, em vez de repetir a foto do casal
     sem, _ = wf.montar({"imagem": "casal.png", "ref1": "ela.png", "positivo": "x", "lora_forca": 0, "cfg": 1, "passos": 99})
     assert "images.image_3" not in sem["8"]["inputs"] and "14" not in sem and "17" not in sem and "__" not in json.dumps(sem)
     assert sem["8"]["inputs"]["images.image_2"] == ["16", 0]
-    assert (sem["2"]["inputs"]["strength_model"], sem["9"]["inputs"]["cfg"], sem["9"]["inputs"]["steps"]) == (0.0, 1.0, 50)   # limites do manifesto
+    assert (sem["3"]["inputs"]["strength_model"], sem["9"]["inputs"]["cfg"], sem["9"]["inputs"]["steps"]) == (0.0, 1.0, 50)   # limites do manifesto
     with pytest.raises(ErroComfy, match="obrigatório"):
         wf.montar({"imagem": "casal.png", "positivo": "x"})                     # o rosto dela é obrigatório
     # os outros workflows não mudam: referência opcional sem `se_faltar` continua no grafo
@@ -139,21 +144,53 @@ def test_pose_casal_e_etapa_interna_nao_vira_botao():
 
 def test_roteiro_do_comparativo_monta_os_loras_de_cada_rodada():
     comparar = _modulo("comparar")
-    assert list(comparar.CONFIGURACOES) == ["puro_cfg1", "puro_cfg4", "lora_a", "lora_b", "a_b"]
-    assert comparar.CONFIGURACOES["lora_a"] == (0.9, 0.0, 4.0, "positivo") and comparar.CONFIGURACOES["lora_b"] == (0.0, 1.0, 4.0, "positivo_zh")
-    assert comparar.CONFIGURACOES["a_b"][:2] == (0.7, 0.7) and comparar.CONFIGURACOES["puro_cfg1"][2] == 1.0
+    assert list(comparar.CONFIGURACOES) == ["puro_cfg1", "puro_cfg4", "unlocked", "omni", "omni_unlocked", "lora_a", "lora_a_unlocked"]
+    c = comparar.CONFIGURACOES
+    assert (c["puro_cfg1"]["cfg"], c["puro_cfg4"]["cfg"]) == (1.0, 4.0)
+    assert c["unlocked"] == {"unlocked": 0.5, "lora": "", "forca": 0.0, "cfg": 4.0, "passos": 30}
+    assert c["omni"] == {"unlocked": 0.0, "lora": "c", "forca": 1.0, "cfg": 5.0, "passos": 35}       # os valores do cartão do (c)
+    assert c["omni_unlocked"]["unlocked"] == 0.5 and c["lora_a"]["forca"] == 0.9 and c["lora_a_unlocked"]["unlocked"] == 0.5
     pronto, _ = Workflow(PASTA).montar({"imagem": "a", "ref1": "b", "positivo": "x"})
-    puro = comparar.com_loras(pronto, "A.safetensors", 0, "B.safetensors", 0)
+    puro = comparar.com_loras(pronto, 0, "", 0)
     assert "2" not in puro and "3" not in puro and puro["4"]["inputs"]["model"] == ["1", 0]        # sem LoRA nenhum
-    so_a = comparar.com_loras(pronto, "A.safetensors", 0.9, "B.safetensors", 0)
-    assert so_a["2"]["inputs"] == {"lora_name": "A.safetensors", "strength_model": 0.9, "model": ["1", 0]} and so_a["4"]["inputs"]["model"] == ["2", 0]
-    so_b = comparar.com_loras(pronto, "A.safetensors", 0, "B.safetensors", 1.0)
-    assert "2" not in so_b and so_b["3"]["inputs"]["lora_name"] == "B.safetensors" and so_b["3"]["inputs"]["model"] == ["1", 0]
-    juntos = comparar.com_loras(pronto, "A.safetensors", 0.7, "B.safetensors", 0.7)
-    assert juntos["3"]["inputs"]["model"] == ["2", 0] and juntos["4"]["inputs"]["model"] == ["3", 0]
-    assert pronto["4"]["inputs"]["model"] == ["2", 0]                                                # o original não muda
+    so_unlocked = comparar.com_loras(pronto, 0.5, "", 0)
+    assert so_unlocked["2"]["inputs"] == {"lora_name": comparar.UNLOCKED, "strength_model": 0.5, "model": ["1", 0]}
+    assert "3" not in so_unlocked and so_unlocked["4"]["inputs"]["model"] == ["2", 0]
+    so_omni = comparar.com_loras(pronto, 0, comparar.LORA_C, 1.0)
+    assert "2" not in so_omni and so_omni["3"]["inputs"] == {"lora_name": comparar.LORA_C, "strength_model": 1.0, "model": ["1", 0]}
+    juntos = comparar.com_loras(pronto, 0.5, comparar.LORA_A, 0.9)
+    assert juntos["3"]["inputs"]["lora_name"] == comparar.LORA_A and juntos["3"]["inputs"]["model"] == ["2", 0]
+    assert juntos["4"]["inputs"]["model"] == ["3", 0]
+    assert pronto["4"]["inputs"]["model"] == ["3", 0] and "2" in pronto                              # o original não muda
     exemplo = json.loads((PASTA / "prompts.exemplo.json").read_text(encoding="utf-8"))
-    assert exemplo and {"id", "titulo", "positivo", "positivo_zh"} <= set(exemplo[0])
+    assert exemplo and {"id", "titulo", "positivo"} <= set(exemplo[0])
+
+
+def test_prancha_do_comparativo_e_cumulativa(tmp_path):
+    """O que já foi gerado continua na prancha: as linhas do LoRA (a) entram depois, ao lado das antigas."""
+    pytest.importorskip("PIL")
+    import io
+    from PIL import Image
+    comparar = _modulo("comparar")
+
+    def png(cor):
+        b = io.BytesIO()
+        Image.new("RGB", (90, 160), cor).save(b, "PNG")
+        return b.getvalue()
+    (tmp_path / "p1_puro_cfg1.png").write_bytes(png((200, 0, 0)))
+    (tmp_path / "p1_lora_a.png").write_bytes(png((0, 0, 200)))
+    feitos = {("p1", "puro_cfg1"): {"arquivo": str(tmp_path / "p1_puro_cfg1.png"), "segundos": 96.1, "vram_pico_mib": 15524},
+              ("p1", "lora_a"): {"arquivo": str(tmp_path / "p1_lora_a.png"), "segundos": 310.0, "vram_pico_mib": 15600},
+              ("p1", "omni"): {"pulado": "falta o LoRA (x.safetensors)"},
+              ("p2", "puro_cfg1"): {"arquivo": str(tmp_path / "nao_existe.png"), "segundos": 1, "vram_pico_mib": 1}}
+    alvo = comparar.montar_prancha(tmp_path, {"id": "p1", "titulo": "posição 1"}, png((0, 200, 0)), feitos, 3737)
+    with Image.open(alvo) as img:
+        largura, altura = img.size
+    celula = round(720 * 90 / 160)
+    assert alvo.name == "prancha_p1.png" and altura == 720 + 118
+    assert largura == 3 * celula + round(720 * 0.5625) + 8 * 5      # entrada + puro_cfg1 + omni (pulado, cinza) + lora_a
+    assert comparar.rotulo("puro_cfg1", feitos[("p1", "puro_cfg1")]) == "96 s · 15.2 GB · CFG 1 · 30 p"
+    assert comparar.rotulo("omni", feitos[("p1", "omni")]) == "falta o LoRA (x.safetensors)"
 
 
 def test_conferencia_automatica_le_o_json_da_ia(tmp_path):
