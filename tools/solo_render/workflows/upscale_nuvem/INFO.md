@@ -67,15 +67,33 @@ O andamento visto no servidor, sem buracos: `Lendo o vídeo 2/7` … `7/7`, `Amp
 velocidade real. No meio do pedido outra sessão fez push e a VPS recriou os contêineres: o agente voltou e retomou a
 mesma tarefa da nuvem ("Retomo o pedido #434 … 38 s"), sem gerar de novo.
 
-**VAE compilado (rodada f, não adotada).** Com o nó `SeedVR2TorchCompileSettings` ligado ao VAE, cada lote de 33
-quadros cai de 6,1 s para 3,9 s na codificação e de 12,7 s para 9,1 s na decodificação (cerca de 30% a menos no VAE),
-mas a compilação custa ~150 s no primeiro lote da codificação e ~80 s no da decodificação, a cada pedido, e o pico de
-VRAM vai a 74 GB já com lote de 33. Só compensa acima de ~50 s de vídeo, e piora os curtos (o corte de 10 s levou
-388 s). Vale como próximo passo se o cache da compilação ficar guardado num volume da Modal (assim o custo de compilar
-some a partir do segundo pedido); isso não foi testado.
+**VAE compilado (`torch.compile`): medido, pronto e DESLIGADO.** Com o nó `SeedVR2TorchCompileSettings` ligado ao VAE
+(`torch_compile_args` do nó 4), a imagem sai idêntica à da configuração adotada (mesmas medidas quadro a quadro) e o
+VAE fica ~30% mais rápido: 0,118 s por quadro para codificar (era 0,17) e 0,275 s para decodificar (era 0,385).
 
-**Gasto dos testes:** ~US$ 2,14 estimados nas 8 rodadas acima (teto de US$ 3), mais ~US$ 0,45 do teste real de ponta
-a ponta.
+| Rodada (corte de 10 s, lote 65) | Geração | Compilação | Pico de VRAM | Custo estimado |
+|---|---|---|---|---|
+| sem compilar (a adotada) | 192,0 s | — | 45,9 GB | US$ 0,19 |
+| compilando do zero (GPU fria) | 385,5 s e 476,6 s | ~230 a 300 s | 71,2 e 87,2 GB | US$ 0,46 e 0,57 |
+| 2º pedido no mesmo contêiner | **150,2 s** | nenhuma | 40,7 GB | US$ 0,15 |
+| contêiner novo, cache guardado no volume | 208,8 s | ~55 s | **95,0 GB** | US$ 0,29 |
+
+- **O cache guardado funciona.** O app da Modal traz o cache de compilação do volume `solo-render-compilacao` ao subir
+  e o guarda depois de cada pedido que compilou algo (`nuvem/cache_compilacao.py`: 7265 arquivos, 209 MB num `.tar`).
+  Num contêiner novo a compilação cai de ~4 a 5 min para ~55 s.
+- **Quanto renderia:** com a GPU fria e o cache guardado, compensa acima de ~13 s de vídeo: ~12% a menos em 30 s,
+  ~17% em 1 min, ~19% em 1 min 45 s (~6 min a menos). Com a GPU ainda ligada do pedido anterior, ~22%.
+- **Por que está desligado:** o pico de VRAM foi a 87 GB compilando e a 95 GB carregando o cache, de 96 GB. O teste
+  foi em 1080x1878; a dancinha sai em 1080x1920 (2% mais pixels) e pode não caber. Faltar memória na nuvem é pedido
+  perdido e pago. Além disso, o primeiro pedido de cada formato de vídeo novo paga a compilação inteira (+4 a 5 min),
+  o cache vale por formato (resolução e tamanho do lote) e uma imagem nova da Modal (outro PyTorch) o invalida.
+- **Para ligar com segurança** falta medir o pico com lote 33 (a rodada f, sem cache, ficou em 74 GB) e num vídeo de
+  1080x1920. Ligar é acrescentar o nó 8 (`SeedVR2TorchCompileSettings`: inductor, default) e `"torch_compile_args":
+  ["8", 0]` no nó 4; a infraestrutura já está publicada nas duas contas e não faz nada enquanto nenhum workflow compila.
+- Rodada f (a primeira, lote 33, sem cache): 388,1 s, dos quais ~230 s de compilação; 6,1 → 3,9 s por lote na
+  codificação e 12,7 → 9,1 s na decodificação.
+**Gasto dos testes:** ~US$ 2,14 estimados nas 8 rodadas da tabela de cima (teto de US$ 3), ~US$ 0,45 do teste real de
+ponta a ponta e ~US$ 1,47 nas 4 rodadas do VAE compilado (pedidas depois, à parte).
 
 **Modelo 7B:** não testado (o teto de gasto dos testes ficou para as rodadas acima). Ele só muda a fase "ampliar", que
 é 14% do tempo: deixaria o pedido mais lento; a comparação de qualidade fica para quando o dono quiser ver.

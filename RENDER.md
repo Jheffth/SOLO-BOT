@@ -1068,8 +1068,12 @@ aparece só na aba Admin, em "Gerando agora" e "Aguardando" do agente da nuvem (
 rota do Estúdio nem mensagem do bot traz custo ou conta.
 
 O andamento mostra a fase e o lote (`Lendo o vídeo 3/8`, `Ampliando 5/8`, `Decodificando 41/85`, `Montando o vídeo`,
-`Enviando`): ver "Fases em lotes" em "Progresso real dos pedidos". Compilar o VAE (`torch.compile`) dá mais ~30% no
-VAE, mas custa ~4 min de compilação por pedido: só entra se o cache da compilação for guardado num volume (não feito).
+`Enviando`): ver "Fases em lotes" em "Progresso real dos pedidos". **VAE compilado: pronto e desligado.** Compilar o VAE (`torch.compile`) deixa o VAE ~30% mais rápido com a imagem
+idêntica, mas compilar do zero custa ~4 a 5 min. O app da Modal agora guarda o cache de compilação no volume
+`solo-render-compilacao` (`nuvem/cache_compilacao.py`: traz ao subir o contêiner, guarda depois do pedido que compilou
+algo); com ele, um contêiner novo compila em ~55 s e o pedido fica 12 a 19% mais rápido (22% com a GPU ainda ligada).
+Não foi ligado no workflow porque o pico de VRAM chegou a 95 de 96 GB no teste: falta medir uma variante que caiba com
+folga (números e o que falta no `INFO.md`). Enquanto nenhum workflow compila, o cache não faz nada.
 
 **Teste de ponta a ponta (04/12/2026).** Pedido `#434` pelo `pedir_hd` (o mesmo do `/hd` e do botão), sobre uma dancinha de
 15 s em 30 qps, na conta reserva: 8 min 6 s do pedido à entrega (360 s de geração com a GPU fria, pico de 48,6 GB),

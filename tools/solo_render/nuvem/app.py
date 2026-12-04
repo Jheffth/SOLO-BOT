@@ -31,6 +31,11 @@ REGIAO = None
 COMFY = "/opt/ComfyUI"
 PASTA_SAIDAS = "/saidas"
 DICIONARIO = "solo-render-tarefas"
+# O que o PyTorch compilou (torch.compile do VAE da Versão HD) atravessa os contêineres: a pasta local é guardada num
+# arquivo só no volume `solo-render-compilacao` (cache_compilacao.py). Sem isso, cada GPU fria compilava de novo (~4 min).
+PASTA_COMPILACAO = "/compilacao"
+CACHE_LOCAL = "/opt/solo/compilacao"
+ARQUIVO_DO_CACHE = PASTA_COMPILACAO + "/cache.tar"
 # A GPU desliga depois de 1 min sem pedido (era 2 min até 03/12/2026). Pedidos em fila chegam antes disso; no uso pelo
 # Camarim, em que se vê o vídeo antes do próximo, o intervalo passa de 2 min e a espera era paga à toa (RENDER.md,
 # "Propostas de economia").
@@ -146,7 +151,7 @@ def _imagem_comfy() -> modal.Image:
         if no.get("sem_git") and no["pasta"] not in FORA_DA_NUVEM and modal.is_local() and origem.is_dir():
             img = img.add_local_dir(origem, f"{COMFY}/custom_nodes/{no['pasta']}", copy=True,
                                     ignore=["**/__pycache__/**", "**/*.pyc"])
-    img = _com_arquivo(img, "rodador.py")
+    img = _com_arquivo(_com_arquivo(img, "rodador.py"), "cache_compilacao.py")
     # o progresso real (lê o websocket do ComfyUI): o mesmo arquivo que o agente do PC usa, na pasta de cima
     return img.add_local_file(AQUI.parent / "progresso_comfy.py", "/root/progresso_comfy.py") if modal.is_local() else img
 
@@ -164,6 +169,7 @@ imagem_hf = modal.Image.debian_slim(python_version="3.12").pip_install("huggingf
 app = modal.App(APP)
 modelos = modal.Volume.from_name("solo-render-modelos", create_if_missing=True, version=2)
 saidas = modal.Volume.from_name("solo-render-saidas", create_if_missing=True, version=2)
+compilacao = modal.Volume.from_name("solo-render-compilacao", create_if_missing=True, version=2)
 
 
 def _avisos_da_imagem() -> list:
@@ -173,8 +179,8 @@ def _avisos_da_imagem() -> list:
         return []
 
 
-@app.cls(image=imagem, gpu=GPU, region=REGIAO, volumes={"/models": modelos, PASTA_SAIDAS: saidas}, scaledown_window=ESPERA_FECHAR_S,
-         timeout=LIMITE_PEDIDO_S, startup_timeout=1200, max_containers=1)
+@app.cls(image=imagem, gpu=GPU, region=REGIAO, volumes={"/models": modelos, PASTA_SAIDAS: saidas, PASTA_COMPILACAO: compilacao},
+         scaledown_window=ESPERA_FECHAR_S, timeout=LIMITE_PEDIDO_S, startup_timeout=1200, max_containers=1)
 class Executor:
     """Um ComfyUI por contêiner, um pedido por vez. Sem pedido por 2 min, a GPU desliga e para de cobrar."""
 
@@ -190,8 +196,12 @@ class Executor:
         # "Alternar" preguiçoso no corpo refaz todas as voltas anteriores a cada volta nova (2^N - 1 amostragens para N
         # voltas). Foi o que prendeu a Dança V2 em 03/12/2026: 6 voltas viravam 63 e o pedido estourava os 90 min.
         # O cache vale só DENTRO do pedido: o rodador pede /free ao fim de cada um, e o seguinte começa do zero.
+        # o cache de compilação guardado no volume volta para o disco local antes de o ComfyUI subir
+        import cache_compilacao
+        self.cache_visto = cache_compilacao.trazer(ARQUIVO_DO_CACHE, CACHE_LOCAL)
         self.proc = subprocess.Popen(["python", "main.py", "--listen", "127.0.0.1", "--port", "8188", "--cache-classic",
-                                      "--disable-auto-launch"], cwd=COMFY)
+                                      "--disable-auto-launch"], cwd=COMFY,
+                                     env={**os.environ, **cache_compilacao.ambiente(CACHE_LOCAL)})
         self.rodador = rodador.Rodador(COMFY, sage=self.sage)
         self.arranque_s = self.rodador.esperar_no_ar(900, vivo=lambda: self.proc.poll() is None)
         self.frio = True
@@ -247,10 +257,24 @@ class Executor:
                                ram_pico_gb=round(uso["ram_pico"] / 1024 ** 3, 1))
         return r
 
+    def _guardar_cache(self) -> None:
+        """Depois do pedido: se o PyTorch compilou algo novo, o cache local vai para o volume (um .tar só). O próximo
+        contêiner frio já sobe com ele. Nunca derruba o pedido."""
+        try:
+            import cache_compilacao
+            nova = cache_compilacao.guardar(CACHE_LOCAL, ARQUIVO_DO_CACHE, getattr(self, "cache_visto", None))
+            if nova:
+                self.cache_visto = nova
+                compilacao.commit()
+                print(f"Cache de compilação guardado: {nova[0]} arquivos, {nova[1] / 1024 ** 2:.0f} MB")
+        except Exception as e:  # noqa: BLE001
+            print(f"Não consegui guardar o cache de compilação: {type(e).__name__}: {e}")
+
     @modal.method()
     def executar(self, workflow_api: dict, entradas: dict = None, limite_s: int = 3600) -> dict:
         """Roda o workflow e devolve TODAS as saídas com nome e bytes (vídeo, imagem, latente .safetensors)."""
         r = self._rodar(workflow_api, entradas, limite_s)
+        self._guardar_cache()
         return {"saidas": r["arquivos"], "outputs": r["outputs"], "tempos": r["tempos"], "avisos": r["avisos"]}
 
     @modal.method()
@@ -283,6 +307,7 @@ class Executor:
                    "tempos": {"fila_s": fila_s}}
         if estado.get(chave, None):            # se apagaram no meio, não ressuscita a tarefa
             estado.put(chave, {**reg, **fim})
+        self._guardar_cache()                  # depois de o resultado estar disponível: não atrasa a entrega
         return {"estado": fim["estado"]}
 
     @modal.method()
