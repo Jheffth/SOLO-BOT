@@ -17,6 +17,7 @@ from nucleo import continuar_partes, fila_render, grok, progresso_render  # noqa
 from test_render import MP4, _conta, _db_conta, _falha_desligada, _h, _limpo, _pedido, _pronto, solo_prompts  # noqa: E402,F401
 
 PASTA_WF = RAIZ / "tools" / "solo_render" / "workflows"
+NORMAL, MUDA = fila_render.QUADROS_PRESOS_NORMAL, fila_render.QUADROS_PRESOS_MUDANCA      # os quadros presos de cada tipo de parte
 IDEIA = "ela se vira, apoia as mãos e os joelhos na cama e ele se posiciona atrás dela, depois a câmera se afasta"
 PLANO_3 = {"partes": 3, "segmentos": [{"acao": "ela solta, se vira e apoia as mãos e os joelhos na cama", "mudanca": True},
                                       {"acao": "ele se posiciona atrás dela e os dois seguem nessa posição", "mudanca": False},
@@ -256,17 +257,17 @@ def test_f_tres_partes_encadeadas(cliente, video, caixa):
         assert f"FULL PLAN (Portuguese, context only): {IDEIA}" in texto and f"THIS IS PART {n} OF 3" in texto
         assert f"USER IDEA (Portuguese): {PLANO_3['segmentos'][n - 1]['acao']}" in texto
     assert "Prompt 1" in escritas[1] and "Prompt 2" in escritas[2]              # a parte seguinte lê a anterior na história
-    assert [continuar_partes.detalhes(p)["quadros_presos"] for p in (p1, p2, p3)] == [5, 22, 5]
+    assert [continuar_partes.detalhes(p)["quadros_presos"] for p in (p1, p2, p3)] == [MUDA, NORMAL, MUDA]
     antes = len(caixa)
     # a fila de sempre encadeia: a parte 2 parte do resultado da 1, a 3 do da 2 (o agente carrega o latente do base_id)
     a = _rodar(cliente, p1.id)
-    assert a["base_id"] == animafoto and a["opcoes"] == {"contexto": "5", "mudanca": True}
+    assert a["base_id"] == animafoto and a["opcoes"] == {"contexto": str(MUDA), "mudanca": True}
     assert a["plano"]["parte"] == 1 and a["plano"]["total"] == 3 and a["plano"]["pai"] == p1.id and a["plano"]["ideia"] == IDEIA
     b = _rodar(cliente, p2.id)
-    assert b["base_id"] == p1.id and b["opcoes"] == {"contexto": "22"} and b["plano"]["acao"] == PLANO_3["segmentos"][1]["acao"]
+    assert b["base_id"] == p1.id and b["opcoes"] == {"contexto": str(NORMAL)} and b["plano"]["acao"] == PLANO_3["segmentos"][1]["acao"]
     assert len(caixa) == antes                                                  # as partes 1 e 2 não vão para o chat
     c = _rodar(cliente, p3.id)
-    assert c["base_id"] == p2.id and c["opcoes"]["contexto"] == "5"
+    assert c["base_id"] == p2.id and c["opcoes"]["contexto"] == str(MUDA) and c["opcoes"]["mudanca"] is True
     entregues = [e for e in caixa[antes:] if "Vídeo continuado" in str(e[2])]
     assert len(entregues) == 1 and "em 3 partes" in entregues[0][2] and "agora com 24 s" in entregues[0][2]
     db.expire_all()
@@ -387,5 +388,5 @@ def test_andamento_e_fila_mostram_a_parte(cliente, video):
     plano = continuar_partes.resumo(db, db.get(RenderPedido, p2.id))
     assert plano["ideia"] == IDEIA and [x["status"] for x in plano["partes"]] == ["pronto", "rodando", "pendente"]
     assert plano["partes"][0]["acao"] == PLANO_3["segmentos"][0]["acao"] and plano["partes"][0]["positivo"].startswith("Prompt 1")
-    assert [x["quadros_presos"] for x in plano["partes"]] == [5, 22, 5] and plano["partes"][0]["verificado"] is True
+    assert [x["quadros_presos"] for x in plano["partes"]] == [MUDA, NORMAL, MUDA] and plano["partes"][0]["verificado"] is True
     assert continuar_partes.resumo(db, db.get(RenderPedido, _)) is None                         # o /animafoto não tem plano

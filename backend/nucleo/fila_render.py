@@ -44,7 +44,7 @@ log = logging.getLogger("solobot.render")
 # só aceita 5, 22, 39 ou 56). Mais quadros = emenda mais suave e mais identidade; menos = mais liberdade para mudar de
 # posição. A parte de um /continuar que muda posição, ato ou câmera usa o valor menor (RENDER.md, "Continuar").
 QUADROS_PRESOS_NORMAL = 22
-QUADROS_PRESOS_MUDANCA = 5
+QUADROS_PRESOS_MUDANCA = 22      # 5 foi testado em 04/12/2026 (pedidos #429 a #431); o Arquiteto comparou e voltou para 22
 
 # Categoria do prompt → pasta do workflow em tools/solo_render/workflows/. O /promptroupa veste a foto base
 # (ou a capa da modelo selecionada no Solo Models) pelo workflow de edição.

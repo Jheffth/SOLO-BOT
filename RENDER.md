@@ -340,7 +340,10 @@ Clientes não veem custo nem conta.
 
 **Quadros presos.** O `video_ref_latente` carrega quadros do trecho anterior (`context_length` do nó
 MiniMaxH3MotionContext), que só aceita **5, 22, 39 ou 56** — 12 e 6 não existem no nó. `QUADROS_PRESOS_NORMAL = 22` e
-`QUADROS_PRESOS_MUDANCA = 5` ficam no topo do `fila_render.py`; a parte com `mudanca: true` usa o menor. O valor vai
+`QUADROS_PRESOS_MUDANCA = 22` ficam no topo do `fila_render.py` (a parte com `mudanca: true` usa o segundo). No teste
+real de 04/12/2026 a cena saiu com 5 (pedidos #429 a #431) e a parte 1 foi refeita com 22, mesma seed e mesmo prompt;
+comparando as duas, o Arquiteto escolheu 22 também para a parte que muda de posição. O que solta a pose nessa parte é
+o prefixo do prompt, não o número de quadros. O valor vai
 no pedido (`opcoes.contexto`) e entra no campo `contexto` do manifesto (`"do_pedido": true`). Na parte que muda, o
 começo fixo do prompt (nó 22) também troca: em vez de "keeps its scene, people, pose, camera, framing", mantém pessoas,
 roupa, lugar e luz e solta a pose, a ação e a câmera (campo `prefixo`, `"alternativas": {"mudanca": ...}`).
