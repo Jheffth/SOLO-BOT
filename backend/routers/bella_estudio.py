@@ -129,7 +129,8 @@ def _estimativa(db: Session, conta: Conta, p: RenderPedido) -> Optional[int]:
 def _na_fila(db: Session, conta: Conta, p: RenderPedido) -> dict:
     item = _item(p)
     item["plano"] = continuar_partes.resumo(db, p)       # "Plano e prompts": só no Camarim
-    total = _estimativa(db, conta, p)
+    # a Versão HD leva o tempo do vídeo inteiro: vale a medida do manifesto pela duração, não a média de outros vídeos
+    total = (progresso_render.estimativa_do_manifesto(p) if p.comando == fila_render.HD else None) or _estimativa(db, conta, p)
     item["estimado_s"] = total
     # o PC e a nuvem rodam ao mesmo tempo; `espera` é o pedido do outro destino de cujo resultado este parte (ou None)
     item["espera"] = fila_render.espera_por(db, p)

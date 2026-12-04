@@ -157,6 +157,8 @@ class Progresso(BaseModel):
     pedacos: Optional[int] = Field(default=None, ge=0, le=100000)
     passo: Optional[int] = Field(default=None, ge=0, le=100000)     # o passo do amostrador
     passos: Optional[int] = Field(default=None, ge=0, le=100000)
+    lote: Optional[int] = Field(default=None, ge=0, le=100000)      # fase em lotes: "Decoding batch 41/85" → 41
+    lotes: Optional[int] = Field(default=None, ge=0, le=100000)
     decorrido_s: Optional[float] = Field(default=None, ge=0)
     restante_s: Optional[float] = Field(default=None, ge=0)         # pela velocidade real do pedido
     sem_sinal_s: Optional[float] = Field(default=None, ge=0)        # há quanto tempo o ComfyUI não manda nada

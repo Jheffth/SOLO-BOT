@@ -176,11 +176,12 @@ def test_envio_tenta_de_novo_e_desiste(tmp_path):
     esperas = []
     bot = BotFalso([dict(PEDIDO)], concluir=(502, 0, 200))
     agente.Agente(_cfg(tmp_path), bot, ComfyFalso(), dormir=esperas.append).uma_volta()
-    assert [c[0] for c in bot.chamadas].count("concluir") == 3 and esperas == [30, 30]
+    # só o envio é repetido, com espera crescente (30 s, depois 1 min em dois passos de 30 s, dando notícia no meio)
+    assert [c[0] for c in bot.chamadas].count("concluir") == 3 and esperas == [30, 30, 30]
     bot = BotFalso([dict(PEDIDO)], concluir=(502,))
     agente.Agente(_cfg(tmp_path), bot, ComfyFalso(), dormir=lambda s: None).uma_volta()
-    assert [c[0] for c in bot.chamadas].count("concluir") == 5
-    assert bot.chamadas[-1][0] == "falhar" and "5 tentativas" in bot.chamadas[-1][2]
+    assert [c[0] for c in bot.chamadas].count("concluir") == 6       # o envio e as 5 novas tentativas
+    assert bot.chamadas[-1][0] == "falhar" and "falha de envio" in bot.chamadas[-1][2] and "6 tentativas" in bot.chamadas[-1][2]
 
 
 def test_cancelado_no_meio_interrompe_o_comfyui(tmp_path):
@@ -196,7 +197,7 @@ def test_config_exige_token(tmp_path, monkeypatch):
         agente.carregar_config(tmp_path / "config.json")
     (tmp_path / "config.json").write_text(json.dumps({"render_token": "abc", "solo_bot_url": "https://x.dev/"}))
     cfg = agente.carregar_config(tmp_path / "config.json")
-    assert cfg["render_token"] == "abc" and cfg["solo_bot_url"] == "https://x.dev" and cfg["envio_tentativas"] == 5
+    assert cfg["render_token"] == "abc" and cfg["solo_bot_url"] == "https://x.dev" and cfg["envio_esperas_s"] == [30, 60, 120, 240, 480]
     (tmp_path / "config.json").write_text(json.dumps({"render_token": "abc", "comfyui_url": "http://127.0.0.1:8189",
                                                       "workflows_dir": "workflows"}))
     cfg = agente.carregar_config(tmp_path / "config.json")

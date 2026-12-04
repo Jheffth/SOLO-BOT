@@ -39,10 +39,10 @@
     "inputs": {
       "model": "ema_vae_fp16.safetensors",
       "device": "cuda:0",
-      "encode_tiled": true,
+      "encode_tiled": false,
       "encode_tile_size": 1024,
       "encode_tile_overlap": 128,
-      "decode_tiled": true,
+      "decode_tiled": false,
       "decode_tile_size": 768,
       "decode_tile_overlap": 128,
       "tile_debug": "false",
@@ -51,7 +51,7 @@
     },
     "class_type": "SeedVR2LoadVAEModel",
     "_meta": {
-      "title": "VAE do SeedVR2"
+      "title": "VAE do SeedVR2 (sem ladrilhos: cabe inteiro nos 96 GB)"
     }
   },
   "5": {
@@ -71,14 +71,14 @@
       "seed": 42,
       "resolution": 1080,
       "max_resolution": 0,
-      "batch_size": 33,
+      "batch_size": 65,
       "uniform_batch_size": true,
       "temporal_overlap": 3,
       "prepend_frames": 0,
       "color_correction": "lab",
       "input_noise_scale": 0.0,
       "latent_noise_scale": 0.0,
-      "offload_device": "cpu",
+      "offload_device": "none",
       "enable_debug": false
     },
     "class_type": "SeedVR2VideoUpscaler",

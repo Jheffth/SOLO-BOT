@@ -2034,8 +2034,11 @@ def pedir_hd(db: Session, conta: Conta, canal: Optional[str], alvo: str = "") ->
     db.commit()
     na_frente = db.query(RenderPedido).filter(RenderPedido.status.in_(ESTADOS_ABERTOS), RenderPedido.id < p.id).count()
     fila = f" ({na_frente} na frente)" if na_frente else ""
-    return (f"✨ Versão HD `#{p.id}` do vídeo #{video.id} ({_total(video)} s) na fila{fila}, na nuvem. O vídeo original "
-            "não muda.")
+    from nucleo import progresso_render
+    previsto = progresso_render.estimativa_do_manifesto(p)       # pela duração do vídeo (só o tempo: custo é da aba Admin)
+    leva = f" Deve levar cerca de {progresso_render.tempo(previsto)}." if previsto else ""
+    return (f"✨ Versão HD `#{p.id}` do vídeo #{video.id} ({_total(video)} s) na fila{fila}, na nuvem.{leva} O vídeo "
+            "original não muda.")
 
 
 def pedir_workflow(db: Session, conta: Conta, canal: Optional[str], workflow: str, tipo: str, texto: str = "",

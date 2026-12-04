@@ -110,10 +110,11 @@ def test_entre_um_pedaco_e_outro_ainda_e_geracao_e_no_fim_finaliza():
     relogio = Relogio()
     acomp = progresso_comfy.Acompanhamento(WF_LACO, "p1", relogio=relogio)
     _laco(acomp, relogio, 1)                                   # terminou a 1ª volta e está decodificando
-    assert acomp.resumo()["etapa"] == "finalizando"
-    assert progresso_comfy.completar(acomp.resumo(), 3)["etapa"] == "gerando"       # faltam 2 pedaços
+    assert acomp.resumo()["etapa"] == "decodificando"
+    entre = progresso_comfy.completar(acomp.resumo(), 3)       # faltam 2 pedaços: a barra segue na parte da geração
+    assert entre["etapa"] == "decodificando" and entre["fracao"] == round(0.05 + 0.85 / 3, 4)
     fim = progresso_comfy.completar(acomp.resumo(), 1)
-    assert fim["etapa"] == "finalizando" and 0.9 <= fim["fracao"] < 1 and fim["restante_s"] is None
+    assert fim["etapa"] == "decodificando" and 0.9 <= fim["fracao"] < 1 and fim["restante_s"] is None
     # o laço rodou mais voltas do que a conta previa: o total acompanha
     _laco(acomp, relogio, 4)
     assert progresso_comfy.completar(acomp.resumo(), 3)["pedacos"] >= acomp.resumo()["pedaco"]
@@ -511,7 +512,7 @@ def test_o_que_falta_desconta_o_tempo_desde_o_ultimo_aviso(cliente, banco):
     cliente.post(f"/api/render/{pid}/progresso", json=dict(REAL, pedaco=1, pedacos=1, passo=3, passos=8, restante_s=95), headers=H)
     assert _ver(pid)["texto"] == "Passo 3/8 · faltam ~2 min"
     for etapa, texto in (("preparando", "Preparando"), ("finalizando", "Finalizando"), ("emendando", "Emendando o vídeo"),
-                         ("enviando", "Enviando o resultado")):
+                         ("enviando", "Enviando")):
         cliente.post(f"/api/render/{pid}/progresso", json={"progresso": 96, "etapa": etapa, "sem_sinal_s": 0}, headers=H)
         assert _ver(pid)["texto"] == texto
 
