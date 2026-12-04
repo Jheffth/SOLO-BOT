@@ -34,17 +34,38 @@ inteiro: a diferença média por quadro (1 a 2 em 255) e o salto entre quadros v
 de lote). Cor idêntica (desvio médio de 0,02 em 255), sem ladrilho aparente, sem emenda. A prancha fica fora do
 repositório: `%LOCALAPPDATA%\Solo\Render\testes\hd_ajuste\prancha_hd.png` (e os `.mp4`, `.json` e `.log` de cada rodada).
 
-**Depois da mudança (24 qps):** ~18,5 s de GPU por segundo de vídeo (era ~22), mais ~20 s fixos do preenchimento do
-último lote.
+**Depois da mudança:** ~0,79 s de GPU por quadro do vídeo (eram ~0,91), contando o preenchimento do último lote. Dá
+~19 s de GPU por segundo de vídeo em 24 qps (eram ~22) e ~24 s em 30 qps (a danca2).
 
-| Vídeo | Tempo de GPU | Espera total (com a GPU ligando e a entrega) | Custo estimado |
+| Vídeo (24 qps) | Tempo de GPU | Espera total (com a GPU ligando e a entrega) | Custo estimado |
 |---|---|---|---|
-| 30 s | ~9,5 min | ~11 min | ~US$ 0,65 |
-| 1 min | ~19 min | ~20 min | ~US$ 1,20 |
-| 1 min 45 s | ~33 min (eram ~39) | ~34 min | ~US$ 2,00 |
+| 30 s | ~9,5 min | ~11,5 min | ~US$ 0,65 |
+| 1 min | ~19 min | ~21 min | ~US$ 1,20 |
+| 1 min 45 s | ~33 min (eram ~39) | ~35 min | ~US$ 2,05 |
 
 O custo é o da Modal por segundo de contêiner ligado (GPU, CPU e memória: ~US$ 0,00098/s nas medidas), com 60 s de
-GPU ligada depois do pedido e ~20 s de arranque frio. Num vídeo de 30 qps a conta por segundo sobe na mesma proporção.
+GPU ligada depois do pedido e ~25 s de arranque frio. Fora da GPU o pedido gasta ~2 min: a GPU ligar, a nuvem
+entregar o arquivo ao agente e o agente enviar ao Solo Bot. O manifesto prevê `tempo_fixo_s` 110 +
+`tempo_por_segundo_video_s` 20 × a duração (um meio-termo: o servidor não sabe os qps do vídeo antes de começar).
+
+## Teste real de ponta a ponta em 04/12/2026 (configuração nova)
+
+Pedido `#434` pelo mesmo caminho do `/hd` e do botão do Camarim (`fila_render.pedir_hd`), sobre a dancinha `#399`
+(15 s, 30 qps, 720x1280 → 1080x1920), na conta reserva. Não havia vídeo de ~30 s com arquivo no servidor.
+
+| Medida | Valor |
+|---|---|
+| Resposta ao pedir | "Versão HD `#434` do vídeo #399 (15 s) na fila, na nuvem. Deve levar cerca de 6 min." (com o manifesto de então; com o de agora diria ~7 min) |
+| Do pedido à entrega | 8 min 6 s (30 s de fila e arranque, 25 s do ComfyUI subindo, 360 s de geração, ~1 min 40 s de entrega) |
+| Geração | 360,3 s com a GPU fria: 7 lotes de 65 quadros, 0,80 s por quadro |
+| Pico de VRAM | 48,6 GB |
+| Custo estimado | ~US$ 0,45 (o Admin previa ~US$ 0,42) |
+| Saída | 36,8 MB; pedido `#434` no Solo Bot; cópia cheia na VPS em `/dados/Solo/Render/resultados/2026-12-04/render_434.mp4` |
+
+O andamento visto no servidor, sem buracos: `Lendo o vídeo 2/7` … `7/7`, `Ampliando 1/7` … `7/7`,
+`Decodificando 1/7` … `7/7` (de 37% a 79%), `Montando o vídeo` (86%), `Enviando` (98%), sempre com "faltam ~N min" pela
+velocidade real. No meio do pedido outra sessão fez push e a VPS recriou os contêineres: o agente voltou e retomou a
+mesma tarefa da nuvem ("Retomo o pedido #434 … 38 s"), sem gerar de novo.
 
 **VAE compilado (rodada f, não adotada).** Com o nó `SeedVR2TorchCompileSettings` ligado ao VAE, cada lote de 33
 quadros cai de 6,1 s para 3,9 s na codificação e de 12,7 s para 9,1 s na decodificação (cerca de 30% a menos no VAE),
@@ -53,7 +74,8 @@ VRAM vai a 74 GB já com lote de 33. Só compensa acima de ~50 s de vídeo, e pi
 388 s). Vale como próximo passo se o cache da compilação ficar guardado num volume da Modal (assim o custo de compilar
 some a partir do segundo pedido); isso não foi testado.
 
-**Gasto dos testes:** ~US$ 2,14 estimados (teto de US$ 3), 8 rodadas.
+**Gasto dos testes:** ~US$ 2,14 estimados nas 8 rodadas acima (teto de US$ 3), mais ~US$ 0,45 do teste real de ponta
+a ponta.
 
 **Modelo 7B:** não testado (o teto de gasto dos testes ficou para as rodadas acima). Ele só muda a fase "ampliar", que
 é 14% do tempo: deixaria o pedido mais lento; a comparação de qualidade fica para quando o dono quiser ver.
@@ -78,7 +100,7 @@ O vídeo da corrente de teste (`estudio_corrente.mp4`: 23,6 s, 566 quadros, 736x
 - **Sobra GPU:** o pico de 17,9 GB mostrava que os lotes de 33 quadros usavam pouco dos 96 GB. Os lotes maiores foram
   testados em 04/12/2026 (seção acima).
 - Arquivos: `%LOCALAPPDATA%\Solo\Render\testes\estudio_hd_estudio_corrente.mp4` e o `.json` ao lado.
-- Falta um pedido de ponta a ponta pelo bot (`/hd`) e pelo botão do Camarim.
+- O pedido de ponta a ponta foi feito em 04/12/2026 (seção acima).
 
 ## Origem
 

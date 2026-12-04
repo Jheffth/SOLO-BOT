@@ -1057,12 +1057,12 @@ mudaram, e a saída é visualmente igual à de antes. O pico de VRAM passa de 18
 
 | Vídeo (24 qps) | Tempo de GPU | Espera total | Custo estimado |
 |---|---|---|---|
-| 30 s | ~9,5 min | ~11 min | ~US$ 0,65 |
-| 1 min | ~19 min | ~20 min | ~US$ 1,20 |
-| 1 min 45 s | ~33 min (eram ~39) | ~34 min | ~US$ 2,00 |
+| 30 s | ~9,5 min | ~11,5 min | ~US$ 0,65 |
+| 1 min | ~19 min | ~21 min | ~US$ 1,20 |
+| 1 min 45 s | ~33 min (eram ~39) | ~35 min | ~US$ 2,05 |
 
-São ~18,5 s de GPU por segundo de vídeo (eram ~22). O manifesto traz `tempo_fixo_s` (80) e `tempo_por_segundo_video_s`
-(18,5): antes de começar, a resposta do `/hd` e o botão do Camarim dizem "Deve levar cerca de N min" pela duração do
+São ~0,79 s de GPU por quadro (eram ~0,91): ~19 s por segundo de vídeo em 24 qps (eram ~22) e ~24 s em 30 qps. O
+manifesto traz `tempo_fixo_s` (110) e `tempo_por_segundo_video_s` (20, um meio-termo entre 24 e 30 qps): antes de começar, a resposta do `/hd` e o botão do Camarim dizem "Deve levar cerca de N min" pela duração do
 vídeo (`progresso_render.previsao`). O custo previsto (segundos × ~US$ 0,001, com a janela de 60 s da GPU ligada)
 aparece só na aba Admin, em "Gerando agora" e "Aguardando" do agente da nuvem (`admin_nuvem.custo_previsto`): nenhuma
 rota do Estúdio nem mensagem do bot traz custo ou conta.
@@ -1070,6 +1070,12 @@ rota do Estúdio nem mensagem do bot traz custo ou conta.
 O andamento mostra a fase e o lote (`Lendo o vídeo 3/8`, `Ampliando 5/8`, `Decodificando 41/85`, `Montando o vídeo`,
 `Enviando`): ver "Fases em lotes" em "Progresso real dos pedidos". Compilar o VAE (`torch.compile`) dá mais ~30% no
 VAE, mas custa ~4 min de compilação por pedido: só entra se o cache da compilação for guardado num volume (não feito).
+
+**Teste de ponta a ponta (04/12/2026).** Pedido `#434` pelo `pedir_hd` (o mesmo do `/hd` e do botão), sobre uma dancinha de
+15 s em 30 qps, na conta reserva: 8 min 6 s do pedido à entrega (360 s de geração com a GPU fria, pico de 48,6 GB),
+~US$ 0,45, saída de 36,8 MB. O andamento passou por `Lendo o vídeo N/7`, `Ampliando N/7`, `Decodificando N/7`,
+`Montando o vídeo` e `Enviando` sem ficar parado. No meio dele a VPS foi reimplantada por outro push e o agente retomou
+a mesma tarefa da nuvem, sem gerar de novo. Não havia vídeo de ~30 s com arquivo no servidor para o teste.
 
 ### Juntar casal e corte de câmera no editor (03/12/2026)
 
@@ -1360,7 +1366,7 @@ no `/render`. Nada disso cita conta da nuvem, GPU usada ou custo (isso é só da
 
 **Estimativa sem progresso real.** A média da conta para o mesmo comando e duração; sem histórico, o manifesto:
 `tempo_fixo_s` + `tempo_por_segundo_video_s` × duração (campos opcionais, para workflows cujo tempo cresce com o
-vídeo: danca2 = 90, danca_nuvem = 18, upscale_nuvem = 80 + 18,5) ou, sem eles, `tempo_estimado_s`. Na Versão HD a
+vídeo: danca2 = 90, danca_nuvem = 18, upscale_nuvem = 110 + 20) ou, sem eles, `tempo_estimado_s`. Na Versão HD a
 duração é a do vídeo inteiro, e a previsão do manifesto vale antes da média (cada vídeo tem um tamanho).
 
 **Fases em lotes (04/12/2026).** O progresso do websocket só conta o passo do amostrador. Um nó que faz tudo sozinho

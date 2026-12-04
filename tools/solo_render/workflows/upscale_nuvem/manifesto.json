@@ -6,8 +6,8 @@
   "origem": "upscale_seedvr2_video.json do ComfyUI do PC (ComfyUI-SeedVR2_VideoUpscaler), sem a troca de blocos",
   "so_nuvem": true,
   "tempo_estimado_s": 600,
-  "tempo_fixo_s": 80,
-  "tempo_por_segundo_video_s": 18.5,
+  "tempo_fixo_s": 110,
+  "tempo_por_segundo_video_s": 20,
   "progresso": {
     "fases": {
       "preparando": 1,
