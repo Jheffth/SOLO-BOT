@@ -487,6 +487,16 @@
       "falta": "Arquiteto: pôr SOLO_RENDER_NUVEM_URL_2 e SOLO_RENDER_NUVEM_CHAVE_2 (de nuvem_reserva.json) no .env da VPS, fazer o push do branch e recriar o agente da nuvem; depois conferir o /nuvem. Decidir as propostas de economia do RENDER.md (scaledown de 60 s e modelos guardados entre pedidos)."
     },
     {
+      "id": 51,
+      "grupo": "Solo Render",
+      "titulo": "Progresso real dos pedidos (pedaço e passo do ComfyUI), sem travar em 95%",
+      "descricao": "A barra era tempo decorrido sobre o tempo estimado, travada em 95%. Agora o agente lê o websocket do ComfyUI (executing e progress) e manda ao Solo Bot a etapa, o pedaço (cada volta do laço da danca2), o passo e o que falta pela velocidade real. Na nuvem, o executor guarda o último valor no modal.Dict e o GET /tarefas/{id} que o agente já faz devolve junto. O Camarim (fila, Criar e editor) e o /render do bot mostram o mesmo texto: 'Pedaço 5 de 8 · passo 4/6 · faltam ~6 min'; avisos com 3 e 15 min sem notícia (com Refazer); sem progresso real, estimativa por tempo que não para em 95%. Detalhes: RENDER.md, seção Progresso real dos pedidos.",
+      "responsavel": "Claude Code",
+      "status": "aguardando",
+      "resultado": "Feito em 03/12/2026 (branch camarim): tools/solo_render/progresso_comfy.py (websocket, pedaços, velocidade), comfy_cliente.py, executor_modal.py, contas_nuvem.py, nuvem/rodador.py, nuvem/app.py, nuvem/fila_api.py, agente.py; no servidor, backend/nucleo/progresso_render.py, colunas progresso_info, sinal_em e iniciado_em, a rota POST /api/render/{id}/progresso com os campos novos e o andamento em cada item da fila; manifestos com tempo_por_segundo_video_s (danca2 90, danca_nuvem 18); telas estudio.js, criar.js, editor.js. Testes em tests/test_progresso_render.py; suíte inteira e o self-test do Camarim passam. O websocket foi conferido no ComfyUI real do PC (sem gerar).",
+      "falta": "Arquiteto: push (o deploy da VPS recria o Solo Bot e o agente da nuvem), reiniciar o agente do PC com o código novo, compilar e reabrir o Camarim, e autorizar UM deploy do app da Modal (sem ele a nuvem segue com a estimativa por tempo). Depois, um /continuar curto no PC para conferir a barra de verdade."
+    },
+    {
       "id": 49,
       "grupo": "Solo Camarim",
       "titulo": "Aba Admin no Camarim (créditos, servidores e troca manual de conta)",

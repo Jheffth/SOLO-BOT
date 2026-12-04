@@ -51,7 +51,12 @@ Por enquanto é só para a conta administradora, como o Solo Render no chat.
 - **Ações:** Animar (`/animafoto`), Estender (`/estender`), Continuar (`/continuar`), Corte de câmera (`/corte`) e
   Editar foto (`/fotoedit`), com a duração de 3 a 15 s (padrão 6). **Animar, Estender e Editar foto exigem texto**;
   Continuar e Corte aceitam o campo vazio (a IA decide). **Adicionar pessoa** (`/addperson`) pede a foto dela.
-- **Fila:** andamento em %, tempo estimado (a média dos pedidos parecidos já feitos) e Cancelar.
+- **Fila:** andamento em %, tempo estimado (a média dos pedidos parecidos já feitos) e Cancelar. O pedido que está
+  rodando mostra o andamento real, vindo do ComfyUI: `Pedaço 5 de 8 · passo 4/6 · faltam ~6 min` (o que falta é pela
+  velocidade do próprio pedido). Sem notícia há mais de 3 min o texto fica âmbar (`Sem notícias da GPU há X min`); há
+  mais de 15 min fica vermelho e aparece o **Refazer**, que devolve o pedido à fila. Se o pedido passa do previsto e
+  não há progresso real, a barra não trava: `Demorando mais que o previsto · ainda rodando`. O mesmo texto aparece na
+  espera do Criar e, no editor, no trecho que está sendo gerado (`gerando #12 · 54%`, com o detalhe na dica).
 - **Resultados:** player, Baixar (salva uma cópia onde você quiser) e Abrir pasta.
 - **Linha do tempo:** os trechos do vídeo atual; clicar num trecho pronto faz dele o vídeo base (igual ao `/video`).
 - **Story:** o painel já existe (roteiro ou aleatório, duração total, elenco com fotos), mas o botão Iniciar está

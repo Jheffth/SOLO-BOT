@@ -228,7 +228,9 @@
       lista.appendChild(item);
     });
     fila.forEach((p, i) => {
-      const item = el("div", "fila-item " + p.status);
+      // o andamento real do pedido que está rodando: pedaço, passo e o que falta (o servidor monta o texto)
+      const anda = C.andamentoDe(p);
+      const item = el("div", "fila-item " + p.status + C.classeDoAndamento(anda));
       const topo = el("div", "fila-topo");
       topo.appendChild(el("b", null, "#" + p.id + " · " + rotulo(p.comando) + (p.duracao ? " · " + p.duracao + " s" : "") + marca(p)));
       // o PC e a nuvem trabalham ao mesmo tempo: a posição é dentro da fila do próprio destino. Quem parte do resultado
@@ -240,8 +242,14 @@
       topo.appendChild(vez);
       const barra = el("div", "fila-barra"); const nivel = el("i"); nivel.style.width = (p.status === "rodando" ? p.progresso || 0 : 0) + "%"; barra.appendChild(nivel);
       const pe = el("div", "fila-pe");
-      pe.appendChild(el("span", null, p.status === "rodando" ? (p.restante_s != null ? "falta " + tempo(p.restante_s) : "gerando…") : (p.estimado_s != null ? "leva " + tempo(p.estimado_s) : "na fila")));
-      pe.appendChild(botao("Cancelar", () => C.enviar("estudio_cancelar", { id: p.id }), null, "Tira este pedido da fila"));
+      const texto = el("span", "fila-anda", anda ? anda.texto : p.status === "rodando" ? (p.restante_s != null ? "falta " + tempo(p.restante_s) : "gerando…") : (p.estimado_s != null ? "leva " + tempo(p.estimado_s) : "na fila"));
+      texto.title = texto.textContent; pe.appendChild(texto);
+      const acoes = el("div", "fila-acoes");
+      // mais de 15 min sem notícia: dá para devolver o pedido à fila (ele começa de novo) em vez de só cancelar
+      if (anda && anda.alerta === "parado") acoes.appendChild(botao("Refazer", () => C.enviar("estudio_refazer", { id: p.id, destino: p.destino || "local" }), "pri",
+        "Devolve este pedido para a fila: ele começa de novo"));
+      acoes.appendChild(botao("Cancelar", () => C.enviar("estudio_cancelar", { id: p.id }), null, "Tira este pedido da fila"));
+      pe.appendChild(acoes);
       item.append(topo, el("div", "fila-titulo", p.titulo || ""), barra, pe);
       lista.appendChild(item);
     });
@@ -679,10 +687,17 @@
   C.danca = danca;
 
   // ── Do C# ──────────────────────────────────────────────────
+  // O andamento de um pedido rodando, como o servidor mandou: {porcento, texto, alerta, atrasado, ...} (ou null).
+  // `alerta`: "silencio" (mais de 3 min sem notícia) | "parado" (mais de 15: cancelar ou refazer).
+  C.andamentoDe = p => (p && p.status === "rodando" && p.andamento) || null;
+  C.classeDoAndamento = a => !a ? "" : (a.alerta ? " " + a.alerta : "") + (a.atrasado ? " atrasado" : "");
+  C.filaAgora = {};                        // id → pedido da fila, da última consulta (o editor mostra o andamento dos trechos)
   C.receptores.estudio_estado = m => {
     estado = m.dados || {}; arquivos = Object.assign({}, arquivos, m.arquivos || {});
     if (bloqueado) { bloqueado = false; }
+    C.filaAgora = {}; (estado.fila || []).forEach(p => { C.filaAgora[p.id] = p; });
     desenhar();
+    if (C.aoAndamento) C.aoAndamento();
     if (C.aoEstado) C.aoEstado(estado);          // a Galeria aproveita a mesma consulta
   };
   C.receptores.estudio_modelo_galeria = m => danca.galeria(m);
@@ -799,6 +814,12 @@
   // ── Demonstração (fora do aplicativo): dados de mentira para ver a tela ──
   function demo() {
     const cor = (a, b, t) => "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="360" height="480"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="' + a + '"/><stop offset="1" stop-color="' + b + '"/></linearGradient></defs><rect width="360" height="480" fill="url(#g)"/><text x="180" y="250" font-family="Segoe UI" font-size="26" fill="rgba(255,255,255,.75)" text-anchor="middle">' + t + '</text></svg>');
+    // ?anda=silencio | parado | atrasado mostra os avisos do andamento
+    const anda = new URLSearchParams(location.search).get("anda");
+    const andamentoDemo = anda === "parado" ? { porcento: 62, texto: "Sem notícias da GPU há 16 min · você pode cancelar ou refazer", alerta: "parado", atrasado: false }
+      : anda === "silencio" ? { porcento: 62, texto: "Sem notícias da GPU há 4 min · Pedaço 5 de 8 · passo 4/6", alerta: "silencio", atrasado: false }
+      : anda === "atrasado" ? { porcento: 93, texto: "Demorando mais que o previsto · ainda rodando · há 22 min", alerta: null, atrasado: true }
+      : { porcento: 62, texto: "Pedaço 5 de 8 · passo 4/6 · faltam ~6 min", alerta: null, atrasado: false };
     const item = (id, comando, tipo, titulo, extra) => Object.assign({ id: id, comando: comando, tipo: tipo, status: "pronto", progresso: 100, titulo: titulo, tem_arquivo: true, concluido_em: new Date(Date.now() - (60 - id) * 3600e3).toISOString() }, extra || {});
     const resultados = [item(41, "estender", "video", "ela olha por cima do ombro", { duracao: 6, video_total: 18 }), item(40, "continuar", "video", "continuação automática", { duracao: 6, video_total: 12 }),
       item(39, "animafoto", "video", "ela vira de costas, a câmera não se move", { duracao: 6, video_total: 6 }), item(38, "fotoedit", "imagem", "sentada no balcão da cozinha"), item(36, "cosplay", "imagem", "Cosplay de elfa da floresta"), item(35, "modelo", "imagem", "Ruiva na praia")];
@@ -808,7 +829,7 @@
       base: resultados[3], video_base: null, autorender: true, servidor_pronto: true, destino: "local",
       erros: new URLSearchParams(location.search).get("erro") ? [Object.assign(item(45, "continuar", "video", "continuação automática", { duracao: 6, destino: "nuvem" }), { status: "erro", erro: "a nuvem não conseguiu gerar este pedido agora" })] : [],
       modelo: { id: "m1", nome: "Bella", erro: null, catalogo: [{ id: "m1", nome: "Bella" }, { id: "m2", nome: "Kellen Iara" }, { id: "m3", nome: "Luna" }] },
-      fila: [Object.assign(item(43, "corte", "video", "corte: close no rosto dela", { duracao: 8, destino: "nuvem" }), { status: "rodando", progresso: 62, estimado_s: 240, restante_s: 91 }),
+      fila: [Object.assign(item(43, "corte", "video", "corte: close no rosto dela", { duracao: 8, destino: "nuvem" }), { status: "rodando", progresso: 62, estimado_s: 240, restante_s: 91, andamento: andamentoDemo }),
         Object.assign(item(44, "fotoedit", "imagem", "de vestido vermelho na varanda"), { status: "pendente", progresso: 0, estimado_s: 150, restante_s: 150 })],
       linha_do_tempo: [Object.assign({ base: false }, resultados[2]), Object.assign({ base: false }, resultados[1]), Object.assign({ base: true }, resultados[0]),
         Object.assign(item(43, "corte", "video", "corte: close no rosto dela", { duracao: 8 }), { status: "rodando", base: false })],

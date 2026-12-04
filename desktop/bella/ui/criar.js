@@ -26,13 +26,14 @@
 
   // ── Galeria do Criar ───────────────────────────────────────
   function andamento(p) {
-    const vivo = fila[p.id] || p, caixa = el("div", "fila-item " + (vivo.status || "pendente"));
+    const vivo = fila[p.id] || p, anda = C.andamentoDe(vivo), caixa = el("div", "fila-item " + (vivo.status || "pendente") + C.classeDoAndamento(anda));
     const topo = el("div", "fila-topo");
     topo.appendChild(el("b", null, "#" + p.id + " · " + C.rotulo(p.comando) + (p.duracao ? " · " + p.duracao + " s" : "")));
     topo.appendChild(el("span", null, vivo.status === "rodando" ? (vivo.progresso || 0) + "%" : "na fila"));
     const barra = el("div", "fila-barra"), nivel = el("i"); nivel.style.width = (vivo.status === "rodando" ? vivo.progresso || 0 : 0) + "%"; barra.appendChild(nivel);
     const pe = el("div", "fila-pe");
-    pe.appendChild(el("span", null, vivo.status === "rodando" ? (vivo.restante_s != null ? "falta " + tempo(vivo.restante_s) : "gerando…") : (vivo.estimado_s != null ? "leva " + tempo(vivo.estimado_s) : "aguardando o PC")));
+    const texto = el("span", "fila-anda", anda ? anda.texto : vivo.status === "rodando" ? (vivo.restante_s != null ? "falta " + tempo(vivo.restante_s) : "gerando…") : (vivo.estimado_s != null ? "leva " + tempo(vivo.estimado_s) : "aguardando o PC"));
+    texto.title = texto.textContent; pe.appendChild(texto);
     pe.appendChild(C.botao("Cancelar", () => C.enviar("estudio_cancelar", { id: p.id }), null, "Tira este pedido da fila"));
     caixa.append(topo, el("div", "fila-titulo", p.titulo || ""), barra, pe);
     return caixa;
@@ -76,19 +77,19 @@
     return null;
   }
   function esperaDe(item) {
-    const vivo = fila[item.id] || item, caixa = el("div", "fio-espera"), rodando = vivo.status === "rodando", pct = rodando ? vivo.progresso || 0 : 0;
+    const vivo = fila[item.id] || item, anda = C.andamentoDe(vivo), caixa = el("div", "fio-espera" + C.classeDoAndamento(anda)), rodando = vivo.status === "rodando", pct = rodando ? vivo.progresso || 0 : 0;
     const anel = el("div", "fio-anel" + (rodando ? "" : " fila")); anel.style.setProperty("--p", pct);
     anel.append(el("i"), el("b", null, rodando ? pct + "%" : "fila"));
     const cancelar = el("button", "fio-cancelar", "Cancelar"); cancelar.type = "button"; cancelar.title = "Tira este pedido da fila";
     cancelar.onclick = () => C.enviar("estudio_cancelar", { id: item.id });
     caixa.append(anel, el("strong", null, item.tipo === "video" ? "Gerando o vídeo" : "Gerando a imagem"),
-      el("small", null, "#" + item.id + (item.duracao ? " · " + item.duracao + " s" : "") + " · " + (rodando ? (vivo.restante_s != null ? "falta " + tempo(vivo.restante_s) : "o ComfyUI está trabalhando") : (vivo.estimado_s != null ? "leva " + tempo(vivo.estimado_s) : item.destino === "nuvem" ? "aguardando a nuvem" : "aguardando o PC")) + (item.destino === "nuvem" ? " · ☁ nuvem" : "")),
+      el("small", null, "#" + item.id + (item.duracao ? " · " + item.duracao + " s" : "") + " · " + (anda ? anda.texto : rodando ? (vivo.restante_s != null ? "falta " + tempo(vivo.restante_s) : "o ComfyUI está trabalhando") : (vivo.estimado_s != null ? "leva " + tempo(vivo.estimado_s) : item.destino === "nuvem" ? "aguardando a nuvem" : "aguardando o PC")) + (item.destino === "nuvem" ? " · ☁ nuvem" : "")),
       cancelar);
     return caixa;
   }
   function desenharCentro(item) {
     const url = arquivos[item.id], vivo = fila[item.id] || item, aberto = item.status === "pendente" || item.status === "rodando";
-    const assinatura = [item.id, item.status, url || "", aberto ? (vivo.status || "") + (vivo.progresso || 0) + (vivo.restante_s || "") : ""].join("|");
+    const assinatura = [item.id, item.status, url || "", aberto ? (vivo.status || "") + (vivo.progresso || 0) + (vivo.restante_s || "") + ((vivo.andamento || {}).texto || "") : ""].join("|");
     if (assinatura === assinaturaCentro) return;
     assinaturaCentro = assinatura;
     const midia = $("fio-midia"); midia.replaceChildren(); midia.classList.toggle("gerando", aberto);

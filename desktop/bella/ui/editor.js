@@ -176,6 +176,29 @@
     b.addEventListener("pointercancel", () => { arrasto = null; soltar(); desenhar(); });
     return b;
   }
+  // O trecho que está sendo gerado mostra o andamento real (a fila do Estúdio traz pedaço, passo e o que falta).
+  const andamentoDoPedido = pedido => C.andamentoDe && C.andamentoDe((C.filaAgora || {})[pedido.id]);
+  function rotuloDoPedido(pedido) {
+    const a = andamentoDoPedido(pedido);
+    return (pedido.destino === "nuvem" ? "☁ " : "") + (pedido.modo === "casal" ? "juntando o casal #" : "gerando #") + pedido.id + (a ? " · " + a.porcento + "%" : "…");
+  }
+  const dicaDoPedido = pedido => { const a = andamentoDoPedido(pedido); return a ? " · " + a.texto : ""; };
+  function marcarAndamento(e, pedido) {
+    const a = andamentoDoPedido(pedido);
+    e.classList.toggle("silencio", !!a && a.alerta === "silencio"); e.classList.toggle("parado", !!a && a.alerta === "parado");
+  }
+  // a cada consulta da fila: só o texto dos trechos em geração muda (nada é redesenhado, o arrasto não é interrompido)
+  C.aoAndamento = () => {
+    if (!p) return;
+    document.querySelectorAll(".ed-espaco.gerando[data-pedido]").forEach(e => {
+      const pedido = (p.pendentes || []).find(x => String(x.id) === e.dataset.pedido);
+      if (!pedido) return;
+      const texto = rotuloDoPedido(pedido);
+      if (e.textContent !== texto) e.textContent = texto;
+      e.title = (e.dataset.dica || "") + " · o trecho #" + pedido.id + " está sendo gerado" + dicaDoPedido(pedido);
+      marcarAndamento(e, pedido);
+    });
+  };
   function desenhar() {
     for (let k = 0; k < 2; k++) { faixaV(k).replaceChildren(); faixaS(k).replaceChildren(); }
     p.imagem.forEach((c, i) => faixaV(c.trilha ? 1 : 0).appendChild(bloco("imagem", c, i)));
@@ -183,11 +206,13 @@
       const pedido = pedidoDe(k, v.a), foto = imagemDe(k, v.a), marcado = espaco && espaco.trilha === k && Math.abs(espaco.a - v.a) < 0.02;
       if (v.fim && !pedido && !marcado && k) return;                 // o fim da linha de cima só aparece se estiver em uso
       const e = el("div", "ed-espaco" + (v.fim ? " fim" : "") + (pedido ? " gerando" : "") + (foto && urls[foto.arquivo] ? " com-imagem" : "") + (marcado ? " escolhido" : ""),
-        pedido ? (pedido.destino === "nuvem" ? "☁ " : "") + (pedido.modo === "casal" ? "juntando o casal #" : "gerando #") + pedido.id + "…" : v.fim ? "+ continuar daqui" : (v.b - v.a).toFixed(1) + " s vazio");
+        pedido ? rotuloDoPedido(pedido) : v.fim ? "+ continuar daqui" : (v.b - v.a).toFixed(1) + " s vazio");
+      if (pedido) { e.dataset.pedido = pedido.id; marcarAndamento(e, pedido); }
       const fimVisto = pedido && v.fim ? Math.min(escala, pedido.b) : v.b;
       e.style.left = pct(v.a); e.style.width = larg(fimVisto - v.a);
       if (foto && urls[foto.arquivo] && !pedido) e.style.backgroundImage = 'linear-gradient(rgba(0,0,0,.45), rgba(0,0,0,.45)), url("' + urls[foto.arquivo] + '")';
-      e.title = (v.fim ? "Fim da linha" : "Espaço vazio · " + fmt(v.a) + " a " + fmt(v.b)) + (pedido ? " · o trecho #" + pedido.id + " está sendo gerado" : " · clique para gerar um trecho aqui");
+      e.title = (v.fim ? "Fim da linha" : "Espaço vazio · " + fmt(v.a) + " a " + fmt(v.b)) + (pedido ? " · o trecho #" + pedido.id + " está sendo gerado" + dicaDoPedido(pedido) : " · clique para gerar um trecho aqui");
+      e.dataset.dica = v.fim ? "Fim da linha" : "Espaço vazio · " + fmt(v.a) + " a " + fmt(v.b);
       e.onclick = () => { espaco = marcado ? null : v; imagemEscolhida = -1; somEscolhido = -1; desenhar(); if (espaco) setTimeout(() => $("ed-gerar-texto").focus(), 0); };
       faixaV(k).appendChild(e);
     });
