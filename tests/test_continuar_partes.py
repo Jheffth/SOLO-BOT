@@ -175,6 +175,28 @@ def test_e_verificacao_que_falha_de_novo_usa_o_segundo_e_avisa(video, caplog):
     assert any("ainda não cumpre tudo" in r.message for r in caplog.records)
 
 
+def test_a_ideia_nunca_e_cortada_num_video_longo(monkeypatch):
+    """Os pedidos #396 e #397: com ~19 trechos a história passava de 9000 caracteres e a ideia, no fim, era cortada."""
+    visto = {}
+    monkeypatch.setattr(grok, "gerar", lambda instr, texto, **k: visto.update(texto=texto) or "She turns around.")
+    molde = "The woman continues from the exact pose of the last frame. " * 24 + "Static camera."      # ~1400 caracteres
+    itens = [("cena inicial (foto)", "Ruiva", "adult woman and adult man in a bedroom, pink corset, bunny ears")]
+    itens += [(f"trecho de 6 s", f"ideia {n}", f"SEG{n:02d} " + molde) for n in range(1, 20)]
+    assert sum(len(i[2]) for i in itens) > 20000
+    fila_render.criar_continuacao(itens, "ela se vira e senta na cama", 6, plano="plano inteiro", parte=(2, 3), falta="the turn")
+    t = visto["texto"]
+    assert len(t) <= 9000 and "USER IDEA (Portuguese): ela se vira e senta na cama" in t
+    assert "MISSING (must include): the turn" in t and "THIS IS PART 2 OF 3" in t and "REMINDER: the main action" in t
+    assert "pink corset, bunny ears" in t                                       # a cena (identidade, roupa, lugar) fica
+    assert "SEG19" in t and "SEG18" in t and "SEG17" not in t and "17 earlier segments omitted" in t   # só onde o vídeo está
+    # sem ideia: a história vai até onde cabe, do mais recente para trás, e o fim também não é cortado
+    fila_render.criar_continuacao(itens, "", 6)
+    t = visto["texto"]
+    assert len(t) <= 9000 and t.rstrip().endswith("USER IDEA: none — choose a natural next action")
+    assert t.startswith("STORY SO FAR:\n1. [cena inicial (foto)]") and "SEG19" in t and "SEG16" in t and "SEG01" not in t
+    assert "REMINDER" not in t and "earlier segments omitted" in t
+
+
 # ══ O planejador ════════════════════════════════════════════════════
 def test_plano_so_vale_json_estrito():
     ler = continuar_partes.ler_plano
