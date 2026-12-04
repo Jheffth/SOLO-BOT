@@ -574,6 +574,7 @@ def reservar(db: Session, destino: str = "local") -> Optional[RenderPedido]:
             if p.comando in COM_ROSTO and trava_o_rosto(p.workflow):   # video_ref e variantes
                 _por_rosto(db, p, base)
         p.status, p.progresso = "rodando", 0
+        p.iniciado_em, p.sinal_em, p.progresso_info = agora, agora, None      # o andamento começa do zero
         p.reservado_ate = agora + timedelta(minutes=config.RENDER_RESERVA_MINUTOS)
         db.commit()
         return p
@@ -589,10 +590,11 @@ def _do_agente(db: Session, pedido_id: int) -> RenderPedido:
     return p
 
 
-def progresso(db: Session, pedido_id: int, valor: int) -> RenderPedido:
-    """O agente dá notícia: renova o prazo e guarda o andamento."""
+def progresso(db: Session, pedido_id: int, valor: int, info: Optional[dict] = None) -> RenderPedido:
+    """O agente dá notícia: renova o prazo e guarda o andamento. `info`: o progresso real (etapa, pedaço, passo)."""
+    from nucleo import progresso_render
     p = _do_agente(db, pedido_id)
-    p.progresso = max(0, min(100, int(valor or 0)))
+    progresso_render.guardar(p, valor, info, _agora())
     p.reservado_ate = _agora() + timedelta(minutes=config.RENDER_RESERVA_MINUTOS)
     db.commit()
     return p
@@ -809,7 +811,11 @@ _ICONES = {"casal": "👫 ", "hd": "✨ ", "danca": "💃 ", "danca2": "💃 ", 
 
 
 def _linha(p: RenderPedido) -> str:
-    extra = f" {p.progresso}%" if p.status == "rodando" and p.progresso else ""
+    from nucleo import progresso_render
+    andamento = progresso_render.situacao(p)            # o mesmo texto que o Camarim mostra
+    extra = ""
+    if andamento:
+        extra = (f" {andamento['porcento']}%" if andamento["porcento"] else "") + f" ({andamento['texto']})"
     erro = f" — {p.erro}" if p.status in ("erro", "cancelado") and p.erro else ""
     quando = (p.criado_em + timedelta(hours=config.BELLA_FUSO_HORAS)).strftime("%d/%m %H:%M")
     onde = "☁️ " if _destino(p) == "nuvem" else ""          # só a nuvem ganha marca: o PC é o normal

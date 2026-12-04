@@ -5,6 +5,7 @@
   "comando": "/danca",
   "origem": "tools/solo_render/workflows/danca: sem troca de blocos, sem limpezas de VRAM e sem force_offload; o resto igual",
   "tempo_estimado_s": 150,
+  "tempo_por_segundo_video_s": 18,
   "limite_s": 3600,
   "acertar_cor": false,
   "campos": [

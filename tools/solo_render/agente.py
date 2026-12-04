@@ -33,6 +33,7 @@ from pathlib import Path
 AQUI = Path(__file__).resolve().parent
 sys.path.insert(0, str(AQUI))
 
+import progresso_comfy  # noqa: E402
 from comfy_cliente import Comfy, ErroComfy, Workflow  # noqa: E402
 
 log = logging.getLogger("solo_render")
@@ -52,6 +53,7 @@ PADROES = {
     "espera_solo_bot_fora_s": 60,
     "limite_geracao_s": 900,
     "aviso_progresso_s": 60,
+    "aviso_progresso_real_s": 5,             # com o progresso real do ComfyUI (pedaço e passo), avisa quando ele muda
     "envio_tentativas": 5,
     "envio_espera_s": 30,
     "executor": "comfy_local",               # comfy_local (o ComfyUI deste PC) | modal (a GPU da nuvem)
@@ -72,6 +74,9 @@ DO_AMBIENTE = {"SOLO_RENDER_EXECUTOR": "executor", "SOLO_RENDER_NUVEM_URL": "nuv
                "SOLO_RENDER_RESULTADOS": "pasta_resultados", "SOLO_RENDER_RESULTADOS_DIAS": "resultados_dias",
                "SOLO_RENDER_NUVEM_URL_2": "nuvem_url_2", "SOLO_RENDER_NUVEM_CHAVE_2": "nuvem_chave_2",
                "SOLO_RENDER_NUVEM_ORDEM": "nuvem_ordem", "SOLO_RENDER_NUVEM_TETO_USD": "nuvem_teto_usd"}
+
+
+CAMPOS_DO_PROGRESSO = ("etapa", "pedaco", "pedacos", "passo", "passos", "decorrido_s", "restante_s", "sem_sinal_s")
 
 
 class ErroAgente(Exception):
@@ -183,8 +188,13 @@ class SoloBot:
             log.warning("Solo Bot fora do alcance (latente do #%s): %s", pid, e)
             return 0, None
 
-    def progresso(self, pid: int, valor: int):
-        return self._pedir("POST", f"/{pid}/progresso", {"progresso": int(valor)})
+    def progresso(self, pid: int, valor: int, info: dict = None):
+        """`info` (opcional): o progresso real, do websocket do ComfyUI (etapa, pedaço, passo, tempos)."""
+        corpo = {"progresso": int(valor)}
+        for campo in CAMPOS_DO_PROGRESSO:
+            if info and info.get(campo) is not None:
+                corpo[campo] = info[campo]
+        return self._pedir("POST", f"/{pid}/progresso", corpo)
 
     def concluir(self, pid: int, b64: str, mime: str, seed=None, segundos=None, quadro_final=None):
         corpo = {"base64": b64, "mime": mime, "seed": None if seed is None else str(seed), "segundos": segundos}
@@ -472,6 +482,7 @@ class Agente:
                  titulo, pedido.get("tentativa"))
         inicio = self.relogio()
         ja_gasto = max(0.0, self.agora() - float(retomada.get("inicio") or self.agora())) if retomada else 0.0
+        self._video_ref = None               # o vídeo de referência do pedido (a conta dos pedaços parte dele)
         try:
             wf = Workflow(Path(self.cfg["pasta_workflows"]) / pedido["workflow"])
             valores = {"positivo": pedido.get("positivo"), "negativo": pedido.get("negativo"),
@@ -537,16 +548,27 @@ class Agente:
                 self._anotar(pedido, prompt_id, usados, estimado)
             if hasattr(self.comfy, "ao_trocar"):     # duas contas: o pedido mudou de conta (crédito) no meio da espera
                 self.comfy.ao_trocar = lambda nova: self._anotar(pedido, nova, usados, estimado)
-            ultimo = [0.0]
+            ultimo = [0.0, None]             # quando foi o último aviso e o que ele dizia (etapa, pedaço, passo)
+            pedacos = self._pedacos(wf, pedido, usados)
 
             def ao_progredir(gasto):
-                if gasto - ultimo[0] >= self.cfg["aviso_progresso_s"]:
-                    ultimo[0] = gasto
+                # o que o ComfyUI contou pelo websocket (PC) ou o que a nuvem devolveu na consulta; None = sem notícia
+                info = progresso_comfy.completar(getattr(self.comfy, "ultimo_progresso", None), pedacos)
+                real = bool(info and info.get("fracao") is not None)
+                chave = (info["etapa"], info["pedaco"], info["passo"]) if real else None
+                espera = self.cfg["aviso_progresso_real_s"] if real and chave != ultimo[1] else self.cfg["aviso_progresso_s"]
+                if gasto - ultimo[0] < espera:
+                    return
+                ultimo[0], ultimo[1] = gasto, chave
+                if real:
+                    info["decorrido_s"] = int(gasto + ja_gasto)
+                    st, _ = self.bot.progresso(pid, max(1, min(99, int(info["fracao"] * 100))), info)
+                else:                        # sem progresso real: a estimativa pelo tempo, como sempre foi
                     st, _ = self.bot.progresso(pid, min(95, int((gasto + ja_gasto) / estimado * 100)))
-                    if st == 409:
-                        log.warning("Pedido #%s foi cancelado no Solo Bot; interrompo o ComfyUI", pid)
-                        self.comfy.interromper()
-                        raise ErroAgente("cancelado")
+                if st == 409:
+                    log.warning("Pedido #%s foi cancelado no Solo Bot; interrompo o ComfyUI", pid)
+                    self.comfy.interromper()
+                    raise ErroAgente("cancelado")
 
             hist = self.comfy.esperar(prompt_id, limite, ao_progredir, relogio=self.relogio, dormir=self.dormir)
             original = self.comfy.baixar(wf.arquivo_de_saida(hist))
@@ -554,6 +576,7 @@ class Agente:
                 self._enviar_latente(pid, wf)
             if estender:
                 import video_util
+                self._etapa(pid, "emendando", 96, inicio, ja_gasto)
                 repete = not com_latente or (wf.manifesto.get("latente") or {}).get("repete_primeiro_quadro", True)
                 if corte:                    # corte: o 1º quadro é o ângulo novo, nada se repete nem se "emenda" a cor
                     original = video_util.emendar(video_anterior, original, repete_primeiro=False, corrigir_cor=False)
@@ -587,6 +610,7 @@ class Agente:
         self._guardar(pid, pedido, original, usados, segundos, ultimo_png)
         if salvar:
             self._limpar_latentes(wf)
+        self._etapa(pid, "enviando", 98, inicio, ja_gasto)
         if self._enviar(pid, midia, mime, usados.get("seed"), segundos, quadro) is None:
             return                           # nuvem: o Solo Bot não respondeu; a anotação fica e a entrega é refeita
         self._fim_do_pedido()
@@ -761,10 +785,38 @@ class Agente:
             log.warning("Pedido #%s: não consegui acertar a cor do vídeo", pid, exc_info=True)
             return video
 
+    def _etapa(self, pid: int, etapa: str, valor: int, inicio: float, ja_gasto: float) -> None:
+        """Depois da geração (emendar, enviar): diz ao Solo Bot em que etapa o pedido está. Falhar aqui não muda nada."""
+        try:
+            self.bot.progresso(pid, valor, {"etapa": etapa, "decorrido_s": int(self.relogio() - inicio + ja_gasto),
+                                            "sem_sinal_s": 0})
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _pedacos(self, wf, pedido: dict, usados: dict):
+        """Em quantos pedaços o laço do workflow vai gerar este pedido, ou None (workflow sem laço: é um pedaço só).
+        O manifesto diz o tamanho do pedaço (bloco "progresso"); os quadros vêm do vídeo de referência, cortado na
+        duração pedida."""
+        bloco = wf.manifesto.get("progresso")
+        if not isinstance(bloco, dict) or not bloco.get("quadros_por_pedaco") or not self._video_ref:
+            return None
+        try:
+            import video_util
+            quadros, fps = video_util.quadros_e_fps(self._video_ref)
+            duracao = (usados or {}).get("duracao") or pedido.get("duracao")
+            if duracao and fps:
+                quadros = min(quadros, int(round(float(duracao) * fps)))
+            return progresso_comfy.pedacos_do_video(quadros, bloco["quadros_por_pedaco"], bloco.get("sobreposicao") or 0)
+        except Exception:  # noqa: BLE001 — sem a conta, o progresso mostra só o pedaço atual
+            log.debug("Não consegui contar os pedaços do pedido #%s", pedido.get("id"), exc_info=True)
+            return None
+
     def _enviar_ref(self, pid: int, n: int) -> str:
         st, conteudo = self.bot.baixar_ref(pid, n)
         if st != 200 or not conteudo:
             raise ErroComfy(f"não consegui baixar a referência {n} do Solo Bot (HTTP {st})")
+        if conteudo[4:8] == b"ftyp":
+            self._video_ref = conteudo
         ext = (".png" if conteudo[:8] == b"\x89PNG\r\n\x1a\n" else ".webp" if conteudo[8:12] == b"WEBP"
                else ".mp4" if conteudo[4:8] == b"ftyp" else ".jpg")          # .mp4: o vídeo de referência (video_entrada)
         return self.comfy.enviar_imagem(conteudo, f"ref{n}_{pid}{ext}")

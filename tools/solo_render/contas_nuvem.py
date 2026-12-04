@@ -372,6 +372,11 @@ class ExecutorNuvens:
                     "trocou": True}
         return self._em["tarefa"]
 
+    @property
+    def ultimo_progresso(self):
+        """O progresso do pedido em curso, da conta que o está rodando."""
+        return getattr(getattr(self, "_sub", None), "ultimo_progresso", None)
+
     def esperar(self, tarefa: str, limite_s: float, ao_progredir=None, intervalo=None, relogio=time.monotonic,
                 dormir=time.sleep) -> dict:
         nome, bruto = self.separar(tarefa)

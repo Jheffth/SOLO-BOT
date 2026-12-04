@@ -68,6 +68,16 @@ def alinhar_quadro(png: bytes, video: bytes) -> bytes:
     return saida.getvalue()
 
 
+def quadros_e_fps(conteudo: bytes):
+    """(quadros, fps) do vídeo. Usa a contagem que o arquivo informa; sem ela, conta os pacotes (não decodifica)."""
+    av = _av()
+    with av.open(io.BytesIO(conteudo)) as c:
+        v = c.streams.video[0]
+        fps = float(v.average_rate or 24)
+        n = int(v.frames or 0) or sum(1 for p in c.demux(v) if p.size)
+    return n, fps
+
+
 def duracao(conteudo: bytes) -> float:
     """Segundos de imagem do vídeo (quadros / fps)."""
     av = _av()

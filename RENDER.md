@@ -93,7 +93,7 @@ Arquivos em `tools/solo_render/workflows/modelo/` (`workflow.json`, `workflow_ap
 | Rota | O que faz |
 |---|---|
 | `POST /api/render/proximo` | entrega o pedido pendente mais antigo (ou um `rodando` com prazo vencido), marca `rodando`, `reservado_ate=+15min`; `204` se não há nada |
-| `POST /api/render/{id}/progresso` | renova o prazo e guarda o progresso (0–100) |
+| `POST /api/render/{id}/progresso` | renova o prazo e guarda o progresso (0–100) e, se o agente tem, o progresso real: etapa, pedaço e passo (ver "Progresso real dos pedidos") |
 | `POST /api/render/{id}/concluir` | recebe `{base64, mime, seed, segundos}` → repassa para o Solo Prompts → `pronto` → avisa no chat com a foto. `502` = Solo Prompts falhou: o pedido continua `rodando` e o agente reenvia a cópia que guardou; `422` = arquivo não é imagem |
 | `POST /api/render/{id}/falhar` | guarda o erro; até 3 tentativas volta para `pendente`, depois `erro` |
 | `GET /api/render/saude` | o agente confere se token e URL estão certos |
@@ -129,8 +129,9 @@ Laço:
 1. ComfyUI no ar? (`GET /system_stats`). Se não, espera 30 s e tenta de novo (não pede trabalho com ComfyUI fora).
 2. `POST /api/render/proximo`. Nada → espera 10 s.
 3. Carrega `workflow_api.json`, aplica positivo, negativo e seed aleatória nos nós do `manifesto.json`.
-4. `POST /prompt`; acompanha por `/history/{prompt_id}` a cada 2 s (WebSocket fica para a fusão com o Estúdio);
-   manda `progresso` a cada minuto para renovar o prazo.
+4. `POST /prompt`; acompanha por `/history/{prompt_id}` a cada 2 s e escuta o websocket para o progresso real
+   (pedaço e passo; ver "Progresso real dos pedidos"); manda `progresso` quando o passo muda e, sem novidade, a cada
+   minuto para renovar o prazo.
 5. Baixa a saída (`/view`), converte para JPEG qualidade 92, lado maior até 2048 px (respeita o limite de upload do Solo Prompts).
 6. `concluir` com a foto. Erro do ComfyUI (nó ausente, falta de VRAM) → `falhar` com a mensagem legível.
 7. Uma geração por vez (16 GB de VRAM). Guarda cópia local em `resultados\AAAA-MM-DD\` com um `.json` de metadados.
@@ -1208,6 +1209,46 @@ O limite de gasto de cada conta é US$ 0: acabou o crédito, a Modal para de ace
 - `/render local N` devolve o pedido à fila do PC, com tudo o que ele tinha (prompt, base, referências).
 - `/destino local` faz os próximos pedidos irem para o PC até o crédito voltar (dia 1º) ou até você aumentar o
   limite de gasto no painel da Modal.
+
+## Progresso real dos pedidos (03/12/2026)
+
+Antes, a barra era só tempo decorrido sobre o `tempo_estimado_s` do manifesto, travada em 95%: um pedido que demorava
+mais que o previsto parecia parado. Agora o andamento vem do que o ComfyUI já informa pelo websocket (`/ws`): `executing`
+(o nó em execução) e `progress` (o passo do amostrador, `value`/`max`). É só leitura: nada roda a mais na GPU.
+
+**Pedaços.** Um workflow com laço (a danca2 gera a dança em blocos de 81 quadros, com 1 de sobreposição) roda o
+amostrador várias vezes; cada volta é um "pedaço". O total sai da conta que o próprio workflow faz: os quadros do vídeo
+de referência (cortado na duração pedida), no bloco `"progresso": {"quadros_por_pedaco": 81, "sobreposicao": 1}` do
+manifesto. 5 s a 30 fps = 2 pedaços; 30 s = 12. Workflow sem laço (os trechos de vídeo) é um pedaço só: os amostradores
+em fila (ruído alto e baixo) viram passos seguidos. A porcentagem é pedaço + passo, com peso pequeno para as etapas
+fixas (5% para carregar modelos, 10% para decodificar, emendar e enviar).
+
+**Caminho.**
+
+| Onde | O que faz |
+|---|---|
+| `tools/solo_render/progresso_comfy.py` | só biblioteca padrão: cliente mínimo de websocket (`Ouvinte`), contagem de pedaço e passo (`Acompanhamento`) e a conta do que falta pela velocidade real (`completar`). Usado pelo agente do PC, pelo da VPS e dentro do contêiner da Modal |
+| `comfy_cliente.Comfy.esperar` | PC: escuta o `/ws` enquanto consulta o `/history`; deixa o resumo em `ultimo_progresso`. Sem websocket, o pedido segue igual |
+| `nuvem/rodador.py` + `nuvem/app.py` | nuvem: o executor escuta o ComfyUI do contêiner e grava só o último valor no `modal.Dict` (chave `p:{tarefa}`), a cada 3 s quando muda e a cada 30 s parado |
+| `nuvem/fila_api.py` | o `GET /tarefas/{id}` que o agente já faz a cada 5 s devolve também `progresso`: nenhuma chamada nova, e a GPU não é acordada (a consulta roda no contêiner web) |
+| `agente.py` | manda ao Solo Bot quando o passo muda (a cada 5 s no máximo, `aviso_progresso_real_s`); sem progresso real, a estimativa por tempo a cada minuto, como antes. Depois da geração avisa as etapas `emendando` e `enviando` |
+| `POST /api/render/{id}/progresso` | campos opcionais `etapa`, `pedaco`, `pedacos`, `passo`, `passos`, `decorrido_s`, `restante_s`, `sem_sinal_s`. Guarda só o último valor (`render_pedidos.progresso_info`, `sinal_em`, `iniciado_em`) |
+| `backend/nucleo/progresso_render.py` | o texto único do andamento, usado pelo Camarim (`andamento` em cada item da fila) e pelo `/render` do bot |
+
+**O que aparece.** `Pedaço 5 de 8 · passo 4/6 · faltam ~6 min`. O tempo que falta vem da velocidade real do pedido e
+desconta o tempo desde o último aviso. Mais de 3 min sem notícia com o pedido rodando: `Sem notícias da GPU há X min`
+(`alerta: "silencio"`); mais de 15 min: `… · você pode cancelar ou refazer` (`alerta: "parado"`). Pedido antigo ou agente
+sem progresso real: estimativa por tempo que não para em 95% — passou do previsto, `Demorando mais que o previsto · ainda
+rodando · há N min`, e a barra segue andando cada vez mais devagar. O bot não manda mensagem por pedaço: o texto aparece
+no `/render`. Nada disso cita conta da nuvem, GPU usada ou custo (isso é só da aba Admin).
+
+**Estimativa sem progresso real.** A média da conta para o mesmo comando e duração; sem histórico, o manifesto:
+`tempo_por_segundo_video_s` × duração (campo opcional, para workflows cujo tempo cresce com o vídeo: danca2 = 90,
+danca_nuvem = 18) ou, sem ele, `tempo_estimado_s`.
+
+**Deploy.** O progresso na nuvem precisa de UM deploy do app da Modal (o `rodador.py` novo e o `progresso_comfy.py` vão
+montados na imagem; não há rebuild). Sem esse deploy tudo funciona como antes: o `GET` não traz `progresso` e o agente
+da VPS cai na estimativa por tempo.
 
 ## Riscos e cuidados
 

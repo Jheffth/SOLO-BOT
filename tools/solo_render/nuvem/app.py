@@ -146,7 +146,9 @@ def _imagem_comfy() -> modal.Image:
         if no.get("sem_git") and no["pasta"] not in FORA_DA_NUVEM and modal.is_local() and origem.is_dir():
             img = img.add_local_dir(origem, f"{COMFY}/custom_nodes/{no['pasta']}", copy=True,
                                     ignore=["**/__pycache__/**", "**/*.pyc"])
-    return _com_arquivo(img, "rodador.py")
+    img = _com_arquivo(img, "rodador.py")
+    # o progresso real (lê o websocket do ComfyUI): o mesmo arquivo que o agente do PC usa, na pasta de cima
+    return img.add_local_file(AQUI.parent / "progresso_comfy.py", "/root/progresso_comfy.py") if modal.is_local() else img
 
 
 def _com_arquivo(img: modal.Image, nome: str) -> modal.Image:
@@ -194,7 +196,7 @@ class Executor:
         self.arranque_s = self.rodador.esperar_no_ar(900, vivo=lambda: self.proc.poll() is None)
         self.frio = True
 
-    def _rodar(self, workflow_api: dict, entradas: dict, limite_s: int, ao_estado=None) -> dict:
+    def _rodar(self, workflow_api: dict, entradas: dict, limite_s: int, ao_estado=None, ao_progresso=None) -> dict:
         if self.proc.poll() is not None:       # o ComfyUI caiu no pedido anterior: sobe de novo
             self.subir()
         try:                                   # modelo enviado com a GPU ainda ligada: sem isto, só apareceria no
@@ -234,7 +236,7 @@ class Executor:
         medidor = threading.Thread(target=medir, daemon=True)
         medidor.start()
         try:
-            r = self.rodador.rodar(workflow_api, entradas or {}, limite_s, ao_estado)
+            r = self.rodador.rodar(workflow_api, entradas or {}, limite_s, ao_estado, ao_progresso)
         finally:
             parar.set()
         r["tempos"] = {"arranque_comfy_s": self.arranque_s if frio else 0, "geracao_s": r.pop("segundos"), "frio": frio,
@@ -263,8 +265,13 @@ class Executor:
         inicio = time.time()
         fila_s = round(inicio - float(reg.get("criado") or inicio), 1)
         estado.put(chave, {**reg, "estado": "rodando", "inicio": inicio})
+
+        def ao_progresso(resumo: dict) -> None:
+            # só o último valor, numa chave à parte: o GET /tarefas/{id} devolve junto, sem chamada nova nem GPU
+            estado.put(f"p:{tarefa}", {**resumo, "em": time.time()})
+
         try:
-            r = self._rodar(workflow_api, entradas, limite_s)
+            r = self._rodar(workflow_api, entradas, limite_s, ao_progresso=ao_progresso)
             lista = rodador.gravar_saidas(Path(PASTA_SAIDAS) / tarefa, r)
             saidas.commit()
             fim = {"estado": "pronto", "arquivos": lista, "outputs": r["outputs"],

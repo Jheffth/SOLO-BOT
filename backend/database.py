@@ -258,6 +258,9 @@ class RenderPedido(Base):
     status = Column(String(16), nullable=False, default="pendente", index=True)   # pendente | rodando | pronto | erro | cancelado
     tentativas = Column(Integer, default=0, nullable=False)
     progresso = Column(Integer, default=0, nullable=False)      # 0-100, informado pelo agente
+    progresso_info = Column(Text, nullable=True)                # o último progresso real (JSON: etapa, pedaço, passo); ver nucleo/progresso_render.py
+    sinal_em = Column(DateTime, nullable=True)                  # UTC; a última notícia do ComfyUI (ou do agente, sem progresso real)
+    iniciado_em = Column(DateTime, nullable=True)               # UTC; quando o agente pegou o pedido
     reservado_ate = Column(DateTime, nullable=True)             # UTC; vencido, o pedido volta para a fila
     erro = Column(String(300), nullable=True)
     seed = Column(String(30), nullable=True)
@@ -423,7 +426,10 @@ def _migrar():
             for nome, tipo in (("comando", "VARCHAR(16)"), ("tipo", "VARCHAR(8)"), ("base_id", "INTEGER"),
                                ("duracao", "INTEGER"), ("arquivo", "VARCHAR(200)"), ("video_total", "INTEGER"),
                                ("modelo_id", "VARCHAR(64)"), ("seguinte", "TEXT"),
-                               ("destino", "VARCHAR(8)")):       # local | nuvem (vazio nos pedidos antigos = local)
+                               ("destino", "VARCHAR(8)"),        # local | nuvem (vazio nos pedidos antigos = local)
+                               ("progresso_info", "TEXT"),       # o progresso real do pedido (pedaço e passo)
+                               ("sinal_em", "TIMESTAMP" if engine.dialect.name == "postgresql" else "DATETIME"),
+                               ("iniciado_em", "TIMESTAMP" if engine.dialect.name == "postgresql" else "DATETIME")):
                 if nome not in rp:
                     con.execute(text(f"ALTER TABLE render_pedidos ADD COLUMN {nome} {tipo}"))
         if engine.dialect.name == "postgresql" and not colunas.get("email", {}).get("nullable", True):

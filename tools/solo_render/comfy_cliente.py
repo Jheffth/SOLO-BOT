@@ -31,6 +31,8 @@ import urllib.request
 from copy import deepcopy
 from pathlib import Path
 
+import progresso_comfy
+
 
 class ErroComfy(Exception):
     """Mensagem legível para o Arquiteto (vai para o chat quando o pedido desiste)."""
@@ -42,6 +44,9 @@ class Comfy:
         self.url = url.rstrip("/")
         self.client_id = client_id
         self.timeout = timeout
+        self.ouvir = True                    # escuta o /ws do ComfyUI enquanto espera (o progresso real)
+        self.ultimo_progresso = None         # o último resumo do progresso (progresso_comfy.Acompanhamento.resumo)
+        self._enviado = None                 # o workflow do pedido em curso: diz quais nós são amostradores
 
     def _pedir(self, metodo, rota, corpo=None, cru=False):
         dados = json.dumps(corpo).encode("utf-8") if corpo is not None else None
@@ -84,6 +89,7 @@ class Comfy:
             raise ErroComfy("o ComfyUI recusou o workflow: " + erro_de_validacao(r))
         if not r.get("prompt_id"):
             raise ErroComfy("o ComfyUI não devolveu o prompt_id")
+        self._enviado = workflow
         return r["prompt_id"]
 
     def historico(self, prompt_id: str):
@@ -127,22 +133,38 @@ class Comfy:
 
     def esperar(self, prompt_id: str, limite_s: float, ao_progredir=None, intervalo=2.0, relogio=time.monotonic,
                 dormir=time.sleep) -> dict:
-        """Espera o fim da execução. Devolve a entrada do /history. `ao_progredir(segundos)` é chamado a cada volta."""
+        """Espera o fim da execução. Devolve a entrada do /history. `ao_progredir(segundos)` é chamado a cada volta.
+        Enquanto espera, escuta o websocket do ComfyUI e deixa em `ultimo_progresso` onde o pedido está (pedaço e
+        passo): é só leitura do que o ComfyUI já informa. Sem o websocket, tudo segue igual, só sem esse resumo."""
         inicio = relogio()
-        while True:
-            h = self.historico(prompt_id)       # o /history só traz o prompt depois que a execução terminou
-            if h:
-                status = h.get("status") or {}
-                if status.get("status_str") == "error":
-                    raise ErroComfy("erro na execução: " + erro_de_execucao(status))
-                return h
-            gasto = relogio() - inicio
-            if gasto > limite_s:
-                self.interromper()
-                raise ErroComfy(f"tempo esgotado ({int(limite_s)} s) esperando o ComfyUI")
-            if ao_progredir:
-                ao_progredir(gasto)
-            dormir(intervalo)
+        self.ultimo_progresso = None
+        acomp = progresso_comfy.Acompanhamento(self._enviado, prompt_id, relogio=relogio)
+        ouvinte = None
+        if self.ouvir:
+            try:
+                ouvinte = progresso_comfy.Ouvinte(self.url, self.client_id, acomp.receber)
+                ouvinte.start()
+            except Exception:  # noqa: BLE001 — o progresso nunca derruba o pedido
+                ouvinte = None
+        try:
+            while True:
+                h = self.historico(prompt_id)       # o /history só traz o prompt depois que a execução terminou
+                if h:
+                    status = h.get("status") or {}
+                    if status.get("status_str") == "error":
+                        raise ErroComfy("erro na execução: " + erro_de_execucao(status))
+                    return h
+                gasto = relogio() - inicio
+                if gasto > limite_s:
+                    self.interromper()
+                    raise ErroComfy(f"tempo esgotado ({int(limite_s)} s) esperando o ComfyUI")
+                self.ultimo_progresso = acomp.resumo()
+                if ao_progredir:
+                    ao_progredir(gasto)
+                dormir(intervalo)
+        finally:
+            if ouvinte:
+                ouvinte.parar()
 
 
 class ErroHTTP(Exception):

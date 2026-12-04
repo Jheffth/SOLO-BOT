@@ -20,6 +20,8 @@ from pathlib import Path
 
 PASTAS = ("input", "output")
 TIPOS = ("output", "temp", "input")          # o "type" que o ComfyUI põe em cada arquivo do /history
+CLIENTE = "solo-render-nuvem"                # o client_id do pedido: o ComfyUI manda o progresso só para ele
+PROGRESSO_MUDOU_S, PROGRESSO_IGUAL_S = 3.0, 30.0     # de quanto em quanto tempo o progresso é repassado
 
 
 class ErroExecucao(Exception):
@@ -76,12 +78,23 @@ def _resumo_execucao(status: dict) -> str:
 
 class Rodador:
     def __init__(self, pasta_comfy, url: str = "http://127.0.0.1:8188", sage: bool = True, pedir=None,
-                 dormir=time.sleep, relogio=time.monotonic):
+                 dormir=time.sleep, relogio=time.monotonic, ouvir=None):
         self.pasta = Path(pasta_comfy)
         self.url = url.rstrip("/")
         self.sage = sage
         self._pedir = pedir or self._http
         self.dormir, self.relogio = dormir, relogio
+        # quem acompanha o progresso: (workflow, prompt_id) → (acompanhamento, ouvinte). Com o `pedir` trocado (os
+        # testes), não há ComfyUI de verdade para escutar.
+        self._ouvir = ouvir if ouvir is not None else (self._escutar_ws if pedir is None else None)
+
+    def _escutar_ws(self, workflow: dict, prompt_id: str):
+        """Escuta o websocket do ComfyUI do contêiner. É só leitura do que ele já informa: nada roda a mais na GPU."""
+        import progresso_comfy
+        acomp = progresso_comfy.Acompanhamento(workflow, prompt_id)
+        ouvinte = progresso_comfy.Ouvinte(self.url, CLIENTE, acomp.receber)
+        ouvinte.start()
+        return acomp, ouvinte
 
     # (status, json|bytes). Falha de rede vira status 0.
     def _http(self, metodo: str, rota: str, corpo=None, cru: bool = False):
@@ -121,8 +134,10 @@ class Rodador:
             return {}
         return {p: (p.stat().st_mtime_ns, p.stat().st_size) for p in saida.rglob("*") if p.is_file()}
 
-    def rodar(self, workflow: dict, entradas: dict = None, limite_s: float = 3600, ao_estado=None) -> dict:
-        """{"arquivos": [{"nome", "no", "chave", "bytes"}], "outputs": {...}, "segundos": n, "avisos": [...]}."""
+    def rodar(self, workflow: dict, entradas: dict = None, limite_s: float = 3600, ao_estado=None,
+              ao_progresso=None) -> dict:
+        """{"arquivos": [{"nome", "no", "chave", "bytes"}], "outputs": {...}, "segundos": n, "avisos": [...]}.
+        `ao_progresso(resumo)` recebe onde o pedido está (pedaço e passo), no máximo a cada poucos segundos."""
         if not isinstance(workflow, dict) or not workflow:
             raise ErroExecucao("o workflow veio vazio")
         avisos, gravados = [], []
@@ -130,6 +145,8 @@ class Rodador:
             avisos.append("SageAttention indisponível na nuvem: usei sdpa no lugar de sageattn")
         antes = self._foto_da_saida()
         inicio = self.relogio()
+        acomp = ouvinte = None
+        contado = [None, inicio]             # o último progresso repassado e quando
         try:
             for nome, conteudo in (entradas or {}).items():
                 alvo = caminho_seguro(self.pasta, nome)
@@ -138,7 +155,7 @@ class Rodador:
                 gravados.append(alvo)
             # uma entrada posta em output/ (o latente anterior) não é saída deste pedido, a não ser que o workflow a reescreva
             entregues = {p: (p.stat().st_mtime_ns, p.stat().st_size) for p in gravados}
-            st, resp = self._pedir("POST", "/prompt", {"prompt": workflow, "client_id": "solo-render-nuvem"})
+            st, resp = self._pedir("POST", "/prompt", {"prompt": workflow, "client_id": CLIENTE})
             if st != 200 or resp.get("node_errors"):
                 raise ErroExecucao("o ComfyUI recusou o workflow: " + _resumo_validacao(resp))
             prompt_id = resp.get("prompt_id")
@@ -146,6 +163,11 @@ class Rodador:
                 raise ErroExecucao("o ComfyUI não devolveu o prompt_id")
             if ao_estado:
                 ao_estado("rodando")
+            if ao_progresso and self._ouvir:
+                try:
+                    acomp, ouvinte = self._ouvir(workflow, prompt_id)
+                except Exception:  # noqa: BLE001 — o progresso nunca derruba o pedido
+                    acomp = ouvinte = None
             while True:
                 st, hist = self._pedir("GET", f"/history/{prompt_id}")
                 item = hist.get(prompt_id) if st == 200 and isinstance(hist, dict) else None
@@ -157,13 +179,34 @@ class Rodador:
                 if self.relogio() - inicio > limite_s:
                     self._pedir("POST", "/interrupt", {})
                     raise ErroExecucao(f"tempo esgotado ({int(limite_s)} s) esperando o ComfyUI da nuvem")
+                if acomp:
+                    self._repassar(acomp, ao_progresso, contado)
                 self.dormir(1.0)
             arquivos = self._colher(item.get("outputs") or {}, {**antes, **entregues})
             return {"arquivos": arquivos, "outputs": item.get("outputs") or {},
                     "segundos": round(self.relogio() - inicio, 1), "avisos": avisos}
         finally:
+            if ouvinte:
+                try:
+                    ouvinte.parar()
+                except Exception:  # noqa: BLE001
+                    pass
             self._limpar(gravados, antes)
             self._esvaziar()
+
+    def _repassar(self, acomp, ao_progresso, contado: list) -> None:
+        """Repassa o progresso quando ele mudou (a cada 3 s, no máximo) ou, parado, a cada 30 s (o silêncio conta)."""
+        try:
+            resumo = acomp.resumo()
+            if not resumo:
+                return
+            chave, agora = (resumo["etapa"], resumo["pedaco"], resumo["passo"]), self.relogio()
+            parado = agora - contado[1]
+            if (chave != contado[0] and parado >= PROGRESSO_MUDOU_S) or parado >= PROGRESSO_IGUAL_S or contado[0] is None:
+                contado[0], contado[1] = chave, agora
+                ao_progresso(resumo)
+        except Exception:  # noqa: BLE001 — o progresso nunca derruba o pedido
+            pass
 
     def _esvaziar(self) -> None:
         """Ao fim do pedido, o ComfyUI solta os modelos e o cache de execução: o pedido seguinte começa do zero, sem

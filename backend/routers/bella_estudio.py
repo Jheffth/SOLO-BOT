@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session
 import config
 from canais import midia
 from database import Conta, RenderPedido, get_db
-from nucleo import acoes_render, fila_render
+from nucleo import acoes_render, fila_render, progresso_render
 from routers.atalho import _sem_marcacao
 from routers.bella import _autenticar
 
@@ -130,8 +130,12 @@ def _na_fila(db: Session, conta: Conta, p: RenderPedido) -> dict:
     item["estimado_s"] = total
     # o PC e a nuvem rodam ao mesmo tempo; `espera` é o pedido do outro destino de cujo resultado este parte (ou None)
     item["espera"] = fila_render.espera_por(db, p)
-    item["restante_s"] = (None if total is None else
-                          max(1, round(total * (100 - (p.progresso or 0)) / 100)) if p.status == "rodando" else total)
+    item["restante_s"] = total
+    # rodando: o andamento real (pedaço, passo, o que falta pela velocidade do pedido), ou a estimativa pelo tempo
+    andamento = progresso_render.situacao(p, total)
+    if andamento:
+        item["andamento"] = andamento
+        item["progresso"], item["restante_s"] = andamento["porcento"], andamento["restante_s"]
     return item
 
 
@@ -395,8 +399,11 @@ class Refazer(BaseModel):
 def refazer(p: Refazer, conta: Conta = Depends(admin_do_app), db: Session = Depends(get_db)):
     """O mesmo que `/render local N` (ou `nuvem N`): o pedido da fila, ou que deu erro, vai para o outro executor.
     Um Dançar com Animate 2 só roda na nuvem: `local` é recusado com a explicação, e `animate1: true` o refaz no PC
-    como um Dançar comum (Animate 1), com a mesma foto e o mesmo vídeo."""
+    como um Dançar comum (Animate 1), com a mesma foto e o mesmo vídeo.
+    Um pedido "rodando" sem notícia há mais de 15 min (o aviso "parado" do andamento) também pode ser refeito: ele
+    volta para a fila antes."""
     _limitar(conta)
+    progresso_render.soltar_parado(db, conta, p.id)
     aviso = (fila_render.refazer_com_animate1(db, conta, str(p.id)) if p.animate1 and p.destino == "local"
              else fila_render.mudar_destino(db, conta, p.destino, str(p.id)))
     alvo = db.get(RenderPedido, p.id)

@@ -9,7 +9,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PYTHONUTF8=1
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
 RUN pip install --no-cache-dir av==19.0.2 numpy==2.5.4 pillow==13.0.0
 WORKDIR /app/solo_render
-COPY tools/solo_render/agente.py tools/solo_render/comfy_cliente.py tools/solo_render/executor_modal.py tools/solo_render/contas_nuvem.py tools/solo_render/video_util.py ./
+COPY tools/solo_render/agente.py tools/solo_render/comfy_cliente.py tools/solo_render/progresso_comfy.py tools/solo_render/executor_modal.py tools/solo_render/contas_nuvem.py tools/solo_render/video_util.py ./
 COPY tools/solo_render/workflows ./workflows
 RUN useradd -m solo && mkdir -p /dados && chown -R solo /dados /app
 USER solo

@@ -30,6 +30,22 @@ SEM_CREDITO = ("Se o crédito do mês da Modal acabou, a nuvem só volta no mês
                "gasto no painel da Modal).")
 
 
+def _progresso_de_agora(prog, agora=None):
+    """O progresso que o executor guardou na nuvem, com os tempos trazidos para agora: ele foi gravado há alguns
+    segundos (`em`), e o silêncio da GPU continua contando desde então."""
+    if not isinstance(prog, dict) or not prog.get("etapa"):
+        return None
+    try:
+        atraso = max(0.0, (time.time() if agora is None else agora) - float(prog.get("em") or 0)) if prog.get("em") else 0.0
+    except (TypeError, ValueError):
+        atraso = 0.0
+    saida = dict(prog)
+    for campo in ("decorrido_s", "geracao_s", "sem_sinal_s"):
+        if isinstance(saida.get(campo), (int, float)):
+            saida[campo] = round(saida[campo] + atraso, 1)
+    return saida
+
+
 class ExecutorModal:
     destino = "nuvem"
     nome = "modal"
@@ -43,6 +59,7 @@ class ExecutorModal:
         self._pedir = pedir or self._http
         self._entradas, self._arquivos, self._tarefa = {}, {}, None
         self.ultimos_tempos, self.ultimos_avisos = {}, []
+        self.ultimo_progresso = None         # o progresso que a nuvem devolveu na última consulta (ou None)
         self.limite_s = None                 # o agente grava aqui o limite do manifesto antes de enfileirar
         # True (o agente): a tarefa pronta fica na nuvem até `liberar()`; False (os testes avulsos): some ao baixar
         self.manter_ate_liberar = manter_ate_liberar
@@ -126,11 +143,13 @@ class ExecutorModal:
         inicio = relogio()
         limite = float(limite_s) + self.folga_arranque_s        # a nuvem ainda precisa ligar a GPU e subir o ComfyUI
         falhas = 0
+        self.ultimo_progresso = None
         while True:
             st, resp = self._pedir("GET", f"/tarefas/{tarefa}")
             if st == 200 and isinstance(resp, dict):
                 falhas = 0
                 estado = resp.get("estado")
+                self.ultimo_progresso = _progresso_de_agora(resp.get("progresso"))
                 if estado == "erro":
                     self._apagar(tarefa)
                     raise ErroComfy(f"erro na nuvem: {resp.get('erro') or 'sem descrição'}")

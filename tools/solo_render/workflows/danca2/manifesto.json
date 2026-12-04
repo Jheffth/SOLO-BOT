@@ -6,6 +6,8 @@
   "origem": "template oficial video_wan_animate2.json do ComfyUI 0.46.0 (versão base, com o loop automático), modelo bf16, 720x1280",
   "so_nuvem": true,
   "tempo_estimado_s": 500,
+  "tempo_por_segundo_video_s": 90,
+  "progresso": {"quadros_por_pedaco": 81, "sobreposicao": 1},
   "limite_s": 5400,
   "acertar_cor": false,
   "campos": [

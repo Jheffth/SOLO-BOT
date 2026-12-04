@@ -53,6 +53,7 @@ def criar_api(*, chave: str, enfileirar, estado, pasta_saidas, consultar=None, c
     def _apagar(tid: str) -> None:
         estado.pop(f"t:{tid}", None)
         estado.pop(f"c:{tid}", None)
+        estado.pop(f"p:{tid}", None)
         pasta = pasta_saidas / tid
         if pasta.is_dir():
             shutil.rmtree(pasta, ignore_errors=True)
@@ -120,6 +121,10 @@ def criar_api(*, chave: str, enfileirar, estado, pasta_saidas, consultar=None, c
                     estado.put(f"t:{tid}", reg)
         saida = {"id": tid, "estado": reg.get("estado"), "tempos": reg.get("tempos") or {},
                  "avisos": reg.get("avisos") or []}
+        if reg.get("estado") == "rodando":       # onde o pedido está (pedaço e passo), se o executor já contou
+            progresso = estado.get(f"p:{tid}", None)
+            if progresso:
+                saida["progresso"] = progresso
         if reg.get("estado") == "pronto":
             saida["arquivos"] = reg.get("arquivos") or []
             saida["outputs"] = reg.get("outputs") or {}

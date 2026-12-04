@@ -150,12 +150,21 @@ async def guardar_latente(pedido_id: int, request: Request, db: Session = Depend
 
 class Progresso(BaseModel):
     progresso: int = Field(default=0, ge=0, le=100)
+    # o progresso real, do websocket do ComfyUI (opcional: o agente antigo manda só a porcentagem)
+    etapa: Optional[str] = Field(default=None, max_length=20)      # preparando | gerando | finalizando | emendando | enviando
+    pedaco: Optional[int] = Field(default=None, ge=0, le=100000)    # a volta do laço em curso (1 = a primeira)
+    pedacos: Optional[int] = Field(default=None, ge=0, le=100000)
+    passo: Optional[int] = Field(default=None, ge=0, le=100000)     # o passo do amostrador
+    passos: Optional[int] = Field(default=None, ge=0, le=100000)
+    decorrido_s: Optional[float] = Field(default=None, ge=0)
+    restante_s: Optional[float] = Field(default=None, ge=0)         # pela velocidade real do pedido
+    sem_sinal_s: Optional[float] = Field(default=None, ge=0)        # há quanto tempo o ComfyUI não manda nada
 
 
 @router.post("/{pedido_id}/progresso", dependencies=[Depends(_agente)])
 def progresso(pedido_id: int, corpo: Progresso, db: Session = Depends(get_db)):
     try:
-        p = fila_render.progresso(db, pedido_id, corpo.progresso)
+        p = fila_render.progresso(db, pedido_id, corpo.progresso, corpo.model_dump(exclude={"progresso"}, exclude_none=True))
     except fila_render.ErroRender as e:
         raise _conflito(e)
     admin_nuvem.sinal(fila_render._destino(p))          # gerando: o agente não pede outro, mas está vivo
