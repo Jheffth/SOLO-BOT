@@ -1,8 +1,8 @@
-/* Solo Camarim — importar mídia de fora para a Galeria (arquivos do Higgsfield, do celular, do Instagram…).
+/* Solo Camarim — importar mídia de fora para a Galeria (arquivos do Higgsfield, do celular, do Instagram, do TikTok…).
    O C# copia o original para Imagens\Solo Camarim\Importados; aqui só se pedem as ações e se desenham os cartões,
    que entram na mesma grade da Galeria e no topo dos Resultados do Estúdio (sem página nem aba nova).
 
-   tela → C#  {acao: "importar_listar" | "importar_escolher" | "importar_soltar" | "importar_instagram" (link)
+   tela → C#  {acao: "importar_listar" | "importar_escolher" | "importar_soltar" | "importar_link" (link do Instagram ou do TikTok)
                      | "importar_pasta" (nome) | "importar_base" (nome) | "importar_criar" (nome)}
    C# → tela  {tipo: "importados" (itens, novo) | "importando" (ativo, quantos)} */
 (function () {
@@ -54,8 +54,9 @@
   document.querySelectorAll(".imp-insta").forEach(f => f.onsubmit = e => {
     e.preventDefault();
     const campo = f.querySelector(".imp-link"), link = campo.value.trim();
-    if (!/^https:\/\/(www\.)?(instagram\.com|instagr\.am)\/.+/i.test(link)) { campo.focus(); return C.toast("Cole um link do Instagram (https://www.instagram.com/…).", true); }
-    campo.value = ""; C.enviar("importar_instagram", { link: link });
+    // Instagram abre o saveclip.app; TikTok (inclusive o link curto vm./vt.) abre o snaptik.fi
+    if (!/^https:\/\/((www\.)?instagram\.com|instagr\.am|((www|m|vm|vt)\.)?tiktok\.com)\/.+/i.test(link)) { campo.focus(); return C.toast("Cole um link do Instagram ou do TikTok.", true); }
+    campo.value = ""; C.enviar("importar_link", { link: link });
   });
   C.aoTrocar(nome => { if (nome === "estudio" || nome === "galeria") C.enviar("importar_listar"); });
   if (C.pagina() === "estudio" || C.pagina() === "galeria") C.enviar("importar_listar");

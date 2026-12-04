@@ -70,7 +70,7 @@ namespace Bella {
             Check(RegrasEstudio.Intervalo(true,true)==1 && RegrasEstudio.Intervalo(true,false)>1,"4 s so com pedido aberto");
             Check(RegrasEstudio.Intervalo(false,true)>RegrasEstudio.Intervalo(true,true) && RegrasEstudio.Intervalo(false,false)>RegrasEstudio.Intervalo(false,true),"segundo plano consulta mais devagar");
 
-            // ── Importar midia de fora: nome seguro, tipo conferido, copia sem sobrescrever, link so do Instagram ──
+            // ── Importar midia de fora: nome seguro, tipo conferido, copia sem sobrescrever, link so do Instagram ou do TikTok ──
             var quando=new DateTime(2026,12,2,10,15,0);
             Check(Importados.NomeSeguro(@"C:\x\Férias na Praia (1).MP4",quando)=="20261202-101500-ferias-na-praia-1.mp4","nome seguro para a pasta e a URL");
             Check(Importados.NomeSeguro("../../segredo.exe",quando)==null && Importados.NomeSeguro("???.png",quando)=="20261202-101500.png","so foto e video; nome sem letras vira so a data");
@@ -79,6 +79,21 @@ namespace Bella {
             Check(Importados.LinkInstagram(" https://www.instagram.com/reel/Cabc123/?igsh=x ",out link) && link.Host=="www.instagram.com","link do Instagram aceito");
             foreach(string ruim in new[] { "http://www.instagram.com/reel/a/","https://instagram.com.evil.example/reel/a/","https://example.com/?u=instagram.com","https://user@instagram.com/reel/a/","instagram.com/reel/a","https://www.instagram.com/","" })
                 Check(!Importados.LinkInstagram(ruim,out link),"link recusado: "+ruim);
+            // TikTok: o vídeo, o link de celular e os links curtos de compartilhar; nada fora do domínio dele
+            foreach(string bom in new[] { "https://www.tiktok.com/@usuario/video/1234567890","https://vm.tiktok.com/ZMabc123/","https://m.tiktok.com/v/123.html","https://vt.tiktok.com/ZSabc/"," https://tiktok.com/@a/video/1 " })
+                Check(Importados.LinkTikTok(bom,out link) && link.Host.EndsWith("tiktok.com"),"link do TikTok aceito: "+bom);
+            foreach(string ruim in new[] { "http://www.tiktok.com/@usuario/video/1","https://tiktok.com.golpe.com/@a/video/1","https://usuario@tiktok.com/@a/video/1","javascript:alert(1)","","https://www.tiktok.com/","https://www.tiktok.com","https://example.com/?u=tiktok.com","www.tiktok.com/@a/video/1" })
+                Check(!Importados.LinkTikTok(ruim,out link),"link do TikTok recusado: "+ruim);
+            Check(Importados.QualSite("https://www.instagram.com/reel/Cabc123/")=="instagram" && Importados.QualSite("https://vm.tiktok.com/ZMabc123/")=="tiktok","QualSite separa Instagram e TikTok");
+            Check(Importados.QualSite("https://www.youtube.com/watch?v=x")==null && Importados.QualSite("http://www.tiktok.com/@a/video/1")==null && Importados.QualSite(null)==null,"QualSite recusa os outros");
+            Check(SiteDeImportar.De("instagram").Inicio=="https://saveclip.app/" && SiteDeImportar.De("tiktok").Inicio=="https://snaptik.fi/pt" && SiteDeImportar.De("x")==null,"cada rede abre o seu site");
+            Check(SiteDeImportar.TikTok.Titulo=="Solo Camarim · baixar do TikTok (snaptik.fi)" && SiteDeImportar.Instagram.Titulo=="Solo Camarim · baixar do Instagram (saveclip.app)","titulo de cada janela");
+            // o que o snaptik entrega: vídeo e foto entram com a marca "tiktok" no nome (o Dançar reconhece por ela); MP3 não entra
+            Check(SiteDeImportar.TikTok.NomeDoDownload("SnapTik.App_7123.mp4","video/mp4")=="tiktok-SnapTik.App_7123.mp4","download do TikTok leva a marca");
+            Check(SiteDeImportar.TikTok.NomeDoDownload("tiktok_video_7123.mp4",null)=="tiktok_video_7123.mp4","marca nao se repete");
+            Check(SiteDeImportar.TikTok.NomeDoDownload("download","video/mp4")=="tiktok-download.mp4" && SiteDeImportar.TikTok.NomeDoDownload("capa","image/jpeg")=="tiktok-capa.jpg","sem extensao, vale o tipo do arquivo");
+            Check(Importados.Tipo(SiteDeImportar.TikTok.NomeDoDownload("SnapTik.App_7123.mp3","audio/mpeg"))==null && Importados.Tipo(SiteDeImportar.TikTok.NomeDoDownload("audio","audio/mpeg"))==null,"MP3 do snaptik recusado");
+            Check(SiteDeImportar.Instagram.NomeDoDownload("SaveClip.App_reel.mp4","video/mp4")=="SaveClip.App_reel.mp4","nome do Instagram fica como veio");
             var pastaImportar=Path.Combine(raiz,"self-test-importar");
             try {
                 if(Directory.Exists(pastaImportar)) Directory.Delete(pastaImportar,true);

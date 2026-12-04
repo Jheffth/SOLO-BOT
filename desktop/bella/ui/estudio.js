@@ -401,8 +401,8 @@
   // ── O modal do Dançar: a foto de quem dança, o vídeo do movimento e o Gerar ──
   const danca = (() => {
     let acao = null, enviando = false, mexeu = false, esperaDoPc = null, conhecidos = new Set(), dur = 0, somLigado = false;
-    let trazidos = new Set();          // vídeos que entraram pelo próprio modal (Do PC, arrastar): aparecem junto dos do Instagram
-    const doInstagram = i => /saveclip/i.test(i.nome);      // o que o saveclip.app entregou (é assim que o importar os nomeia)
+    let trazidos = new Set();          // vídeos que entraram pelo próprio modal (Do PC, arrastar): aparecem junto dos do Instagram e do TikTok
+    const doLink = i => /saveclip|tiktok/i.test(i.nome);      // o que o saveclip.app ou o snaptik.fi entregou (é assim que o importar os nomeia)
     const modal = $("danca-modal"), video = $("danca-video"), selFoto = $("danca-foto-origem"), selVideo = $("danca-video-origem");
     const caixaDoModal = modal.querySelector(".danca-caixa");
     const relogio = s => { s = Math.max(0, s); const m = Math.floor(s / 60); return m + ":" + String(Math.floor(s - m * 60)).padStart(2, "0"); };
@@ -501,8 +501,8 @@
     }
     function videos() {
       const lista = [];
-      // só os que vieram do Instagram (é de lá que vem o movimento), mais o que foi trazido agora pelo próprio modal
-      importados().filter(i => i.tipo === "video" && /\.mp4$/i.test(i.nome) && (doInstagram(i) || trazidos.has(i.nome))).slice(0, 60)
+      // só os que vieram do Instagram ou do TikTok (é de lá que vem o movimento), mais o que foi trazido agora pelo próprio modal
+      importados().filter(i => i.tipo === "video" && /\.mp4$/i.test(i.nome) && (doLink(i) || trazidos.has(i.nome))).slice(0, 60)
         .forEach(i => lista.push(["importado:" + i.nome, i.nome, i.url, i.quando || ""]));
       return lista;
     }
@@ -518,7 +518,7 @@
       const caixa = $("danca-video-tira"), chave = JSON.stringify(lista.map(x => x[0]));
       if (caixa.dataset.chave !== chave) {
         caixa.dataset.chave = chave; caixa.replaceChildren();
-        if (!lista.length) caixa.appendChild(el("p", "danca-tira-vazia", "Nenhum vídeo do Instagram ainda. Cole um link abaixo ou use o botão Do PC."));
+        if (!lista.length) caixa.appendChild(el("p", "danca-tira-vazia", "Nenhum vídeo do Instagram ou do TikTok ainda. Cole um link abaixo ou use o botão Do PC."));
         lista.forEach(x => {
           const b = el("button", "danca-mini"); b.type = "button"; b.dataset.valor = x[0]; b.title = x[1]; b.setAttribute("role", "option");
           const v = el("video"); v.muted = true; v.preload = "metadata"; v.playsInline = true; v.src = x[2] + "#t=0.5"; b.appendChild(v);

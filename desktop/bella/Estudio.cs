@@ -285,7 +285,7 @@ namespace Bella {
         int[] corrente=new int[0];
         string historia="";                                   // os títulos da corrente do vídeo base, na ordem (a cena até aqui)
         int ultimoParaOEditor;
-        JanelaSaveclip saveclip;
+        JanelaImportarSite janelaImportar;
         readonly System.Windows.Forms.Timer relogio=new System.Windows.Forms.Timer { Interval=4000 };
         readonly System.Windows.Forms.Timer relogioVoz=new System.Windows.Forms.Timer { Interval=120 };
         readonly HashSet<int> abertos=new HashSet<int>();
@@ -386,7 +386,7 @@ namespace Bella {
                     case "importar_listar": await PostarImportados(null); break;
                     case "importar_escolher": await ImportarArquivos(); break;
                     case "importar_soltar": await ImportarCaminhos(Em(d,"_arquivos") as string[]); break;
-                    case "importar_instagram": AbrirSaveclip(Vista.Texto(d,"link")); break;
+                    case "importar_link": case "importar_instagram": AbrirSiteDeImportar(Vista.Texto(d,"link")); break;
                     case "importar_pasta": Process.Start("explorer.exe","/select,\""+importados.Caminho(Vista.Texto(d,"nome"))+"\""); break;
                     case "importar_base": await ImportadoComoBase(Vista.Texto(d,"nome")); break;
                     case "importar_criar": await CriarArquivo(importados.Caminho(Vista.Texto(d,"nome"))); break;
@@ -1118,17 +1118,19 @@ namespace Bella {
             if(erros.Count>0) tela.Postar(new {tipo="toast",texto=erros[0]+(erros.Count>1 ? " (e mais "+(erros.Count-1)+")" : ""),erro=true});
             await PostarImportados(ultimo);
         }
-        void AbrirSaveclip(string texto) {
-            Uri link;
-            if(!Importados.LinkInstagram(texto,out link)) throw new InvalidOperationException("Cole um link do Instagram (https://www.instagram.com/…).");
-            try { Clipboard.SetText(link.AbsoluteUri); } catch { }
-            if(saveclip!=null && !saveclip.IsDisposed) saveclip.Close();
-            saveclip=new JanelaSaveclip(importados,link.AbsoluteUri,nome=> {
+        // Link do Instagram → saveclip.app; link do TikTok → snaptik.fi. O "importar_instagram" antigo cai aqui também.
+        void AbrirSiteDeImportar(string texto) {
+            var site=SiteDeImportar.De(Importados.QualSite(texto));
+            if(site==null) throw new InvalidOperationException("Cole um link do Instagram ou do TikTok.");
+            string link=new Uri(texto.Trim()).AbsoluteUri;
+            try { Clipboard.SetText(link); } catch { }
+            if(janelaImportar!=null && !janelaImportar.IsDisposed) janelaImportar.Close();
+            janelaImportar=new JanelaImportarSite(site,importados,link,nome=> {
                 if(encerrado) return;
-                tela.Postar(new {tipo="toast",texto="Importado do Instagram para a Galeria.",erro=false});
+                tela.Postar(new {tipo="toast",texto="Importado do "+site.Rede+" para a Galeria.",erro=false});
                 var _=PostarImportados(nome);
             });
-            saveclip.Show(dono);
+            janelaImportar.Show(dono);
         }
         async Task ImportadoComoBase(string nome) {
             string caminho=importados.Caminho(nome);
@@ -1250,7 +1252,7 @@ namespace Bella {
             encerrado=true; relogio.Stop(); relogio.Dispose(); relogioVoz.Stop(); relogioVoz.Dispose();
             var antigo=gravador; gravador=null;
             if(antigo!=null) try { antigo.Dispose(); } catch { }
-            if(saveclip!=null && !saveclip.IsDisposed) try { saveclip.Close(); } catch { }
+            if(janelaImportar!=null && !janelaImportar.IsDisposed) try { janelaImportar.Close(); } catch { }
             Ffmpeg.Encerrar();
         }
     }

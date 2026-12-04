@@ -88,9 +88,9 @@ fora (pede confirmação se algo já foi escolhido). A janela se move arrastando
   **todas as fotos da galeria dela** no Solo Models (de todos os níveis, com o nível escrito nas que passam do
   normal; os vídeos dela não entram): clicar numa escolhe quem dança, e de início vale a capa. Corpo inteiro, rosto e mãos bem visíveis. A foto escolhida vale **só para aquela dança**: a foto base e o
   vídeo base do Estúdio não mudam. Sem trocar a foto, vale a foto base e a dancinha vira o vídeo base, como no chat.
-- **Movimento (vídeo):** os vídeos importados do Instagram aparecem em miniaturas (clicar escolhe); também dá para
-  trazer um do PC (botão ou arrastar e soltar) ou colar um link do Instagram. Os outros importados e os vídeos gerados
-  não entram na lista.
+- **Movimento (vídeo):** os vídeos importados do Instagram e do TikTok aparecem em miniaturas (clicar escolhe); também
+  dá para trazer um do PC (botão ou arrastar e soltar) ou colar um link do Instagram ou do TikTok. Os outros importados
+  e os vídeos gerados não entram na lista.
   A prévia toca sem som (o botão no canto liga o som) e mostra a duração. O que vem do PC ou do link entra antes nos
   Importados e é escolhido sozinho.
 - **Trecho do vídeo:** dois controles, início e fim, escolhem o pedaço que será usado (por exemplo, só os primeiros
@@ -141,9 +141,23 @@ Telegram e no WhatsApp continua igual.
   Higgsfield, do celular etc.) para `%USERPROFILE%\Pictures\Solo Camarim\Importados` e o mostra na Galeria e no topo
   dos Resultados, com o selo IMPORTADO. Dali dá para **Usar como base** (foto, ou vídeo `.mp4` de até 50 MB),
   **Modificar no Criar** (foto) e **Editar** (vídeo `.mp4`). Nada sobe ao servidor até você pedir.
-- **Colar link do Instagram:** abre o saveclip.app numa janela do Camarim (perfil separado do aplicativo). O link vai
-  para a área de transferência; você baixa no site como sempre, e o que chegar de foto ou vídeo entra sozinho na
-  Galeria. O Camarim não lê o Instagram: só recebe o arquivo que o site entrega.
+- **Colar link do Instagram ou do TikTok** (o mesmo campo no Estúdio, no Dançar e nos Importados da Galeria; o
+  Camarim escolhe o site pelo domínio do link):
+  - **Instagram** (`instagram.com`, `instagr.am`) abre o **saveclip.app**;
+  - **TikTok** (`tiktok.com`, `www.`, `m.` e os links curtos de compartilhar `vm.tiktok.com` e `vt.tiktok.com`) abre o
+    **snaptik.fi** (`https://snaptik.fi/pt`).
+
+  A janela é do Camarim, com perfil separado do aplicativo (DevTools, senhas, preenchimento automático e permissões
+  desligados; só https). O link vai para a área de
+  transferência e o Camarim preenche o campo do site com ele; você baixa no site como sempre, e o que chegar de foto ou
+  vídeo entra sozinho nos Importados, com a mesma conferência de tipo e tamanho dos outros. O que o site abriria em
+  outra aba abre na mesma janela, menos o anúncio que o snaptik abre junto com o download no mesmo clique: a janela
+  nova espera um instante e é descartada se a própria página já foi para o download. Se um anúncio tomar a janela,
+  **Alt + ←** volta ao site, e o campo é preenchido de novo com o link. O snaptik oferece vários
+  botões: use **sem marca d'água** (ou HD); o **MP3** é recusado (o rodapé da janela avisa). O que vem do snaptik leva
+  `tiktok` no nome, e é assim que o Dançar o reconhece como vídeo de movimento, como faz com o `saveclip` do
+  Instagram. O Camarim não lê nem raspa o Instagram nem o TikTok: só abre o site e recebe o arquivo que ele entrega.
+  Nada sobe ao servidor na importação.
 
 ### Editor de vídeo (linha do tempo livre)
 

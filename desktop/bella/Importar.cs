@@ -14,8 +14,9 @@ namespace Bella {
     // IMPORTAR MÍDIA DE FORA para a Galeria do Camarim (arquivos do Higgsfield, do celular, do Instagram…).
     // O original é COPIADO para Imagens\Solo Camarim\Importados e aparece na Galeria, pronto para "usar como base".
     // Tudo local: nada sobe ao servidor até a pessoa pedir (usar como base, levar para o Criar).
-    // Instagram: o Camarim só abre https://saveclip.app numa janela interna; quem baixa é a pessoa, no site.
-    // O Camarim não lê nem raspa o Instagram: ele só recebe o arquivo que o site entrega e o importa.
+    // Instagram e TikTok: o Camarim só abre https://saveclip.app (Instagram) ou https://snaptik.fi (TikTok) numa janela
+    // interna e preenche o campo do site com o link; quem baixa é a pessoa, no site.
+    // O Camarim não lê nem raspa o Instagram nem o TikTok: ele só recebe o arquivo que o site entrega e o importa.
 
     public sealed class ItemImportado {
         public string nome { get; set; }
@@ -116,26 +117,80 @@ namespace Bella {
             if(u.AbsolutePath.Length<3) return false;
             link=u; return true;
         }
+        /// <summary>O texto colado é um link do TikTok (vídeo, inclusive o link curto de compartilhamento vm./vt.)? Só https e só o domínio do TikTok.</summary>
+        public static bool LinkTikTok(string texto,out Uri link) {
+            link=null;
+            Uri u;
+            if(!Uri.TryCreate((texto ?? "").Trim(),UriKind.Absolute,out u) || u.Scheme!="https" || !String.IsNullOrEmpty(u.UserInfo)) return false;
+            string host=u.Host.ToLowerInvariant();
+            if(host!="tiktok.com" && host!="www.tiktok.com" && host!="m.tiktok.com" && host!="vm.tiktok.com" && host!="vt.tiktok.com") return false;
+            if(u.AbsolutePath.Length<3) return false;
+            link=u; return true;
+        }
+        /// <summary>De que site é o link colado: "instagram", "tiktok" ou null (nenhum dos dois).</summary>
+        public static string QualSite(string texto) {
+            Uri link;
+            if(LinkInstagram(texto,out link)) return "instagram";
+            if(LinkTikTok(texto,out link)) return "tiktok";
+            return null;
+        }
     }
 
-    /// <summary>A janela interna do saveclip.app. A pessoa baixa como já faz; o que chegar de foto ou vídeo vai para os Importados.</summary>
-    sealed class JanelaSaveclip : Form {
-        const string Saveclip="https://saveclip.app/";
+    /// <summary>Um site de terceiros que baixa a mídia de uma rede social: onde abre, o título da janela e o rodapé.</summary>
+    sealed class SiteDeImportar {
+        public string Chave, Nome, Inicio, Origem, Titulo, Rodape, Rede, Marca;
+        public static readonly SiteDeImportar Instagram=new SiteDeImportar {
+            Chave="instagram", Nome="saveclip.app", Rede="Instagram", Inicio="https://saveclip.app/", Origem="https://saveclip.app/",
+            Titulo="Solo Camarim · baixar do Instagram (saveclip.app)",
+            Rodape="O link já está copiado: cole (Ctrl + V) no campo do site e baixe como sempre. O que você baixar aqui entra sozinho na Galeria."
+        };
+        public static readonly SiteDeImportar TikTok=new SiteDeImportar {
+            Chave="tiktok", Nome="snaptik.fi", Rede="TikTok", Inicio="https://snaptik.fi/pt", Origem="https://snaptik.fi/", Marca="tiktok",
+            Titulo="Solo Camarim · baixar do TikTok (snaptik.fi)",
+            Rodape="O link já está copiado: cole (Ctrl + V) no campo do site e baixe o vídeo (sem marca d'água). O que você baixar aqui entra sozinho na Galeria; MP3 não entra."
+        };
+        public static SiteDeImportar De(string chave) { return chave=="instagram" ? Instagram : chave=="tiktok" ? TikTok : null; }
+        /// <summary>O nome com que o download entra nos Importados: com a marca da rede (o Dançar reconhece por ela), e com a
+        /// extensão que o tipo do arquivo diz quando o site não manda nenhuma conhecida.</summary>
+        public string NomeDoDownload(string sugerido,string mime) {
+            string nome=Path.GetFileName(sugerido ?? "");
+            if(Importados.Tipo(nome)==null) {
+                string ext=null;
+                switch((mime ?? "").Split(';')[0].Trim().ToLowerInvariant()) {
+                    case "video/mp4": ext=".mp4"; break;
+                    case "video/webm": ext=".webm"; break;
+                    case "video/quicktime": ext=".mov"; break;
+                    case "image/jpeg": ext=".jpg"; break;
+                    case "image/png": ext=".png"; break;
+                    case "image/webp": ext=".webp"; break;
+                }
+                if(ext==null) return nome;
+                nome=(nome.Length>0 ? nome : "download")+ext;
+            }
+            if(Marca!=null && nome.IndexOf(Marca,StringComparison.OrdinalIgnoreCase)<0) nome=Marca+"-"+nome;
+            return nome;
+        }
+    }
+
+    /// <summary>A janela interna do site de importar (saveclip.app para o Instagram, snaptik.fi para o TikTok).
+    /// A pessoa baixa como já faz; o que chegar de foto ou vídeo vai para os Importados.</summary>
+    sealed class JanelaImportarSite : Form {
+        readonly SiteDeImportar site;
         readonly WebView2 web=new WebView2();
         readonly Label rodape=new Label();
         readonly Importados importados;
         readonly Action<string> aoImportar;
         readonly string link;
-        bool colou;
+        DateTime acaoDaPagina=DateTime.MinValue;      // a última navegação ou download que a própria página começou
 
-        public JanelaSaveclip(Importados destino,string linkDoInstagram,Action<string> importou) {
-            importados=destino; link=linkDoInstagram; aoImportar=importou;
-            Text="Solo Camarim · baixar do Instagram (saveclip.app)"; BackColor=Visual.Fundo; ForeColor=Color.White;
+        public JanelaImportarSite(SiteDeImportar qual,Importados destino,string linkColado,Action<string> importou) {
+            site=qual; importados=destino; link=linkColado; aoImportar=importou;
+            Text=site.Titulo; BackColor=Visual.Fundo; ForeColor=Color.White;
             AutoScaleMode=AutoScaleMode.None; Size=Visual.Medida(520,760); MinimumSize=Visual.Medida(380,480);
             StartPosition=FormStartPosition.CenterParent; ShowInTaskbar=false; Icon=Visual.Icone(null);
             rodape.Dock=DockStyle.Bottom; rodape.Height=(int)(46*Visual.Escala()); rodape.Padding=new Padding(10,6,10,6);
             rodape.ForeColor=Color.FromArgb(232,194,122); rodape.BackColor=Color.FromArgb(32,29,26);
-            rodape.Text="O link já está copiado: cole (Ctrl + V) no campo do site e baixe como sempre. O que você baixar aqui entra sozinho na Galeria.";
+            rodape.Text=site.Rodape;
             web.Dock=DockStyle.Fill; web.DefaultBackgroundColor=Visual.Fundo;
             Controls.Add(web); Controls.Add(rodape);
             Shown+=async(s,e)=>await Abrir();
@@ -154,30 +209,50 @@ namespace Bella {
                 core.Settings.AreHostObjectsAllowed=false;
                 core.PermissionRequested+=(s,e)=>{ e.State=CoreWebView2PermissionState.Deny; };
                 // Sem janelas soltas: o que o site abriria em outra aba (o link de download, por exemplo) abre aqui mesmo.
-                core.NewWindowRequested+=(s,e)=>{ e.Handled=true; if((e.Uri ?? "").StartsWith("https://",StringComparison.OrdinalIgnoreCase)) core.Navigate(e.Uri); };
-                core.NavigationStarting+=(s,e)=>{ if(!(e.Uri ?? "").StartsWith("https://",StringComparison.OrdinalIgnoreCase) && !(e.Uri ?? "").StartsWith("about:",StringComparison.OrdinalIgnoreCase)) e.Cancel=true; };
+                // Mas o snaptik, num mesmo clique, abre um anúncio em outra aba E leva a própria aba ao download: se o anúncio
+                // viesse para cá, o download se perderia. Por isso a janela nova espera um instante e só abre aqui se, perto
+                // do clique, a página não começou uma navegação nem um download dela mesma (aí a janela nova era o anúncio).
+                core.NewWindowRequested+=async(s,e)=>{
+                    e.Handled=true;
+                    string destino=e.Uri ?? "";
+                    if(!destino.StartsWith("https://",StringComparison.OrdinalIgnoreCase)) return;
+                    var pedido=DateTime.UtcNow;
+                    await Task.Delay(1500);
+                    if(IsDisposed || web.CoreWebView2==null) return;
+                    if(acaoDaPagina>=pedido.AddSeconds(-1)) return;
+                    core.Navigate(destino);
+                };
+                core.NavigationStarting+=(s,e)=>{
+                    if(!(e.Uri ?? "").StartsWith("https://",StringComparison.OrdinalIgnoreCase) && !(e.Uri ?? "").StartsWith("about:",StringComparison.OrdinalIgnoreCase)) { e.Cancel=true; return; }
+                    acaoDaPagina=DateTime.UtcNow;
+                };
                 core.NavigationCompleted+=async(s,e)=>{
-                    if(colou || !(core.Source ?? "").StartsWith(Saveclip,StringComparison.OrdinalIgnoreCase)) return;
-                    colou=true;
-                    // Conveniência: preenche o campo do site com o link (o mesmo que colar). Se o site mudar, é só colar à mão.
-                    string js="(function(v){var c=document.querySelector('input[type=text],input[type=url],input[type=search],input:not([type])');if(!c)return;"
-                        +"var d=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value');d.set.call(c,v);c.dispatchEvent(new Event('input',{bubbles:true}));c.focus();})("
+                    if(!(core.Source ?? "").StartsWith(site.Origem,StringComparison.OrdinalIgnoreCase)) return;
+                    // Conveniência: preenche o campo do site com o link (o mesmo que colar), a cada página do site que carrega
+                    // com o campo vazio (ao voltar com Alt + ←, por exemplo). Se o site mudar, é só colar à mão.
+                    // O campo pode surgir (ou ser liberado) depois do carregamento: tenta de novo por até 6 s.
+                    string js="(function(v){var n=0;(function t(){var c=document.querySelector('input[type=text],input[type=url],input[type=search],input:not([type])');"
+                        +"if(c&&!c.disabled){if(c.value)return;var d=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value');d.set.call(c,v);c.dispatchEvent(new Event('input',{bubbles:true}));c.focus();return;}"
+                        +"if(++n<24)setTimeout(t,250);})();})("
                         +new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(link)+")";
                     try { await core.ExecuteScriptAsync(js); } catch { }
                 };
                 core.DownloadStarting+=(s,e)=>Baixando(e);
-                core.Navigate(Saveclip);
+                core.Navigate(site.Inicio);
             } catch(Exception e) {
-                MessageBox.Show(this,"Não consegui abrir o saveclip.app: "+e.Message,"Solo Camarim",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+                MessageBox.Show(this,"Não consegui abrir o "+site.Nome+": "+e.Message,"Solo Camarim",MessageBoxButtons.OK,MessageBoxIcon.Warning);
                 Close();
             }
         }
         void Baixando(CoreWebView2DownloadStartingEventArgs e) {
-            string sugerido=Path.GetFileName(e.ResultFilePath ?? "");
+            acaoDaPagina=DateTime.UtcNow;
+            string sugerido=Path.GetFileName(e.ResultFilePath ?? ""), nome=sugerido;
             string destino;
             try {
-                if(Importados.Tipo(sugerido)==null) throw new InvalidOperationException("tipo");
-                destino=importados.Reservar(sugerido);
+                // O snaptik oferece vários botões (sem marca d'água, HD, MP3): só foto e vídeo entram.
+                nome=site.NomeDoDownload(sugerido,e.DownloadOperation.MimeType);
+                if(Importados.Tipo(nome)==null) throw new InvalidOperationException("tipo");
+                destino=importados.Reservar(nome);
             } catch {
                 e.Cancel=true; rodape.Text="Só fotos e vídeos são importados. Esse download ("+sugerido+") foi recusado."; return;
             }

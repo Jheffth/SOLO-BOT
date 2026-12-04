@@ -36,5 +36,16 @@ Camarim o executa como um programa separado, sem alterações, e ele pode ser tr
 - LGPL 2.1: https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html
 - H.264 pelo OpenH264 (Cisco, licença BSD de 2 cláusulas): https://github.com/cisco/openh264
 
+## Sites de terceiros abertos numa janela interna
+
+Para importar vídeos e fotos de redes sociais, o Camarim abre sites de terceiros numa janela própria (WebView2 com
+perfil separado em `%LOCALAPPDATA%\Solo\Bella\WebView2-importar`, só https, sem DevTools, senhas, preenchimento automático nem
+permissões). O Camarim não inclui nem redistribui código desses sites, não lê nem raspa as redes sociais: só abre o
+site, preenche o campo dele com o link colado e recebe o arquivo que a pessoa baixar lá. Cada site tem os próprios
+termos de uso, e cabe a quem baixa respeitar os direitos de quem publicou o conteúdo.
+
+- **saveclip.app** (https://saveclip.app/): baixar do Instagram.
+- **snaptik.fi** (https://snaptik.fi/pt): baixar do TikTok.
+
 Windows, WinForms, WinMM, System.Speech e DPAPI são componentes do Windows/.NET
 Framework; não são redistribuídos neste pacote.
