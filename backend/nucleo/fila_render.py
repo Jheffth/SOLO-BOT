@@ -40,6 +40,12 @@ from database import Conta, RenderPedido, SessionLocal
 
 log = logging.getLogger("solobot.render")
 
+# Quantos quadros do trecho anterior o trecho novo carrega presos (o `context_length` do nó MiniMaxH3MotionContext, que
+# só aceita 5, 22, 39 ou 56). Mais quadros = emenda mais suave e mais identidade; menos = mais liberdade para mudar de
+# posição. A parte de um /continuar que muda posição, ato ou câmera usa o valor menor (RENDER.md, "Continuar").
+QUADROS_PRESOS_NORMAL = 22
+QUADROS_PRESOS_MUDANCA = 5
+
 # Categoria do prompt → pasta do workflow em tools/solo_render/workflows/. O /promptroupa veste a foto base
 # (ou a capa da modelo selecionada no Solo Models) pelo workflow de edição.
 WORKFLOWS = {"modelo": "modelo", "roupa": "edicao", "cosplay": "edicao", "realismo": "cena", "criativo": "cena"}
@@ -652,7 +658,9 @@ def concluir(db: Session, pedido_id: int, b64: str, mime: str, seed=None, segund
         _avisar_conta(db, p.conta_id, p.canal, f"👥 A pessoa já está no quadro final. Agora o trecho `#{proximo.id}` "
                       f"com a entrada ({proximo.duracao} s) está na fila.", midia)
     else:
-        _avisar_pronto(db, p, midia)
+        from nucleo import continuar_partes
+        if not continuar_partes.entrega_suspensa(db, p):    # só a última parte de um /continuar em partes vai ao chat
+            _avisar_pronto(db, p, midia)
     return p
 
 
@@ -677,6 +685,8 @@ def falhar(db: Session, pedido_id: int, erro: str, definitivo: bool = False) -> 
         p.status = "erro"
         db.commit()
         _avisar_erro(db, p)
+        from nucleo import continuar_partes
+        continuar_partes.ao_falhar(db, p)        # /continuar em partes: a cadeia para e o que já existe é entregue
     else:
         p.status = "pendente"
         db.commit()
@@ -729,7 +739,12 @@ def _avisar_pronto(db: Session, p: RenderPedido, midia: dict) -> bool:
         texto = (f"🎬 A pessoa entrou no vídeo, agora com {_total(p)} s: *{titulo}*. Siga com `/continuar` ou "
                  "`/estender ...`.")
     elif p.comando in CONTINUACOES:
-        texto = f"🎬 Vídeo continuado, agora com {_total(p)} s: *{titulo}*. Siga com `/continuar` ou `/estender ...`."
+        from nucleo import continuar_partes
+        partes = continuar_partes.parte_de(p)
+        if partes:                               # a última parte entrega o vídeo inteiro: o título é a ideia toda
+            titulo = (continuar_partes.detalhes(p).get("ideia") or titulo)[:160]
+        texto = (f"🎬 Vídeo continuado{f' em {partes[0]} partes' if partes else ''}, agora com {_total(p)} s: *{titulo}*. "
+                 "Siga com `/continuar` ou `/estender ...`.")
     elif p.comando in CENAS:
         texto = (f"📸 Cena pronta: *{titulo}*. A foto já é a capa do prompt no Solo Prompts e a nova foto base "
                  "(`/base voltar` desfaz).")
@@ -896,6 +911,10 @@ def comando(db: Session, conta: Conta, argumento: str = "") -> str:
             return f"O pedido #{p.id} já terminou ({_ROTULOS.get(p.status, p.status)})."
         p.status, p.erro, p.reservado_ate = "cancelado", "cancelado pelo Arquiteto", None
         db.commit()
+        from nucleo import continuar_partes
+        juntas = continuar_partes.ao_cancelar(db, p)     # /continuar em partes: as partes abertas saem juntas
+        if juntas:
+            return f"🚫 Pedido #{p.id} cancelado, com mais {juntas} {'parte' if juntas == 1 else 'partes'} da mesma cena."
         return f"🚫 Pedido #{p.id} cancelado. O prompt continua no Solo Prompts, só sem a foto automática."
     descartar_antigos(db)
     abertos = (db.query(RenderPedido).filter(RenderPedido.conta_id == conta.id, RenderPedido.status.in_(ESTADOS_ABERTOS))
@@ -2672,7 +2691,10 @@ def pedir(db: Session, conta: Conta, canal: Optional[str], comando: str, texto: 
     A 1ª palavra pode dizer onde roda: `/continuar nuvem`, `/animafoto local 8s ...` (sem ela, vale o /destino)."""
     destino, texto = separar_destino(texto)
     with usando_destino(destino):
-        return _com_destino(db, conta, destino, _pedir(db, conta, canal, comando, texto))
+        resposta = _pedir(db, conta, canal, comando, texto)
+        if getattr(resposta, "opcoes", None):    # a pergunta das partes do /continuar: os botões seguem com o texto
+            return resposta
+        return _com_destino(db, conta, destino, resposta)
 
 
 def _pedir(db: Session, conta: Conta, canal: Optional[str], comando: str, texto: str) -> str:
@@ -2754,21 +2776,38 @@ def _video_a_caminho(db: Session, conta: Conta) -> bool:
 
 
 # ── /continuar: a IA escreve a continuação pela história do vídeo ────
-INSTRUCAO_CONTINUAR = """You write the next segment of an image-to-video sequence (MiniMax). The new segment starts
-exactly on the last frame of the video made so far. You receive the story so far: the description of the starting
-scene and the prompts of each segment already generated, in order, and sometimes a short idea from the user, written in
-Portuguese, for what should happen next.
-When you also receive an IMAGE, it is the LAST FRAME of the video so far: treat it as the ground truth for the
-current pose, position, outfit, place, light and framing, and start the new segment exactly from it; if the image and
-the story disagree, the image wins.
-Write ONE English prompt for the next segment, of the given duration:
-- continuity first: same woman, same outfit or state of undress, same place, same light and same camera framing as at
-  the end of the previous segment; start from the pose where the last segment ended;
-- describe a natural next action (or the user's idea, if given) in order, in the present tense, in one short paragraph,
-  sized for the duration; do not repeat the previous segment;
-- keep the same tone and the same level of nudity or explicitness as the story; do not soften or censor it, and do not
-  escalate beyond what the user's idea asks for;
-- keep "static camera" if the previous segments used it. Adults only.
+INSTRUCAO_CONTINUAR = """You write the next segment of an adult image-to-video sequence (MiniMax). The new segment
+starts exactly on the last frame of the video made so far. You receive the story so far: the description of the starting
+scene and the prompts of each segment already generated, in order. You may also receive a USER IDEA, written in
+Portuguese, for what must happen next, and an IMAGE: the LAST FRAME of the video so far.
+
+WHEN THERE IS A USER IDEA, it is MANDATORY and it is the main action of the segment:
+- every action, change of position, change of act and camera move the idea asks for must appear in the prompt, in the
+  order asked. Never replace it with a continuation of what was happening before; the previous act is only where the
+  segment starts, never its main action;
+- continuity applies to IDENTITY only: same woman, same man, same outfit and accessories (or the same state of
+  undress), same place, same light. The pose, the act and the camera change whenever the idea asks;
+- the segment starts in the pose of the last frame and describes the physical, continuous TRANSITION into the new
+  position, step by step (who lets go, who turns, where hands and knees go, who moves where) and then the new action.
+  One continuous shot, never a hard cut;
+- camera: write "static camera" only if the idea asks for no camera move. If the idea asks for one (the camera pulls
+  back, a close-up, the camera circles), describe that move and do not write "static camera";
+- the image shows only where the segment starts; it never overrides the idea;
+- when you receive FULL PLAN and "PART k OF n", the USER IDEA is the step of THIS part: write only this step, starting
+  where the previous part ended; the other steps belong to the other parts;
+- when you receive MISSING, your previous prompt left those things out: they must be in this one.
+
+WHEN THERE IS NO USER IDEA:
+- describe a natural next action, starting from the pose where the last segment ended; do not repeat the previous
+  segment;
+- continuity first: same woman, same outfit or state of undress, same place, same light and same camera framing;
+  keep "static camera" if the previous segments used it;
+- the image is the ground truth for the current pose, position, outfit, place, light and framing; if the image and the
+  story disagree, the image wins.
+
+ALWAYS: write ONE English prompt, in the present tense, in one short paragraph, sized for the given duration. Keep the
+same tone and the same level of nudity or explicitness as the story and the idea; do not soften or censor it, and do
+not escalate beyond what the idea asks for. Adults only.
 Answer only with the prompt, no quotes, no comments. If you cannot do it, answer only RECUSA."""
 
 _CAMPOS_HISTORIA = 1500
@@ -2822,14 +2861,22 @@ def historia(db: Session, conta: Conta) -> list:
     return itens
 
 
-def criar_continuacao(itens: list, ideia: str, duracao: int, espera: float = 30, quadro: Optional[bytes] = None) -> Optional[str]:
+def criar_continuacao(itens: list, ideia: str, duracao: int, espera: float = 30, quadro: Optional[bytes] = None,
+                      plano: Optional[str] = None, parte: Optional[tuple] = None, falta: Optional[str] = None) -> Optional[str]:
     """O prompt do próximo trecho, escrito pela IA de texto ativa (DeepSeek por padrão), vendo o último quadro quando
-    houver. Se a chamada com imagem falhar, tenta só com a história. None se não deu."""
+    houver. Se a chamada com imagem falhar, tenta só com a história. None se não deu.
+    Num /continuar em partes: `plano` é a ideia inteira (contexto), `parte` = (k, n) e `ideia` é só a etapa desta
+    parte. `falta`: o que a verificação disse que o prompt anterior deixou de fora."""
     linhas = ["STORY SO FAR:"]
     for n, (papel, titulo, prompt) in enumerate(itens, 1):
         linhas.append(f"{n}. [{papel}] {prompt}" + (f"  (user's words: {titulo})" if titulo and titulo != prompt else ""))
     linhas.append(f"\nNEXT SEGMENT DURATION: {duracao} seconds")
+    if plano and parte:
+        linhas.append(f"FULL PLAN (Portuguese, context only): {plano}")
+        linhas.append(f"THIS IS PART {parte[0]} OF {parte[1]}: write only the step below.")
     linhas.append(f"USER IDEA (Portuguese): {ideia}" if ideia else "USER IDEA: none — choose a natural next action")
+    if falta:
+        linhas.append(f"MISSING (must include): {falta}")
     if quadro:
         linhas.append("LAST FRAME: attached image")
     texto = "\n".join(linhas)[:9000]
@@ -2850,8 +2897,21 @@ def criar_continuacao(itens: list, ideia: str, duracao: int, espera: float = 30,
     return None
 
 
-def _continuar(db: Session, conta: Conta, canal: Optional[str], ideia: str, duracao: int) -> str:
-    """/continuar [8s] [ideia]: a IA escreve o próximo trecho a partir da história e ele entra na fila."""
+def _continuar(db: Session, conta: Conta, canal: Optional[str], ideia: str, duracao: int, plano: Optional[dict] = None) -> str:
+    """/continuar [8s] [ideia]: a IA escreve o próximo trecho a partir da história e ele entra na fila.
+    Com ideia, ela manda (INSTRUCAO_CONTINUAR) e pode sair em até 3 partes encadeadas (nucleo/continuar_partes.py);
+    "!" no começo = modo literal: o texto só é traduzido. `plano`: já decidido (a resposta à pergunta das partes)."""
+    from nucleo import continuar_partes
+    palavra = _sem_acento(ideia.strip().lower())
+    if plano is None and palavra in ("confirmar", "confirma", "sim"):
+        return continuar_partes.responder(db, conta, "todas")
+    if plano is None and palavra in ("1parte", "1 parte", "uma parte", "so 1 parte"):
+        return continuar_partes.responder(db, conta, "uma")
+    literal = ideia.startswith("!")
+    if literal:
+        ideia = ideia[1:].strip()
+        if not ideia:
+            return "Depois do `!` escreva o que acontece: `/continuar !ela se vira e senta na cama`."
     if ideia and _tem_termo_de_menor(ideia):
         return "🚫 Não faço isso: o pedido tem termos que sugerem menor de idade."
     video = video_base_atual(db, conta)
@@ -2865,21 +2925,24 @@ def _continuar(db: Session, conta: Conta, canal: Optional[str], ideia: str, dura
     if not itens:
         return "🎬 Não achei a história deste vídeo. Use `/estender <o que acontece>`."
     q = quadro_final(video) if video and not a_caminho else None     # com um trecho ainda na fila, o quadro não é o final
-    prompt = criar_continuacao(itens, ideia, duracao, quadro=q.read_bytes() if q else None)
-    if not prompt:
-        return ("🤖 Não consegui criar a continuação agora (a IA não respondeu ou recusou). "
-                "Use `/estender <o que acontece>` para escrever você mesmo.")
-    if _tem_termo_de_menor(prompt):
-        return "🚫 A continuação criada tinha termos que sugerem menor de idade; não enviei. Use `/estender ...`."
-    workflow, tipo = EDICOES["continuar"]
-    p = RenderPedido(conta_id=conta.id, workflow=workflow, comando="continuar", tipo=tipo, prompt_solo_id="",
-                     usuario_solo_id="", titulo=(ideia or "continuação automática")[:120], positivo=prompt,
-                     duracao=duracao, canal=(canal or None) and canal[:16])
-    db.add(p)
-    db.commit()
-    na_frente = db.query(RenderPedido).filter(RenderPedido.status.in_(ESTADOS_ABERTOS), RenderPedido.id < p.id).count()
-    fila = f" ({na_frente} na frente)" if na_frente else ""
-    return f"🤖 Continuação `#{p.id}` de +{duracao} s na fila{fila}:\n_{prompt}_"
+    quadro = q.read_bytes() if q else None
+    if plano is None:
+        if literal or not ideia:                 # literal: 1 parte, sem plano; sem ideia: o comportamento de sempre
+            plano = continuar_partes.uma_parte(ideia, mudanca=literal)
+        else:
+            plano = continuar_partes.planejar(ideia, duracao, itens, quadro)
+            if any(_tem_termo_de_menor(s["acao"]) for s in plano["segmentos"]):
+                return "🚫 Não faço isso: o plano criado tinha termos que sugerem menor de idade."
+            # as partes não podem passar do limite do vídeo: as que sobram se juntam na última
+            cabem = plano["partes"]
+            while cabem > 1 and video and not a_caminho and _passa_do_limite(_total(video) + duracao * cabem):
+                cabem -= 1
+            plano = continuar_partes.limitar(plano, cabem)
+            # no bot cada parte é uma geração: mais de uma, pergunta antes (o Camarim e o editor não perguntam)
+            saldo = continuar_partes.saldo_de_geracoes(conta)
+            if canal not in ("bella", RASCUNHO) and (plano["partes"] > 1 or (saldo is not None and saldo <= 0)):
+                return continuar_partes.perguntar(conta, canal, ideia, duracao, plano, _destino_do_comando.get())
+    return continuar_partes.criar(db, conta, canal, ideia, duracao, plano, itens, quadro, eh_literal=literal)
 
 
 # ── Linha do tempo do Estúdio (Solo Camarim) ────────────────────────

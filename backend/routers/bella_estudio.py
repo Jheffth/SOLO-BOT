@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session
 import config
 from canais import midia
 from database import Conta, RenderPedido, get_db
-from nucleo import acoes_render, fila_render, progresso_render
+from nucleo import acoes_render, continuar_partes, fila_render, progresso_render
 from routers.atalho import _sem_marcacao
 from routers.bella import _autenticar
 
@@ -110,6 +110,8 @@ def _item(p: Optional[RenderPedido]) -> Optional[dict]:
             "foto_id": p.base_id if p.comando in ("danca", "danca2") else None,        # a foto de quem dançou
             # trecho que nasceu em duas etapas (corte de câmera no editor): o id da 1ª etapa, que o editor acompanha
             "de": fila_render.origem_do_trecho(p),
+            # /continuar em partes: (parte, total), para a fila mostrar "Parte 2 de 3"
+            "parte": (continuar_partes.parte_de(p) or (None, None))[0], "partes": (continuar_partes.parte_de(p) or (None, None))[1],
             # só roda na nuvem (Dançar com Animate 2): "Refazer no PC" vira refazer com o Dançar comum (animate1)
             # (a Versão HD também só roda na nuvem, mas não tem o que refazer no PC: fica fora)
             "so_nuvem": fila_render.so_nuvem(p.workflow) and p.comando != fila_render.HD}
@@ -126,6 +128,7 @@ def _estimativa(db: Session, conta: Conta, p: RenderPedido) -> Optional[int]:
 
 def _na_fila(db: Session, conta: Conta, p: RenderPedido) -> dict:
     item = _item(p)
+    item["plano"] = continuar_partes.resumo(db, p)       # "Plano e prompts": só no Camarim
     total = _estimativa(db, conta, p)
     item["estimado_s"] = total
     # o PC e a nuvem rodam ao mesmo tempo; `espera` é o pedido do outro destino de cujo resultado este parte (ou None)

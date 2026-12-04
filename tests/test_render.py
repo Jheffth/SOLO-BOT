@@ -537,16 +537,19 @@ def test_continuar_monta_a_historia_e_a_ia_escreve(cliente, caixa, solo_prompts,
     assert [i[0] for i in itens] == ["cena inicial (foto)", "trecho de 6 s", "trecho de 8 s"]
     assert itens[0][2] == "adult woman in a night kitchen" and itens[2][2] == "EN ela olha por cima do ombro"
 
-    recebido = {}
+    recebido, chamadas = {}, []
     monkeypatch.setattr(grok, "gerar", lambda instr, texto, **k: recebido.update(instr=instr, texto=texto)
-                        or "She slowly walks toward the camera, static camera")
+                        or chamadas.append((instr, texto)) or "She slowly walks toward the camera, static camera")
     r = fila_render.pedir(db, conta, "telegram", "continuar", "")
+    assert len(chamadas) == 1                                    # sem ideia: nem plano nem verificação, como sempre foi
     assert "Continuação" in r and "+6 s" in r and "She slowly walks toward the camera" in r
     assert "STORY SO FAR" in recebido["texto"] and "EN ela olha por cima do ombro" in recebido["texto"]
     assert "USER IDEA: none" in recebido["texto"] and "NEXT SEGMENT DURATION: 6 seconds" in recebido["texto"]
     assert "continuity" in recebido["instr"]
     fila_render.pedir(db, conta, "telegram", "continuar", "10s ela sorri para a câmera")
-    assert "USER IDEA (Portuguese): ela sorri para a câmera" in recebido["texto"] and "10 seconds" in recebido["texto"]
+    # com ideia, a IA também planeja as partes e confere o prompt: a chamada que escreve é a da instrução do /continuar
+    escrita = [t for i, t in chamadas if i == fila_render.INSTRUCAO_CONTINUAR][-1]
+    assert "USER IDEA (Portuguese): ela sorri para a câmera" in escrita and "10 seconds" in escrita
     c1, c2 = db.query(RenderPedido).filter(RenderPedido.comando == "continuar").order_by(RenderPedido.id).all()
     assert (c1.titulo, c1.workflow, c1.tipo, c1.duracao) == ("continuação automática", "video_ref", "video", 6)
     assert c2.titulo == "ela sorri para a câmera" and c2.duracao == 10

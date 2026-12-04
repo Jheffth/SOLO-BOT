@@ -535,6 +535,7 @@ class Agente:
                         raise ErroComfy("o pedido veio sem o vídeo de referência")
                     else:
                         valores[campo] = valores["imagem"]
+            self._opcoes_do_pedido(wf, pedido, valores)
             pronto, usados = wf.montar(valores)
             limite = float(wf.manifesto.get("limite_s") or self.cfg["limite_geracao_s"])
             if hasattr(self.comfy, "limite_s"):      # a nuvem interrompe o ComfyUI de lá no mesmo prazo
@@ -785,6 +786,25 @@ class Agente:
             log.warning("Pedido #%s: não consegui acertar a cor do vídeo", pid, exc_info=True)
             return video
 
+    def _opcoes_do_pedido(self, wf, pedido: dict, valores: dict) -> None:
+        """O que o Solo Bot decide por pedido (`opcoes`): um campo do manifesto marcado "do_pedido" recebe o valor que
+        veio (os quadros presos do trecho anterior), e um campo com "alternativas" troca de texto quando a opção vem
+        ligada (a parte de um /continuar que muda de posição solta a pose e a câmera). Registra o plano no log."""
+        opcoes = pedido.get("opcoes") if isinstance(pedido.get("opcoes"), dict) else {}
+        for cid, campo in wf.campos.items():
+            if campo.get("do_pedido") and opcoes.get(cid) not in (None, ""):
+                valores[cid] = opcoes[cid]
+            for chave, texto in (campo.get("alternativas") or {}).items():
+                if opcoes.get(chave) is True:
+                    valores[cid] = texto
+        plano = pedido.get("plano") if isinstance(pedido.get("plano"), dict) else None
+        if plano:
+            log.info("Pedido #%s: parte %s de %s (pai #%s) · ação: %s · verificação: %s · regenerações: %s · "
+                     "quadros presos: %s · ideia: %s", pedido.get("id"), plano.get("parte"), plano.get("total"),
+                     plano.get("pai") or pedido.get("id"), plano.get("acao"),
+                     {True: "passou", False: "não passou"}.get(plano.get("verificado"), "não feita"),
+                     plano.get("regenerou") or 0, valores.get("contexto") or "padrão do workflow", plano.get("ideia"))
+
     def _etapa(self, pid: int, etapa: str, valor: int, inicio: float, ja_gasto: float) -> None:
         """Depois da geração (emendar, enviar): diz ao Solo Bot em que etapa o pedido está. Falhar aqui não muda nada."""
         try:
@@ -881,6 +901,8 @@ class Agente:
             meta = {"pedido": pid, "workflow": pedido.get("workflow"), "titulo": pedido.get("titulo"),
                     "prompt_id": pedido.get("prompt_id"), "valores": usados, "segundos": segundos,
                     "gerado_em": datetime.now().isoformat(timespec="seconds")}
+            if isinstance(pedido.get("plano"), dict):      # /continuar: a ideia, a parte, a verificação, os quadros presos
+                meta["plano"] = pedido["plano"]
             if self.na_nuvem:                # onde rodou e quanto tempo a nuvem levou para ligar e gerar
                 meta["executor"] = "modal"
                 meta["nuvem"] = getattr(self.comfy, "ultimos_tempos", None) or {}

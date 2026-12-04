@@ -232,7 +232,8 @@
       const anda = C.andamentoDe(p);
       const item = el("div", "fila-item " + p.status + C.classeDoAndamento(anda));
       const topo = el("div", "fila-topo");
-      topo.appendChild(el("b", null, "#" + p.id + " · " + rotulo(p.comando) + (p.duracao ? " · " + p.duracao + " s" : "") + marca(p)));
+      // um Continuar que saiu em mais de uma parte: "parte 2/3" ao lado do nome
+      topo.appendChild(el("b", null, "#" + p.id + " · " + rotulo(p.comando) + (p.partes > 1 ? " · parte " + p.parte + "/" + p.partes : "") + (p.duracao ? " · " + p.duracao + " s" : "") + marca(p)));
       // o PC e a nuvem trabalham ao mesmo tempo: a posição é dentro da fila do próprio destino. Quem parte do resultado
       // de um pedido do outro destino mostra de quem espera
       const antes = fila.slice(0, i).filter(q => nuvem(q) === nuvem(p)).length;
@@ -251,8 +252,29 @@
       acoes.appendChild(botao("Cancelar", () => C.enviar("estudio_cancelar", { id: p.id }), null, "Tira este pedido da fila"));
       pe.appendChild(acoes);
       item.append(topo, el("div", "fila-titulo", p.titulo || ""), barra, pe);
+      if (p.plano) item.appendChild(planoEPrompts(p));
       lista.appendChild(item);
     });
+  }
+  // "Plano e prompts": o que a IA planejou para o Continuar (as partes), o prompt em inglês de cada uma, se passou na
+  // verificação e quantos quadros do trecho anterior ficaram presos. Recolhido; lembra se estava aberto entre as consultas.
+  const planosAbertos = new Set();
+  function planoEPrompts(p) {
+    const plano = p.plano, caixa = el("details", "fila-plano"); caixa.open = planosAbertos.has(p.id);
+    caixa.addEventListener("toggle", () => { if (caixa.open) planosAbertos.add(p.id); else planosAbertos.delete(p.id); });
+    caixa.appendChild(el("summary", null, "Plano e prompts"));
+    if (plano.ideia) caixa.appendChild(el("p", "fila-plano-ideia", (plano.literal ? "Texto literal: " : "Ideia: ") + plano.ideia));
+    (plano.partes || []).forEach(x => {
+      const bloco = el("div", "fila-plano-parte" + (x.id === p.id ? " esta" : ""));
+      const verif = x.verificado === true ? "verificação: passou" : x.verificado === false ? "verificação: não passou" : "sem verificação";
+      bloco.appendChild(el("b", null, (plano.total > 1 ? "Parte " + x.parte + " de " + plano.total + " · " : "") + "#" + x.id));
+      bloco.appendChild(el("small", null, [verif + (x.regenerou ? " (refeito " + x.regenerou + "×)" : ""), x.quadros_presos ? x.quadros_presos + " quadros presos" : "", x.mudanca ? "muda de posição" : ""].filter(Boolean).join(" · ")));
+      if (x.acao) bloco.appendChild(el("p", null, x.acao));
+      bloco.appendChild(el("p", "fila-plano-prompt", x.positivo || ""));
+      if (x.falta) bloco.appendChild(el("p", "fila-plano-falta", "Faltou: " + x.falta));
+      caixa.appendChild(bloco);
+    });
+    return caixa;
   }
   function desenharResultados() {
     const itens = estado.resultados || [];
@@ -793,7 +815,9 @@
       if (EXIGE_TEXTO[comando] && !texto) { $("est-texto").focus(); return resposta("Escreva o que deve acontecer. Ex.: " + (comando === "fotoedit" ? "sentada no balcão da cozinha" : "ela vira de costas, a câmera não se move"), "erro"); }
       esperando = comando; atualizarBotoes();
       resposta(comando === "continuar" || comando === "corte" ? "A IA está escrevendo o próximo trecho… pode levar até um minuto." : "Enviando para a fila…", "espera");
-      C.enviar("estudio_acao", { comando: comando, texto: texto, duracao: SEM_DURACAO[comando] ? null : Number($("est-dur").value), destino: onde.paraEnviar() });
+      // "Usar meu texto literal": no Continuar, o texto vai com "!" na frente (a IA só traduz)
+      const literal = comando === "continuar" && $("est-literal").checked && texto && texto[0] !== "!";
+      C.enviar("estudio_acao", { comando: comando, texto: (literal ? "!" : "") + texto, duracao: SEM_DURACAO[comando] ? null : Number($("est-dur").value), destino: onde.paraEnviar() });
     });
     $("est-pasta").onclick = () => C.enviar("midia_pasta", {});
     document.querySelectorAll("[data-est-aba]").forEach(b => b.onclick = () => {
@@ -829,7 +853,10 @@
       base: resultados[3], video_base: null, autorender: true, servidor_pronto: true, destino: "local",
       erros: new URLSearchParams(location.search).get("erro") ? [Object.assign(item(45, "continuar", "video", "continuação automática", { duracao: 6, destino: "nuvem" }), { status: "erro", erro: "a nuvem não conseguiu gerar este pedido agora" })] : [],
       modelo: { id: "m1", nome: "Bella", erro: null, catalogo: [{ id: "m1", nome: "Bella" }, { id: "m2", nome: "Kellen Iara" }, { id: "m3", nome: "Luna" }] },
-      fila: [Object.assign(item(43, "corte", "video", "corte: close no rosto dela", { duracao: 8, destino: "nuvem" }), { status: "rodando", progresso: 62, estimado_s: 240, restante_s: 91, andamento: andamentoDemo }),
+      fila: [Object.assign(item(43, "corte", "video", "corte: close no rosto dela", { duracao: 8, destino: "nuvem" }), { status: "rodando", progresso: 62, estimado_s: 240, restante_s: 91, andamento: andamentoDemo, parte: 2, partes: 3, plano: new URLSearchParams(location.search).get("plano") ? { ideia: "ela se vira, apoia as mãos e os joelhos na cama, ele vai para trás dela, depois a câmera se afasta", literal: false, total: 3, parte: 2, partes: [
+          { id: 42, parte: 1, status: "pronto", acao: "ela solta, se vira e apoia as mãos e os joelhos na cama", positivo: "She lets go, turns around and places her hands and knees on the bed.", mudanca: true, verificado: true, regenerou: 0, falta: "", quadros_presos: 5 },
+          { id: 43, parte: 2, status: "rodando", acao: "ele se posiciona atrás dela", positivo: "He moves behind her and holds her waist, static camera.", mudanca: false, verificado: false, regenerou: 1, falta: "the hands on her waist", quadros_presos: 22 },
+          { id: 44, parte: 3, status: "pendente", acao: "a câmera se afasta um pouco", positivo: "The camera slowly pulls back and shows both of them.", mudanca: true, verificado: true, regenerou: 0, falta: "", quadros_presos: 5 }] } : null }),
         Object.assign(item(44, "fotoedit", "imagem", "de vestido vermelho na varanda"), { status: "pendente", progresso: 0, estimado_s: 150, restante_s: 150 })],
       linha_do_tempo: [Object.assign({ base: false }, resultados[2]), Object.assign({ base: false }, resultados[1]), Object.assign({ base: true }, resultados[0]),
         Object.assign(item(43, "corte", "video", "corte: close no rosto dela", { duracao: 8 }), { status: "rodando", base: false })],

@@ -674,7 +674,8 @@ def atender_texto(db: Session, canal: str, origem: str, texto: str,
         return Resposta().diz(fila_render.comando(db, conta, resto))
     if cmd in ("/fotoedit", "/animafoto", "/estender", "/continuar", "/corte", "/removeroupa", "/danca"):
         from nucleo import fila_render
-        return Resposta().diz(fila_render.pedir(db, conta, canal, cmd[1:], resto))
+        texto = fila_render.pedir(db, conta, canal, cmd[1:], resto)
+        return Resposta().diz(texto, opcoes=getattr(texto, "opcoes", None))     # o /continuar em partes pergunta com botões
     if cmd == "/danca2":
         return Resposta().diz("💃 Mande o vídeo de referência (.mp4) com a legenda `/danca2`: a pessoa da foto base repete o "
                               "movimento com o Wan Animate 2, que lê o vídeo direto. O fundo vem do texto: escreva o "
@@ -2074,6 +2075,9 @@ def atender_toque(db: Session, canal: str, origem: str, dados: str) -> Resposta:
                 " Pode falar. /models troca de modelo; /bella legado volta à Bella legada.")
         if resto == "nada":
             return Resposta()
+        if resto.startswith("partes|"):          # a resposta à pergunta "vai sair em 3 partes, confirmar?"
+            from nucleo import continuar_partes
+            return Resposta().diz(continuar_partes.responder(db, conta, resto.split("|", 1)[1]))
         if resto == "menu":
             _entrar_modo(db, s, None)
             return menu(db, conta)

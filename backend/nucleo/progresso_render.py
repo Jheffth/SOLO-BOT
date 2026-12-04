@@ -162,5 +162,10 @@ def situacao(p: RenderPedido, estimado_s: Optional[int] = None, agora: Optional[
         else:
             onde = [x for x in partes if x.lower().startswith(("pedaço", "passo"))]
             partes = [aviso] + onde
+    from nucleo import continuar_partes
+    cena = continuar_partes.parte_de(p)           # /continuar em partes: "Parte 2 de 3" na frente do andamento
+    s["parte"], s["partes"] = cena if cena else (None, None)
+    if cena:
+        partes.insert(0, f"Parte {cena[0]} de {cena[1]}")
     s["texto"] = " · ".join(partes)
     return s

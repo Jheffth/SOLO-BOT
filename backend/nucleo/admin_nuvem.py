@@ -209,7 +209,18 @@ def painel(db: Session) -> dict:
             "servidores": {"pc": _agente(db, "local"), "nuvem": _agente(db, "nuvem")},
             "fila": {"local": int(pendentes.get("local") or 0), "nuvem": int(pendentes.get("nuvem") or 0)},
             "historico": list(reversed((dados.get("historico") or [])[-HISTORICO_MAX:]))[:15],
+            "cenas": _cenas(db),                 # /continuar em partes: quantas gerações cada pedido usou
             "agora": _agora_iso(), "online_s": ONLINE_S}
+
+
+def _cenas(db: Session) -> list:
+    try:
+        from nucleo import continuar_partes
+        return continuar_partes.cenas_recentes(db)
+    except Exception:  # noqa: BLE001 — o painel não cai por causa desta lista
+        import logging
+        logging.getLogger("solobot.render").exception("Admin: não consegui listar os /continuar em partes")
+        return []
 
 
 def limpar_sinais() -> None:

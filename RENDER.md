@@ -284,6 +284,59 @@ prompt. `/continuar` sozinho deixa a IA escolher a próxima ação; `/continuar 
   um `/animafoto` novo começa outra história. Dá para misturar `/estender` e `/continuar` na mesma corrente.
 - **Falha da IA** (sem resposta, recusa ou erro): nada entra na fila; o chat sugere `/estender <o que acontece>`.
 
+### Continuar: a ideia de quem pede manda, em até 3 partes (03/12/2026)
+
+**O problema.** Nos pedidos #396 e #397 o usuário pediu uma troca de posição e o prompt gerado foi a continuação do
+ato anterior, com "Static camera". O texto chegava certo à IA; quem o descartava era a instrução, que punha a
+continuidade na frente ("same camera framing", "the image wins") e tratava a ideia como opcional.
+
+**Hierarquia da instrução (`INSTRUCAO_CONTINUAR`, em `fila_render.py`).**
+- Com USER IDEA, ela é obrigatória e é a ação principal: toda ação, troca de posição, troca de ato e movimento de
+  câmera pedidos aparecem, na ordem pedida. O ato anterior é só onde o trecho começa.
+- A continuidade vale só para a identidade: mesma mulher, mesmo homem, mesma roupa e acessórios, mesmo lugar, mesma luz.
+- O trecho começa na pose do último quadro e descreve a transição física e contínua até a nova posição. Sem corte seco.
+- "Static camera" só se a ideia não pedir movimento de câmera. A imagem mostra onde o trecho começa; não vence a ideia.
+- Sem USER IDEA: o comportamento de antes (próxima ação natural, câmera estática, a imagem manda).
+
+**Verificação.** Depois de escrever cada prompt, a IA responde se ele cumpre tudo o que a parte pedia (YES/NO e o que
+falta). Se NO, o prompt é refeito uma vez com `MISSING (must include): ...` e conferido de novo; se ainda falhar, vale o
+segundo, com aviso no log. No máximo duas verificações e uma regeneração por parte. Sem ideia não há verificação.
+
+**Modo literal (`!`).** `/continuar !texto` (no Camarim, a caixa "Usar meu texto literal"): a IA só traduz para o
+inglês, soma a frase fixa de identidade, roupa e lugar (`continuar_partes.IDENTIDADE_FIXA`) e gera 1 parte, sem plano,
+sem reescrita e sem verificação. O filtro de menor vale igual.
+
+**Divisão em partes (`backend/nucleo/continuar_partes.py`).** Antes de gerar, a IA devolve um JSON estrito
+`{"partes": 1-3, "segmentos": [{"acao", "mudanca"}]}`: 1 parte se a ação cabe num trecho; 2 ou 3 quando há troca de
+posição + ato novo, várias ações em sequência ou câmera somada a ação. JSON inválido: tenta mais uma vez; de novo
+inválido, 1 parte com a ideia inteira. As partes que passariam do limite do vídeo se juntam na última.
+- Cada parte é um pedido `continuar` comum na fila de sempre: a parte 2 parte do resultado da 1 (vídeo base e latente),
+  a 3 do da 2. Vale no PC e na nuvem (o destino do comando é o de todas as partes).
+- O prompt de cada parte recebe a ação da parte como USER IDEA e a ideia inteira como `FULL PLAN`.
+- Só a última parte vai para o chat: ela já é o vídeo inteiro, emendado pelo agente. As partes ficam em `resultados`.
+- Uma parte falhou de vez: as seguintes são canceladas e o vídeo que já existe é entregue com aviso. Cancelar uma
+  parte cancela as que ainda estão abertas.
+- Progresso: "Parte 2 de 3" na frente do andamento real, no Camarim e no `/render`.
+
+**Créditos.** Cada parte conta como uma geração. No bot, um plano com mais de 1 parte pergunta antes ("Essa cena vai
+sair em 3 partes, usa 3 gerações. Confirmar?", botões Confirmar / Só 1 parte, ou `/continuar confirmar` e
+`/continuar 1parte`). Se o saldo não cobre todas, é oferecida a quantidade que cabe. No Camarim não há pergunta. Hoje o
+Solo Render é só do Arquiteto e não existe saldo de cliente: `continuar_partes.saldo_de_geracoes` devolve "sem
+limite" e é o ponto onde o saldo entra quando existir. A aba Admin lista, por pedido, quantas partes ele usou e os
+segundos de GPU somados no PC e na nuvem (o gasto em dólar segue sendo o do livro do agente, por conta e por mês).
+Clientes não veem custo nem conta.
+
+**Quadros presos.** O `video_ref_latente` carrega quadros do trecho anterior (`context_length` do nó
+MiniMaxH3MotionContext), que só aceita **5, 22, 39 ou 56** — 12 e 6 não existem no nó. `QUADROS_PRESOS_NORMAL = 22` e
+`QUADROS_PRESOS_MUDANCA = 5` ficam no topo do `fila_render.py`; a parte com `mudanca: true` usa o menor. O valor vai
+no pedido (`opcoes.contexto`) e entra no campo `contexto` do manifesto (`"do_pedido": true`). Na parte que muda, o
+começo fixo do prompt (nó 22) também troca: em vez de "keeps its scene, people, pose, camera, framing", mantém pessoas,
+roupa, lugar e luz e solta a pose, a ação e a câmera (campo `prefixo`, `"alternativas": {"mudanca": ...}`).
+
+**Transparência.** No Camarim, o card da fila tem o bloco recolhível "Plano e prompts" (partes, prompt em inglês,
+verificação, quadros presos). No `render.log` e no `render_<id>.json` de cada parte: ideia, parte/total, ação,
+verificação, regenerações, quadros presos e o id do pedido-pai (`plano`).
+
 ## /promptroupa e a ligação com o Solo Models (29/11/2026)
 
 O `/promptroupa` continua criando o prompt de roupa genérico (serve para qualquer modelo) e salvando no Solo Prompts.

@@ -66,6 +66,24 @@
       "no": "40",
       "entrada": "clip_index",
       "padrao": 0
+    },
+    {
+      "id": "contexto",
+      "rotulo": "Quadros do trecho anterior que ficam presos (5, 22, 39 ou 56); vem do pedido: a parte de um /continuar que muda de posição usa menos",
+      "tipo": "texto",
+      "no": "41",
+      "entrada": "context_length",
+      "do_pedido": true
+    },
+    {
+      "id": "prefixo",
+      "rotulo": "Começo fixo do prompt; na parte que muda de posição (opção mudanca do pedido) a pose e a câmera ficam livres",
+      "tipo": "texto",
+      "no": "22",
+      "entrada": "string_a",
+      "alternativas": {
+        "mudanca": "<Picture 1> shows the woman's face and identity only. <Picture 2> is the first frame: the whole video is one continuous shot that starts from <Picture 2> and keeps its people, outfits, place, lighting and background; the pose, the body position, the action and the camera then change as the text describes, in one continuous movement with no cut; never cut to <Picture 1> or copy its pose, body position, framing or background; only her face follows <Picture 1>."
+      }
     }
   ],
   "saida": {
