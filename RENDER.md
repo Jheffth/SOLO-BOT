@@ -290,6 +290,13 @@ prompt. `/continuar` sozinho deixa a IA escolher a próxima ação; `/continuar 
 ato anterior, com "Static camera". O texto chegava certo à IA; quem o descartava era a instrução, que punha a
 continuidade na frente ("same camera framing", "the image wins") e tratava a ideia como opcional.
 
+**A causa de fundo (achada no teste real de 04/12/2026).** O texto enviado à IA era cortado em 9000 caracteres. Num
+vídeo longo (o #396 tinha 114 s, 19 trechos) a história sozinha passava disso, e a linha `USER IDEA`, que vinha por
+último, era cortada: a IA nunca via a ideia e continuava o ato anterior. Agora o fim do texto (duração, plano, ideia,
+o que faltou) nunca é cortado; o que encolhe é a história, sempre pelos trechos mais velhos. Com ideia, a IA recebe só
+a cena inicial e os 2 últimos trechos (`_TRECHOS_COM_IDEIA`): muitos prompts antigos com o mesmo molde ("continues from
+the exact pose... Static camera") faziam ela repetir o molde.
+
 **Hierarquia da instrução (`INSTRUCAO_CONTINUAR`, em `fila_render.py`).**
 - Com USER IDEA, ela é obrigatória e é a ação principal: toda ação, troca de posição, troca de ato e movimento de
   câmera pedidos aparecem, na ordem pedida. O ato anterior é só onde o trecho começa.

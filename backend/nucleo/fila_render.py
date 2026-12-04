@@ -2861,25 +2861,60 @@ def historia(db: Session, conta: Conta) -> list:
     return itens
 
 
+_TEXTO_MAX = 9000              # o que vai para a IA que escreve a continuação
+_TRECHOS_COM_IDEIA = 2         # com ideia, a IA vê a cena e só os últimos trechos: muitos prompts antigos viram molde
+
+
+def _historia_que_cabe(itens: list, espaco: int, com_ideia: bool) -> list:
+    """As linhas da história que cabem em `espaco` caracteres: a cena inicial e os trechos mais recentes. Com ideia do
+    usuário entram só os últimos trechos (onde o vídeo está), para a IA não imitar o molde dos prompts antigos. O que
+    fica de fora são os trechos do meio, sempre os mais velhos."""
+    def linha(n, item):
+        papel, titulo, prompt = item
+        return f"{n}. [{papel}] {prompt}" + (f"  (user's words: {titulo})" if titulo and titulo != prompt else "")
+    numerados = list(enumerate(itens, 1))
+    cena = [x for x in numerados[:1] if "trecho" not in x[1][0]]          # a descrição da cena (foto ou vídeo enviado)
+    trechos = numerados[len(cena):]
+    if com_ideia:
+        trechos = trechos[-_TRECHOS_COM_IDEIA:]
+    titulo = "STORY SO FAR:" if not com_ideia else "STORY SO FAR (the scene and where the video is now; context only):"
+    fixas = [titulo] + [linha(n, i) for n, i in cena]
+    livre = espaco - sum(len(x) + 1 for x in fixas) - 60
+    escolhidos = []
+    for n, item in reversed(trechos):          # do mais recente para trás, enquanto couber
+        texto = linha(n, item)
+        if len(texto) + 1 > livre and escolhidos:
+            break
+        texto = texto[:max(200, livre)]
+        escolhidos.append(texto)
+        livre -= len(texto) + 1
+    escolhidos.reverse()
+    fora = len(numerados) - len(cena) - len(escolhidos)
+    meio = [f"(... {fora} earlier segment{'s' if fora != 1 else ''} omitted ...)"] if fora > 0 else []
+    return fixas + meio + escolhidos
+
+
 def criar_continuacao(itens: list, ideia: str, duracao: int, espera: float = 30, quadro: Optional[bytes] = None,
                       plano: Optional[str] = None, parte: Optional[tuple] = None, falta: Optional[str] = None) -> Optional[str]:
     """O prompt do próximo trecho, escrito pela IA de texto ativa (DeepSeek por padrão), vendo o último quadro quando
     houver. Se a chamada com imagem falhar, tenta só com a história. None se não deu.
     Num /continuar em partes: `plano` é a ideia inteira (contexto), `parte` = (k, n) e `ideia` é só a etapa desta
     parte. `falta`: o que a verificação disse que o prompt anterior deixou de fora."""
-    linhas = ["STORY SO FAR:"]
-    for n, (papel, titulo, prompt) in enumerate(itens, 1):
-        linhas.append(f"{n}. [{papel}] {prompt}" + (f"  (user's words: {titulo})" if titulo and titulo != prompt else ""))
-    linhas.append(f"\nNEXT SEGMENT DURATION: {duracao} seconds")
+    # O fim do texto (duração, plano, ideia, o que faltou) nunca é cortado: num vídeo longo a história sozinha passava do
+    # limite e a ideia do usuário, que vinha por último, ficava de fora (os pedidos #396 e #397, de 03/12/2026).
+    cauda = [f"\nNEXT SEGMENT DURATION: {duracao} seconds"]
     if plano and parte:
-        linhas.append(f"FULL PLAN (Portuguese, context only): {plano}")
-        linhas.append(f"THIS IS PART {parte[0]} OF {parte[1]}: write only the step below.")
-    linhas.append(f"USER IDEA (Portuguese): {ideia}" if ideia else "USER IDEA: none — choose a natural next action")
+        cauda.append(f"FULL PLAN (Portuguese, context only): {plano}")
+        cauda.append(f"THIS IS PART {parte[0]} OF {parte[1]}: write only the step below.")
+    cauda.append(f"USER IDEA (Portuguese): {ideia}" if ideia else "USER IDEA: none — choose a natural next action")
     if falta:
-        linhas.append(f"MISSING (must include): {falta}")
+        cauda.append(f"MISSING (must include): {falta}")
     if quadro:
-        linhas.append("LAST FRAME: attached image")
-    texto = "\n".join(linhas)[:9000]
+        cauda.append("LAST FRAME: attached image")
+    if ideia:
+        cauda.append("REMINDER: the main action of your prompt is the USER IDEA above. The previous segment is only "
+                     "where this one starts: do not continue its action and do not copy its wording.")
+    texto = "\n".join(_historia_que_cabe(itens, _TEXTO_MAX - sum(len(c) + 1 for c in cauda), bool(ideia)) + cauda)
     tentativas = [[("image/jpeg", base64.b64encode(quadro).decode("ascii"))], None] if quadro else [None]
     for imagens in tentativas:
         try:
