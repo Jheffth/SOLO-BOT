@@ -112,7 +112,11 @@
     par("Último contato", s && s.ultimo_contato ? ha(s.ultimo_contato) : "nenhum desde que o servidor subiu");
     if (extra) extra(par);
     const pedidos = (s && s.pedidos) || [];
-    par("Gerando agora", pedidos.length ? pedidos.map(p => "#" + p.id + " " + (p.comando || "") + (p.progresso ? " (" + p.progresso + "%)" : "")).join(", ") : "nada");
+    // o tempo e o custo previstos de cada pedido da nuvem: só aqui, na aba do dono
+    const previsto = p => p.custo_usd != null ? " · previsto ~" + (p.estimado_s < 90 ? p.estimado_s + " s" : Math.round(p.estimado_s / 60) + " min") + ", ~" + usd(p.custo_usd) : "";
+    par("Gerando agora", pedidos.length ? pedidos.map(p => "#" + p.id + " " + (p.comando || "") + (p.progresso ? " (" + p.progresso + "%)" : "") + previsto(p)).join(", ") : "nada");
+    const espera = (s && s.na_fila) || [];
+    if (espera.length) par("Aguardando", espera.map(p => "#" + p.id + " " + (p.comando || "") + previsto(p)).join(", "));
     caixa.appendChild(linhas);
     return caixa;
   }
@@ -202,7 +206,7 @@
         { nome: "principal", gasto_usd: 28.05, teto_usd: 28, pedidos: 61, esgotada: true, motivo: "teto", ate: "2027-01-01", ultimo_uso: iso(5400), painel: "https://modal.com/settings/exemplo/usage", escolhida_agora: false },
         { nome: "reserva", gasto_usd: 3.4, teto_usd: 28, pedidos: 9, esgotada: false, motivo: "", ate: "2027-01-01", ultimo_uso: iso(300), painel: "https://modal.com/settings/exemplo2/usage", escolhida_agora: true }],
       servidores: { pc: { online: true, ultimo_contato: iso(8), comfy: false, pedidos: [] },
-                    nuvem: { online: true, ultimo_contato: iso(4), pedidos: [{ id: 412, comando: "continuar", progresso: 62 }] } },
+                    nuvem: { online: true, ultimo_contato: iso(4), pedidos: [{ id: 412, comando: "continuar", progresso: 62 }], na_fila: [{ id: 413, comando: "hd", estimado_s: 320, custo_usd: 0.38 }] } },
       fila: { local: 1, nuvem: 2 },
       historico: [{ em: iso(5400), de: "principal", para: "reserva", motivo: "teto", quem: "automático" },
                   { em: iso(90000), de: "auto", para: "principal", motivo: "escolha manual", quem: "Jefferson" }],

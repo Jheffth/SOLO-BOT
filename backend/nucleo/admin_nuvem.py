@@ -28,6 +28,23 @@ HISTORICO_MAX = 30
 ONLINE_S = 150                      # sem contato por mais que isso, o agente conta como fora do ar
 TETO_MAX = 1000.0
 _SINAIS = {}                        # destino → {"em": datetime, "comfy": bool|None}: o último contato de cada agente
+# O custo previsto de um pedido da nuvem (só sai daqui, para a aba Admin): os segundos previstos pelo manifesto vezes o
+# que a Modal cobra por segundo de contêiner ligado (GPU RTX PRO 6000 + CPU + memória: US$ 0,00098/s nas medidas de
+# 04/12/2026), mais a janela em que a GPU fica ligada depois do pedido. É estimativa: a conta oficial é a da Modal.
+CUSTO_NUVEM_USD_S = 0.001
+JANELA_OCIOSA_S = 60
+
+
+def custo_previsto(p: RenderPedido) -> dict:
+    """{"estimado_s", "custo_usd"} de um pedido da nuvem, ou {} se o manifesto não diz quanto ele leva."""
+    from nucleo import progresso_render
+    try:
+        segundos = progresso_render.estimativa_do_manifesto(p)
+    except Exception:  # noqa: BLE001 — o painel não cai por causa da previsão
+        segundos = None
+    if not segundos:
+        return {}
+    return {"estimado_s": int(segundos), "custo_usd": round((segundos + JANELA_OCIOSA_S) * CUSTO_NUVEM_USD_S, 2)}
 
 
 def _arquivo() -> Path:
@@ -167,10 +184,14 @@ def _agente(db: Session, destino: str) -> dict:
                .order_by(RenderPedido.id).all())
     agente = {"online": bool(em and datetime.utcnow() - em < timedelta(seconds=ONLINE_S)),
               "ultimo_contato": em.isoformat(timespec="seconds") + "Z" if em else None,
-              "pedidos": [{"id": p.id, "comando": p.comando, "workflow": p.workflow, "progresso": p.progresso}
-                          for p in rodando]}
+              "pedidos": [{"id": p.id, "comando": p.comando, "workflow": p.workflow, "progresso": p.progresso,
+                           **(custo_previsto(p) if destino == "nuvem" else {})} for p in rodando]}
     if destino == "local":
         agente["comfy"] = s.get("comfy")
+    else:                                # o que ainda vai rodar na nuvem, com o tempo e o custo previstos
+        na_fila = (db.query(RenderPedido).filter(RenderPedido.status == "pendente", RenderPedido.destino == "nuvem")
+                   .order_by(RenderPedido.id).limit(10).all())
+        agente["na_fila"] = [{"id": p.id, "comando": p.comando, "workflow": p.workflow, **custo_previsto(p)} for p in na_fila]
     return agente
 
 

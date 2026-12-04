@@ -3,7 +3,62 @@
 O vídeo inteiro, já emendado, em 1080 de largura, com o SeedVR2. Só na nuvem (`"so_nuvem": true`). Comando `/hd`
 (o vídeo base) ou `/hd N` (o vídeo do pedido N); no Camarim, o botão "Versão HD" (ação `wf:upscale_nuvem`).
 
-## Teste real de 02/12/2026
+## Velocidade: o que foi medido em 04/12/2026
+
+Na conta reserva (RTX PRO 6000, 96 GB), sempre o mesmo corte de 10,08 s do `estudio_corrente.mp4` (242 quadros,
+736x1280 → 1080x1878, 24 qps), uma variável por vez (cada linha soma a mudança às de cima):
+
+| Rodada | Geração | Pico de VRAM | Custo estimado | Qualidade |
+|---|---|---|---|---|
+| a) como estava (lote 33, VAE em ladrilhos, `offload_device` cpu no nó 5) | 220,7 s | 17,9 GB | US$ 0,30 (GPU fria) | a referência |
+| b) nó 5 `offload_device` none | 209,6 s | 18,0 GB | US$ 0,21 | igual |
+| c) + `decode_tiled` false | 210,5 s | 45,1 GB | US$ 0,29 (GPU fria) | igual |
+| c) + `encode_tiled` false | 204,8 s | 44,0 GB | US$ 0,29 (GPU fria) | igual |
+| **d) + `batch_size` 65 (adotada)** | **192,0 s** | 45,9 GB | US$ 0,19 | igual |
+| d) + `batch_size` 97 | 213,5 s | 45,2 GB | US$ 0,21 | igual |
+| d) + `batch_size` 129 | 190,5 s | 52,3 GB | US$ 0,19 | igual |
+| f) como a c), lote 33, + VAE compilado (`torch.compile`); não adotada | 388,1 s (~230 s são compilação) | 74,0 GB | US$ 0,47 (GPU fria) | igual |
+
+**Onde o tempo vai (rodada adotada, por quadro calculado):** decodificar 0,385 s, codificar 0,17 s, ampliar (o modelo
+3B) 0,11 s, montar (correção de cor e arquivo) 0,07 s. A decodificação é mais da metade do pedido.
+
+**O que os números dizem.** O custo por quadro do VAE é o mesmo com ou sem ladrilhos e com qualquer tamanho de lote
+(0,385 s por quadro decodificado em todas as rodadas): não havia economia de memória segurando a GPU, é a conta do
+VAE em 1080x1878. O ganho que existe vem de tirar o vaivém para a CPU (b), de codificar sem ladrilhos (c) e de repetir
+menos quadros entre os lotes (d: 3 de sobreposição a cada 65 em vez de a cada 33). Lote 97 saiu mais lento só porque
+o último lote é preenchido até o tamanho cheio (291 quadros calculados para 242); em vídeo longo isso pesa pouco. Acima
+de 65 não há ganho medido, e o lote de 65 desperdiça menos num vídeo curto: por isso ficou em 65, e não no maior que cabe.
+
+**Qualidade.** Três quadros (início, meio e fim) de cada rodada contra a referência, mais duas medidas no vídeo
+inteiro: a diferença média por quadro (1 a 2 em 255) e o salto entre quadros vizinhos (nenhum fora do padrão nos limites
+de lote). Cor idêntica (desvio médio de 0,02 em 255), sem ladrilho aparente, sem emenda. A prancha fica fora do
+repositório: `%LOCALAPPDATA%\Solo\Render\testes\hd_ajuste\prancha_hd.png` (e os `.mp4`, `.json` e `.log` de cada rodada).
+
+**Depois da mudança (24 qps):** ~18,5 s de GPU por segundo de vídeo (era ~22), mais ~20 s fixos do preenchimento do
+último lote.
+
+| Vídeo | Tempo de GPU | Espera total (com a GPU ligando e a entrega) | Custo estimado |
+|---|---|---|---|
+| 30 s | ~9,5 min | ~11 min | ~US$ 0,65 |
+| 1 min | ~19 min | ~20 min | ~US$ 1,20 |
+| 1 min 45 s | ~33 min (eram ~39) | ~34 min | ~US$ 2,00 |
+
+O custo é o da Modal por segundo de contêiner ligado (GPU, CPU e memória: ~US$ 0,00098/s nas medidas), com 60 s de
+GPU ligada depois do pedido e ~20 s de arranque frio. Num vídeo de 30 qps a conta por segundo sobe na mesma proporção.
+
+**VAE compilado (rodada f, não adotada).** Com o nó `SeedVR2TorchCompileSettings` ligado ao VAE, cada lote de 33
+quadros cai de 6,1 s para 3,9 s na codificação e de 12,7 s para 9,1 s na decodificação (cerca de 30% a menos no VAE),
+mas a compilação custa ~150 s no primeiro lote da codificação e ~80 s no da decodificação, a cada pedido, e o pico de
+VRAM vai a 74 GB já com lote de 33. Só compensa acima de ~50 s de vídeo, e piora os curtos (o corte de 10 s levou
+388 s). Vale como próximo passo se o cache da compilação ficar guardado num volume da Modal (assim o custo de compilar
+some a partir do segundo pedido); isso não foi testado.
+
+**Gasto dos testes:** ~US$ 2,14 estimados (teto de US$ 3), 8 rodadas.
+
+**Modelo 7B:** não testado (o teto de gasto dos testes ficou para as rodadas acima). Ele só muda a fase "ampliar", que
+é 14% do tempo: deixaria o pedido mais lento; a comparação de qualidade fica para quando o dono quiser ver.
+
+## Teste real de 02/12/2026 (configuração antiga)
 
 O vídeo da corrente de teste (`estudio_corrente.mp4`: 23,6 s, 566 quadros, 736x1280, com som), pelo
 `nuvem/teste_estudio.py hd` contra um app temporário:
@@ -20,8 +75,8 @@ O vídeo da corrente de teste (`estudio_corrente.mp4`: 23,6 s, 566 quadros, 736x
   triplica (164 → 532 no 1º trecho, 100 → 316 no último); brilho, contraste e saturação ficam a ±2 do original.
 - **Cuidado:** o SeedVR2 desenha os contornos com mais força (armação dos óculos, cílios, fios do cabelo). De perto,
   dá um leve aspecto de imagem "afiada demais". Vale olhar o arquivo antes de adotar para tudo.
-- **Sobra GPU:** o pico de 17,9 GB mostra que os lotes de 33 quadros usam pouco dos 96 GB. Lotes maiores (ou o
-  modelo 7B) são o próximo teste; não mexi para manter o workflow igual ao do PC.
+- **Sobra GPU:** o pico de 17,9 GB mostrava que os lotes de 33 quadros usavam pouco dos 96 GB. Os lotes maiores foram
+  testados em 04/12/2026 (seção acima).
 - Arquivos: `%LOCALAPPDATA%\Solo\Render\testes\estudio_hd_estudio_corrente.mp4` e o `.json` ao lado.
 - Falta um pedido de ponta a ponta pelo bot (`/hd`) e pelo botão do Camarim.
 
@@ -30,14 +85,30 @@ O vídeo da corrente de teste (`estudio_corrente.mp4`: 23,6 s, 566 quadros, 736x
 `upscale_seedvr2_video.json` da lista de workflows do ComfyUI do PC (nós do `ComfyUI-SeedVR2_VideoUpscaler`, no mesmo
 commit do PC), convertido para o formato de API. Mudou só o que economizava memória:
 
+### PC x Nuvem
+
 | Nó | PC | Nuvem |
 |---|---|---|
 | 3 SeedVR2LoadDiTModel | `blocks_to_swap` 32, `offload_device` cpu | 0 e `none` (o modelo fica inteiro na GPU) |
 | 4 SeedVR2LoadVAEModel | `offload_device` cpu | `none` |
+| 4 SeedVR2LoadVAEModel | `encode_tiled` e `decode_tiled` true (ladrilhos de 1024 e 768) | os dois false (desde 04/12/2026: o quadro inteiro cabe; pico de ~46 GB) |
+| 5 SeedVR2VideoUpscaler | `batch_size` 33 | 65 (desde 04/12/2026) |
+| 5 SeedVR2VideoUpscaler | `offload_device` cpu | `none` (desde 04/12/2026) |
 
 Iguais: `seedvr2_ema_3b_fp8_e4m3fn` (3,2 GiB) e `ema_vae_fp16` (0,5 GiB), enviados do PC para o volume;
-`resolution` 1080 (o lado menor, a largura no vídeo vertical), lotes de 33 quadros com 3 de sobreposição, correção de
-cor `lab`, VAE em ladrilhos, seed 42. O som e o fps saem do próprio vídeo (`GetVideoComponents` → `CreateVideo`).
+`resolution` 1080 (o lado menor, a largura no vídeo vertical), 3 quadros de sobreposição entre os lotes
+(`uniform_batch_size` ligado), correção de cor `lab`, seed 42. O som e o fps saem do próprio vídeo
+(`GetVideoComponents` → `CreateVideo`).
+
+## Progresso e previsão
+
+- O SeedVR2 faz tudo num nó só (codifica, amplia, decodifica e monta, cada fase em lotes) e a barra dele não separa as
+  fases: o pedido parecia parado no fim. O agente (PC e nuvem) lê do terminal do ComfyUI as linhas
+  `Encoding batch N/M`, `Upscaling batch N/M` e `Decoding batch N/M` e o Camarim e o `/render` mostram
+  `Lendo o vídeo 3/8`, `Ampliando 5/8`, `Decodificando 41/85`, `Montando o vídeo`, `Enviando`.
+- A barra anda pelos pesos medidos, no bloco `"progresso": {"fases": {...}}` do manifesto.
+- Antes de começar, o `/hd` e o botão do Camarim dizem quanto deve levar: `tempo_fixo_s` +
+  `tempo_por_segundo_video_s` × a duração do vídeo (manifesto). O custo previsto aparece só na aba Admin.
 
 ## Como o pedido anda
 

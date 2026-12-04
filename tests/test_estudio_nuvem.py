@@ -331,6 +331,24 @@ def test_botao_versao_hd_vem_do_manifesto(banco):
     assert "só na nuvem" in fila_render.pedir_workflow(db, conta, "bella", "upscale_nuvem", "video", destino="local")
 
 
+def test_versao_hd_diz_antes_quanto_tempo_leva_pela_duracao_do_video(banco):
+    """Antes de começar: o tempo previsto sai da duração do vídeo e da medida de GPU por segundo de vídeo do manifesto.
+    Só o tempo: custo é da aba Admin."""
+    from nucleo import progresso_render
+    db, conta = banco
+    m = json.loads((PASTA_WF / "upscale_nuvem" / "manifesto.json").read_text(encoding="utf-8"))
+    acao = next(a for a in acoes_render.listar(db, conta) if a["workflow"] == "upscale_nuvem")
+    assert acao["estimado_s"]["nuvem"] == m["tempo_estimado_s"]           # sem vídeo base: o número fixo do manifesto
+    video = _video(db, conta, titulo="ela acena")
+    previsto = int(round(m["tempo_fixo_s"] + m["tempo_por_segundo_video_s"] * fila_render._total(video)))
+    acao = next(a for a in acoes_render.listar(db, conta) if a["workflow"] == "upscale_nuvem")
+    assert acao["estimado_s"] == {"local": None, "nuvem": previsto}
+    assert "custo" not in json.dumps(acao) and "US$" not in json.dumps(acao, ensure_ascii=False)
+    r = fila_render.pedir_hd(db, conta, "telegram")
+    assert f"Deve levar cerca de {progresso_render.tempo(previsto)}." in r and "US$" not in r and "custo" not in r.lower()
+    assert progresso_render.estimativa_do_manifesto(_ultimo(db)) == previsto
+
+
 def test_agente_manda_o_video_inteiro_para_a_versao_hd(tmp_path):
     wf = Workflow(PASTA_WF / "upscale_nuvem")
     assert wf.manifesto["so_nuvem"] is True and wf.campo_do_tipo("video_base") == "video" and not wf.precisa_de_base()

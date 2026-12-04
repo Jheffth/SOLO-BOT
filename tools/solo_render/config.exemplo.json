@@ -5,7 +5,7 @@
   "comfy_iniciar": "C:\\JEFFERSON\\IA\\ComfyUI\\iniciar_comfyui.bat",
   "pasta_saida_comfy": "C:\\JEFFERSON\\IA\\ComfyUI\\output",
   "limite_geracao_s": 900,
-  "envio_tentativas": 5,
+  "envio_esperas_s": [30, 60, 120, 240, 480],
   "executor": "comfy_local",
   "nuvem_url": "",
   "nuvem_chave": ""

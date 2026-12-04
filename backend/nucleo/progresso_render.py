@@ -26,9 +26,13 @@ log = logging.getLogger("solobot.render")
 
 SILENCIO_S = 180              # sem notícia há mais que isto: o texto avisa
 PARADO_S = 900                # e há mais que isto: aviso claro, com a opção de cancelar ou refazer
-CAMPOS = ("etapa", "pedaco", "pedacos", "passo", "passos", "decorrido_s", "restante_s")
+CAMPOS = ("etapa", "pedaco", "pedacos", "passo", "passos", "lote", "lotes", "decorrido_s", "restante_s")
 ETAPAS = {"preparando": "Preparando", "gerando": "Gerando", "finalizando": "Finalizando",
-          "emendando": "Emendando o vídeo", "enviando": "Enviando o resultado"}
+          # fases em lotes (a Versão HD e os decodificadores): o agente lê do terminal do ComfyUI "Decoding batch 41/85"
+          "codificando": "Lendo o vídeo", "ampliando": "Ampliando", "decodificando": "Decodificando",
+          "montando": "Montando o vídeo", "emendando": "Emendando o vídeo", "enviando": "Enviando",
+          "reenviando": "Enviando de novo"}
+EM_LOTES = ("codificando", "ampliando", "decodificando")
 
 
 def _agora() -> datetime:
@@ -89,15 +93,25 @@ def soltar_parado(db, conta, pedido_id: int) -> bool:
 
 
 def estimativa_do_manifesto(p: RenderPedido) -> Optional[int]:
-    """Segundos previstos pelo manifesto do workflow que roda no destino do pedido: `tempo_por_segundo_video_s` vezes a
-    duração (workflows cujo tempo cresce com o vídeo) ou, sem ele, o `tempo_estimado_s`."""
+    """Segundos previstos pelo manifesto do workflow que roda no destino do pedido: `tempo_fixo_s` mais
+    `tempo_por_segundo_video_s` vezes a duração (workflows cujo tempo cresce com o vídeo) ou, sem ele, o
+    `tempo_estimado_s`. Na Versão HD a duração é a do vídeo inteiro que ela refaz."""
     from nucleo import fila_render
     try:
         nome = fila_render.workflow_do_destino(p.workflow, fila_render._destino(p), p.comando) or p.workflow
-        m = json.loads((Path(config.RENDER_WORKFLOWS_DIR) / str(nome) / "manifesto.json").read_text(encoding="utf-8-sig"))
+        duracao = p.duracao or (p.video_total if p.comando == fila_render.HD else None)
+        return previsao(str(nome), duracao)
+    except (ValueError, TypeError):
+        return None
+
+
+def previsao(workflow: str, duracao=None) -> Optional[int]:
+    """Segundos previstos para `workflow` gerar um vídeo de `duracao` segundos, pelo manifesto dele (ou None)."""
+    try:
+        m = json.loads((Path(config.RENDER_WORKFLOWS_DIR) / workflow / "manifesto.json").read_text(encoding="utf-8-sig"))
         por_segundo = m.get("tempo_por_segundo_video_s")
-        if por_segundo and p.duracao:
-            return max(1, int(round(float(por_segundo) * int(p.duracao))))
+        if por_segundo and duracao:
+            return max(1, int(round(float(m.get("tempo_fixo_s") or 0) + float(por_segundo) * float(duracao))))
         return int(m["tempo_estimado_s"]) if m.get("tempo_estimado_s") else None
     except (OSError, ValueError, TypeError, KeyError):
         return None
@@ -105,7 +119,8 @@ def estimativa_do_manifesto(p: RenderPedido) -> Optional[int]:
 
 def situacao(p: RenderPedido, estimado_s: Optional[int] = None, agora: Optional[datetime] = None) -> Optional[dict]:
     """O andamento de um pedido que está rodando (None nos outros estados):
-    {porcento, texto, real, etapa, pedaco, pedacos, passo, passos, decorrido_s, restante_s, sem_sinal_s, alerta, atrasado}.
+    {porcento, texto, real, etapa, pedaco, pedacos, passo, passos, lote, lotes, decorrido_s, restante_s, sem_sinal_s,
+    alerta, atrasado}.
     `alerta`: None | "silencio" (mais de 3 min sem notícia) | "parado" (mais de 15: cancelar ou refazer).
     `estimado_s`: a previsão de quem chama (a média da conta); sem ela, vale a do manifesto."""
     if not p or p.status != "rodando":
@@ -116,17 +131,26 @@ def situacao(p: RenderPedido, estimado_s: Optional[int] = None, agora: Optional[
     sem_sinal = max(0, int((agora - p.sinal_em).total_seconds())) if p.sinal_em else None
     s = {"porcento": max(0, min(99, int(p.progresso or 0))), "texto": "Rodando", "real": bool(info),
          "etapa": (info or {}).get("etapa"), "pedaco": None, "pedacos": None, "passo": None, "passos": None,
+         "lote": None, "lotes": None,
          "decorrido_s": decorrido, "restante_s": None, "sem_sinal_s": sem_sinal, "alerta": None, "atrasado": False}
     partes = []
     if info:
-        for campo in ("pedaco", "pedacos", "passo", "passos"):
+        for campo in ("pedaco", "pedacos", "passo", "passos", "lote", "lotes"):
             s[campo] = int(info[campo]) if isinstance(info.get(campo), (int, float)) else None
         etapa = s["etapa"]
+        varios = (s["pedacos"] or 0) > 1 and s["pedaco"]
         if etapa == "gerando" and s["pedaco"]:
-            if (s["pedacos"] or 0) > 1:
+            if varios:
                 partes.append(f"Pedaço {s['pedaco']} de {s['pedacos']}")
             if s["passos"]:
                 partes.append(("passo" if partes else "Passo") + f" {s['passo'] or 0}/{s['passos']}")
+        elif etapa in EM_LOTES or etapa == "montando":
+            # "Decodificando 41/85"; num workflow com laço, o pedaço vem na frente ("Pedaço 3 de 6 · decodificando")
+            nome = ETAPAS[etapa] + (f" {s['lote']}/{s['lotes']}" if s["lote"] and s["lotes"] else "")
+            if varios and s["pedaco"] < s["pedacos"]:
+                partes.append(f"Pedaço {s['pedaco']} de {s['pedacos']}")
+                nome = nome[0].lower() + nome[1:]
+            partes.append(nome)
         if not partes:
             partes.append(ETAPAS.get(etapa, "Rodando"))
         if isinstance(info.get("restante_s"), (int, float)):
@@ -160,7 +184,7 @@ def situacao(p: RenderPedido, estimado_s: Optional[int] = None, agora: Optional[
         if s["alerta"] == "parado":
             partes = [aviso, "você pode cancelar ou refazer"]
         else:
-            onde = [x for x in partes if x.lower().startswith(("pedaço", "passo"))]
+            onde = [x for x in partes if x.lower().startswith(("pedaço", "passo", "decodificando", "ampliando", "lendo o vídeo"))]
             partes = [aviso] + onde
     from nucleo import continuar_partes
     cena = continuar_partes.parte_de(p)           # /continuar em partes: "Parte 2 de 3" na frente do andamento

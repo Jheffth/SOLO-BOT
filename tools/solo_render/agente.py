@@ -54,8 +54,11 @@ PADROES = {
     "limite_geracao_s": 900,
     "aviso_progresso_s": 60,
     "aviso_progresso_real_s": 5,             # com o progresso real do ComfyUI (pedaço e passo), avisa quando ele muda
-    "envio_tentativas": 5,
-    "envio_espera_s": 30,
+    # A entrega do resultado ao Solo Bot: se falhar, só o ENVIO é repetido (o arquivo pronto fica guardado e nada é
+    # gerado de novo). Uma espera antes de cada nova tentativa: 30 s, 1, 2, 4 e 8 min.
+    "envio_esperas_s": [30, 60, 120, 240, 480],
+    "envio_s_por_mb": 6,                     # o tempo-limite de cada envio cresce com o arquivo (mínimo: 60 s)
+    "envio_rodadas_nuvem": 3,                # nuvem: quantas vezes a entrega recomeça a partir da saída guardada na Modal
     "executor": "comfy_local",               # comfy_local (o ComfyUI deste PC) | modal (a GPU da nuvem)
     "nuvem_url": "",                         # executor modal: o endereço do endpoint (nuvem/app.py)
     "nuvem_chave": "",                       # executor modal: a chave do Secret solo-render-nuvem (nunca vai ao git)
@@ -76,7 +79,8 @@ DO_AMBIENTE = {"SOLO_RENDER_EXECUTOR": "executor", "SOLO_RENDER_NUVEM_URL": "nuv
                "SOLO_RENDER_NUVEM_ORDEM": "nuvem_ordem", "SOLO_RENDER_NUVEM_TETO_USD": "nuvem_teto_usd"}
 
 
-CAMPOS_DO_PROGRESSO = ("etapa", "pedaco", "pedacos", "passo", "passos", "decorrido_s", "restante_s", "sem_sinal_s")
+CAMPOS_DO_PROGRESSO = ("etapa", "pedaco", "pedacos", "passo", "passos", "lote", "lotes", "decorrido_s", "restante_s",
+                       "sem_sinal_s")
 
 
 class ErroAgente(Exception):
@@ -95,6 +99,7 @@ def carregar_config(caminho: Path = AQUI / "config.json") -> dict:
         if antigo in lido and novo not in lido:
             lido[novo] = lido.pop(antigo)
     cfg = {**PADROES, **lido}
+    # `envio_tentativas` (dos config.json antigos, copiados do exemplo) não vale mais: quem manda é `envio_esperas_s`
     for variavel, chave in DO_AMBIENTE.items():
         if os.getenv(variavel):
             cfg[chave] = os.getenv(variavel)
@@ -120,7 +125,7 @@ class SoloBot:
         self.destino = destino               # que pedidos este agente pega: "local" (ComfyUI do PC) ou "nuvem"
         self.definitivo = definitivo         # nuvem: uma falha não volta para a fila (cada tentativa custa crédito)
 
-    def _pedir(self, metodo: str, rota: str, corpo=None):
+    def _pedir(self, metodo: str, rota: str, corpo=None, tempo_limite: float = None):
         """(status, json|None). Falha de rede vira status 0."""
         dados = json.dumps(corpo).encode("utf-8") if corpo is not None else None
         cab = {"X-Render-Token": self.token, "User-Agent": "solo-render/1"}
@@ -128,7 +133,7 @@ class SoloBot:
             cab["Content-Type"] = "application/json"
         req = urllib.request.Request(f"{self.url}/api/render{rota}", data=dados, method=metodo, headers=cab)
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as r:
+            with urllib.request.urlopen(req, timeout=max(self.timeout, tempo_limite or 0)) as r:
                 txt = r.read()
                 return r.status, (json.loads(txt) if txt else None)
         except urllib.error.HTTPError as e:
@@ -196,11 +201,12 @@ class SoloBot:
                 corpo[campo] = info[campo]
         return self._pedir("POST", f"/{pid}/progresso", corpo)
 
-    def concluir(self, pid: int, b64: str, mime: str, seed=None, segundos=None, quadro_final=None):
+    def concluir(self, pid: int, b64: str, mime: str, seed=None, segundos=None, quadro_final=None, tempo_limite=None):
+        """`tempo_limite` (s): um vídeo grande leva mais que o tempo-limite comum para subir."""
         corpo = {"base64": b64, "mime": mime, "seed": None if seed is None else str(seed), "segundos": segundos}
         if quadro_final:
             corpo["quadro_final"] = quadro_final
-        return self._pedir("POST", f"/{pid}/concluir", corpo)
+        return self._pedir("POST", f"/{pid}/concluir", corpo, **({"tempo_limite": tempo_limite} if tempo_limite else {}))
 
     def config_nuvem(self):
         """(status, dict): o que o dono decidiu na aba Admin do Camarim: a escolha manual da conta, os tetos e as contas
@@ -220,6 +226,11 @@ class SoloBot:
         if self.definitivo:
             corpo["definitivo"] = True
         return self._pedir("POST", f"/{pid}/falhar", corpo)
+
+    def falha_de_envio(self, pid: int, erro: str):
+        """O resultado ficou pronto e só a entrega falhou: o pedido NÃO volta para a fila (gerar de novo seria
+        desperdício). Fica em erro, com o arquivo guardado no agente; ao refazer, o agente só envia."""
+        return self._pedir("POST", f"/{pid}/falhar", {"erro": (erro or "falha de envio")[:2000], "definitivo": True})
 
 
 # ── Imagem ──────────────────────────────────────────────────────────
@@ -480,6 +491,10 @@ class Agente:
         titulo = pedido.get("titulo") or "sem título"
         log.info("Pedido #%s (%s/%s): %s — tentativa %s", pid, pedido.get("comando", "modelo"), pedido.get("workflow"),
                  titulo, pedido.get("tentativa"))
+        pendente = None if retomada else self._envio_pendente(pedido)
+        if pendente:                         # o resultado deste pedido já está pronto aqui: só a entrega tinha falhado
+            self._reenviar(pedido, pendente)
+            return
         inicio = self.relogio()
         ja_gasto = max(0.0, self.agora() - float(retomada.get("inicio") or self.agora())) if retomada else 0.0
         self._video_ref = None               # o vídeo de referência do pedido (a conta dos pedaços parte dele)
@@ -553,12 +568,13 @@ class Agente:
                 self.comfy.ao_trocar = lambda nova: self._anotar(pedido, nova, usados, estimado)
             ultimo = [0.0, None]             # quando foi o último aviso e o que ele dizia (etapa, pedaço, passo)
             pedacos = self._pedacos(wf, pedido, usados)
+            fases = progresso_comfy.fases_do_manifesto(wf.manifesto)     # a Versão HD: fases em lotes, com peso medido
 
             def ao_progredir(gasto):
                 # o que o ComfyUI contou pelo websocket (PC) ou o que a nuvem devolveu na consulta; None = sem notícia
-                info = progresso_comfy.completar(getattr(self.comfy, "ultimo_progresso", None), pedacos)
+                info = progresso_comfy.completar(getattr(self.comfy, "ultimo_progresso", None), pedacos, fases)
                 real = bool(info and info.get("fracao") is not None)
-                chave = (info["etapa"], info["pedaco"], info["passo"]) if real else None
+                chave = (info["etapa"], info["pedaco"], info["passo"], info.get("lote")) if real else None
                 espera = self.cfg["aviso_progresso_real_s"] if real and chave != ultimo[1] else self.cfg["aviso_progresso_s"]
                 if gasto - ultimo[0] < espera:
                     return
@@ -587,13 +603,8 @@ class Agente:
                     original = video_util.emendar(video_anterior, original, repete_primeiro=repete)   # já acerta a cor
             elif wf.tipo_saida == "video" and foto_base and wf.manifesto.get("acertar_cor", True):
                 original = self._acertar_cor(pid, original, foto_base)
-            quadro = ultimo_png = None
-            if wf.tipo_saida == "video":
-                ultimo_png = self._ultimo_png(pid, wf, hist, original)
-                midia, mime = video_para_envio(original), "video/mp4"
-                quadro = self._quadro_final(pid, original)
-            else:
-                midia, mime = para_envio(original, wf.manifesto.get("envio") or {})
+            ultimo_png = self._ultimo_png(pid, wf, hist, original) if wf.tipo_saida == "video" else None
+            midia, mime, quadro = self._para_entrega(pid, wf, original)
         except ErroAgente:
             self._esquecer()                 # cancelado no Solo Bot: a tarefa já saiu da nuvem
             return
@@ -610,13 +621,127 @@ class Agente:
         segundos = round(self.relogio() - inicio + ja_gasto, 1)
         if salvar:
             usados["latente"] = pid                  # o próximo /estender sabe que pode continuar daqui
-        self._guardar(pid, pedido, original, usados, segundos, ultimo_png)
+        guardado = self._guardar(pid, pedido, original, usados, segundos, ultimo_png)
         if salvar:
             self._limpar_latentes(wf)
+        # daqui em diante o resultado existe em disco: se a entrega falhar (ou o agente cair), só o envio é refeito
+        self._marcar_envio(pid, pedido, guardado, usados.get("seed"), segundos)
         self._etapa(pid, "enviando", 98, inicio, ja_gasto)
-        if self._enviar(pid, midia, mime, usados.get("seed"), segundos, quadro) is None:
-            return                           # nuvem: o Solo Bot não respondeu; a anotação fica e a entrega é refeita
+        if self._enviar(pid, midia, mime, usados.get("seed"), segundos, quadro, guardado=guardado) is None:
+            return                           # nuvem: a entrega não passou; a anotação fica e ela recomeça da saída guardada
         self._fim_do_pedido()
+
+    # ── Reenvio: um resultado pronto nunca é gerado de novo só porque a entrega falhou ──
+    def _para_entrega(self, pid, wf, original: bytes) -> tuple:
+        """(mídia, mime, quadro final) como vão ao Solo Bot: o vídeo dentro do limite de envio, a foto em JPEG."""
+        if wf.tipo_saida == "video":
+            return video_para_envio(original), "video/mp4", self._quadro_final(pid, original)
+        midia, mime = para_envio(original, wf.manifesto.get("envio") or {})
+        return midia, mime, None
+
+    def _marca_de_envio(self, pid) -> Path:
+        return Path(self.cfg["pasta_resultados"]).parent / "envio_pendente" / f"{int(pid)}.json"
+
+    def _marcar_envio(self, pid, pedido: dict, arquivo, seed, segundos) -> None:
+        """Anota que o resultado do pedido está pronto em `arquivo` e ainda não chegou ao Solo Bot. Se a entrega
+        falhar de vez, ou o agente cair no meio dela, o pedido volta (sozinho ou pelo "Refazer") e só o envio roda."""
+        if not arquivo:
+            return
+        try:
+            marca = self._marca_de_envio(pid)
+            marca.parent.mkdir(parents=True, exist_ok=True)
+            marca.write_text(json.dumps({"pedido": pid, "workflow": pedido.get("workflow"), "arquivo": str(arquivo),
+                                         "seed": None if seed is None else str(seed), "segundos": segundos,
+                                         "em": datetime.now().isoformat(timespec="seconds")}, ensure_ascii=False),
+                             encoding="utf-8")
+        except (OSError, TypeError, ValueError):
+            log.warning("Pedido #%s: não consegui anotar o envio pendente", pid, exc_info=True)
+
+    def _desmarcar_envio(self, pid) -> None:
+        try:
+            self._marca_de_envio(pid).unlink()
+        except (OSError, TypeError, ValueError):
+            pass
+
+    def _envio_pendente(self, pedido: dict):
+        """A anotação de um resultado pronto deste pedido que ainda não foi entregue, ou None. Só vale se o arquivo
+        ainda existe e o pedido continua o mesmo workflow (um pedido convertido em outro é gerado de novo)."""
+        pid = pedido.get("id")
+        try:
+            marca = self._marca_de_envio(pid)
+            if not marca.exists():
+                return None
+            dados = json.loads(marca.read_text(encoding="utf-8"))
+            arquivo = Path(dados["arquivo"])
+            if dados.get("workflow") == pedido.get("workflow") and arquivo.is_file() and arquivo.stat().st_size > 0:
+                return dados
+        except (OSError, TypeError, ValueError, KeyError):
+            pass
+        self._desmarcar_envio(pid)
+        return None
+
+    def _reenviar(self, pedido: dict, pendente: dict) -> None:
+        """O pedido voltou (a reserva venceu durante a falha, o agente reiniciou, ou o dono pediu para refazer) e o
+        resultado dele já está em disco: entrega o arquivo guardado. O ComfyUI não é chamado."""
+        pid, arquivo = pedido["id"], Path(pendente["arquivo"])
+        log.info("Pedido #%s: o resultado já está pronto em %s (só a entrega tinha falhado); envio de novo, sem gerar "
+                 "outra vez", pid, arquivo)
+        inicio = self.relogio()
+        try:
+            wf = Workflow(Path(self.cfg["pasta_workflows"]) / pedido["workflow"])
+            midia, mime, quadro = self._para_entrega(pid, wf, arquivo.read_bytes())
+        except Exception as e:  # noqa: BLE001 — sem o arquivo guardado, o pedido é gerado de novo na próxima vez
+            log.exception("Pedido #%s: não consegui preparar o reenvio do arquivo guardado", pid)
+            self._desmarcar_envio(pid)
+            self.bot.falhar(pid, f"não consegui reenviar o resultado guardado ({type(e).__name__}: {e})")
+            return
+        self._etapa(pid, "reenviando", 98, inicio, 0.0)
+        self._enviar(pid, midia, mime, pendente.get("seed"), pendente.get("segundos"), quadro, guardado=arquivo)
+
+    def _esperas_de_envio(self) -> list:
+        """A espera antes de cada nova tentativa de entrega (30 s, 1, 2, 4 e 8 min, por padrão)."""
+        esperas = self.cfg.get("envio_esperas_s")
+        if not isinstance(esperas, (list, tuple)):
+            esperas = PADROES["envio_esperas_s"]
+        try:
+            return [max(0.0, float(x)) for x in esperas]
+        except (TypeError, ValueError):
+            return [float(x) for x in PADROES["envio_esperas_s"]]
+
+    def _limite_do_envio(self, tamanho: int) -> float:
+        """O tempo-limite de um envio, em segundos: cresce com o arquivo (um vídeo de 48 MB não sobe em 60 s)."""
+        return max(60.0, 30.0 + tamanho / 1048576 * float(self.cfg.get("envio_s_por_mb") or 6))
+
+    def _aguardar_reenvio(self, pid, espera: float) -> None:
+        """Espera antes de tentar a entrega de novo, dando notícia ao Solo Bot a cada 30 s: o pedido segue reservado
+        para este agente (sem isso a reserva venceria e ele voltaria para a fila no meio da espera)."""
+        resta = float(espera)
+        while resta > 0:
+            passo = min(30.0, resta)
+            self.dormir(passo)
+            resta -= passo
+            try:
+                self.bot.progresso(pid, 98, {"etapa": "reenviando", "sem_sinal_s": 0})
+            except Exception:  # noqa: BLE001 — o Solo Bot pode estar fora: é justamente por isso que se espera
+                pass
+
+    def _outra_rodada(self) -> bool:
+        """Nuvem: a entrega pode recomeçar mais uma vez a partir da saída guardada na Modal (volume solo-render-saidas)?
+        As rodadas ficam contadas na anotação do pedido; passou de `envio_rodadas_nuvem`, vira falha de envio."""
+        estado = self._ler_retomada()
+        if not estado:
+            return False
+        feitas = int(estado.get("entregas") or 0) + 1
+        if feitas >= int(self.cfg.get("envio_rodadas_nuvem") or 3):
+            return False
+        estado["entregas"] = feitas
+        try:
+            parcial = self._estado.with_suffix(".parcial")
+            parcial.write_text(json.dumps(estado, ensure_ascii=False), encoding="utf-8")
+            os.replace(parcial, self._estado)
+        except (OSError, TypeError, ValueError):
+            return False
+        return True
 
     def _latente_de(self, base_id, workflow: str, wf=None, pedido: dict = None) -> int:
         """O número do pedido base, se o latente dele pode continuar o vídeo; senão 0 (o trecho nasce do último quadro).
@@ -888,13 +1013,16 @@ class Agente:
 
     def _guardar(self, pid, pedido, original: bytes, usados: dict, segundos: float, ultimo_png: bytes = None):
         """Cópia local por dia: a foto original e um .json com o que foi usado (num vídeo, também o PNG do último
-        quadro, que vira a imagem inicial do trecho seguinte)."""
+        quadro, que vira a imagem inicial do trecho seguinte). Devolve o caminho do arquivo guardado (ou None): é dele
+        que a entrega é refeita se o envio falhar."""
+        guardado = None
         try:
             pasta = Path(self.cfg["pasta_resultados"]) / datetime.now().strftime("%Y-%m-%d")
             pasta.mkdir(parents=True, exist_ok=True)
             base = pasta / f"render_{pid}"
             ext = (".mp4" if original[4:8] == b"ftyp" else ".png" if original[:8] == b"\x89PNG\r\n\x1a\n" else ".jpg")
             base.with_suffix(ext).write_bytes(original)
+            guardado = base.with_suffix(ext)
             png = base.with_name(f"render_{pid}_ultimo.png")
             if ultimo_png:
                 png.write_bytes(ultimo_png)
@@ -912,6 +1040,7 @@ class Agente:
         except OSError:
             log.exception("Pedido #%s: não consegui guardar a cópia local", pid)
         self._limpar_resultados()
+        return guardado
 
     def _limpar_resultados(self) -> int:
         """Com `resultados_dias` > 0 (a VPS, de disco pequeno): apaga as pastas de dia mais velhas que isso.
@@ -936,32 +1065,57 @@ class Agente:
             return 0
         return apagadas
 
-    def _enviar(self, pid, foto: bytes, mime: str, seed, segundos, quadro=None):
-        """True = entregue; False = recusado ou falhou de vez (já avisado); None = só na nuvem: o Solo Bot não
-        respondeu em nenhuma tentativa (está reiniciando), e o resultado segue guardado na nuvem para a retomada."""
+    SEM_REPETIR = (401, 403, 404, 413)    # token recusado, pedido inexistente, arquivo grande demais: repetir não muda
+
+    def _enviar(self, pid, foto: bytes, mime: str, seed, segundos, quadro=None, guardado=None):
+        """Entrega o resultado ao Solo Bot. Se o envio falha (tempo esgotado, 502, conexão caída), repete SÓ o envio,
+        com espera crescente (30 s, 1, 2, 4 e 8 min) e tempo-limite proporcional ao arquivo: nada é gerado de novo.
+
+        True = entregue; False = recusado, ou falha de envio (já avisada: o arquivo fica em `guardado` e a anotação
+        de envio pendente fica em disco, para o pedido ser só reenviado quando voltar); None = só na nuvem: a entrega
+        não passou e vai recomeçar da saída guardada na Modal (a anotação de retomada fica)."""
         b64 = base64.b64encode(foto).decode("ascii")
-        ultimo, st = None, 0
-        for tentativa in range(1, int(self.cfg["envio_tentativas"]) + 1):
-            st, corpo = self.bot.concluir(pid, b64, mime, seed, segundos, **({"quadro_final": quadro} if quadro else {}))
+        extras = {"quadro_final": quadro} if quadro else {}
+        limite = self._limite_do_envio(len(b64))
+        if limite > float(getattr(self.bot, "timeout", 60) or 60):
+            extras["tempo_limite"] = limite
+        esperas = self._esperas_de_envio()
+        nome = Path(guardado).name if guardado else None
+        ultimo, st, feitas = None, 0, 0
+        for tentativa in range(len(esperas) + 1):
+            if tentativa:
+                espera = esperas[tentativa - 1]
+                log.warning("Pedido #%s: envio %d falhou (%s). O resultado está guardado%s: tento só o envio de novo em "
+                            "%d s, sem gerar outra vez", pid, feitas, ultimo, f" em {guardado}" if guardado else "", espera)
+                self._aguardar_reenvio(pid, espera)
+            st, corpo = self.bot.concluir(pid, b64, mime, seed, segundos, **extras)
+            feitas += 1
             if st == 200:
-                log.info("Pedido #%s pronto em %.0f s (%d KB enviados)", pid, segundos, len(foto) // 1024)
+                log.info("Pedido #%s pronto em %.0f s (%d KB enviados%s)", pid, float(segundos or 0), len(foto) // 1024,
+                         f", na {feitas}ª tentativa de envio" if feitas > 1 else "")
+                self._desmarcar_envio(pid)
                 return True
             detalhe = (corpo or {}).get("detail") if isinstance(corpo, dict) else None
             if st in (409, 422):                # cancelado no meio, ou imagem recusada: não adianta repetir
                 log.error("Pedido #%s: o Solo Bot recusou a foto (HTTP %s): %s", pid, st, detalhe)
+                self._desmarcar_envio(pid)
                 if st == 422:
                     self.bot.falhar(pid, f"o Solo Bot recusou a imagem gerada: {detalhe}")
                 return False
             ultimo = f"HTTP {st}: {detalhe}" if st else "Solo Bot fora do alcance"
-            log.warning("Pedido #%s: envio %d falhou (%s); tento de novo", pid, tentativa, ultimo)
-            if tentativa < int(self.cfg["envio_tentativas"]):
-                self.dormir(self.cfg["envio_espera_s"])
-        if self.na_nuvem and self._estado.exists() and (st == 0 or (st >= 500 and st != 502)):
-            log.warning("Pedido #%s: o Solo Bot não respondeu à entrega (%s); o resultado fica na nuvem e eu entrego "
-                        "quando ele voltar", pid, ultimo)
+            if st in self.SEM_REPETIR:
+                break
+        if self.na_nuvem and self._estado.exists() and st not in self.SEM_REPETIR and self._outra_rodada():
+            log.warning("Pedido #%s: a entrega não passou em %d tentativas (%s); o resultado segue guardado na nuvem e a "
+                        "entrega recomeça dele, sem rodar o workflow de novo", pid, feitas, ultimo)
             return None
-        self.bot.falhar(pid, f"não consegui entregar a foto depois de {self.cfg['envio_tentativas']} tentativas ({ultimo}); "
-                             "a cópia ficou no PC")
+        log.error("Pedido #%s: FALHA DE ENVIO depois de %d tentativas (%s). O arquivo ficou guardado%s; quando o pedido "
+                  "voltar (ou for refeito), eu só envio, sem gerar outra vez", pid, feitas, ultimo,
+                  f" em {guardado}" if guardado else "")
+        texto = (f"falha de envio: o resultado ficou pronto, mas não chegou ao Solo Bot depois de {feitas} tentativas "
+                 f"({ultimo}). O arquivo está guardado{f' ({nome})' if nome else ''}: refaça o pedido e eu só envio, sem "
+                 "gerar outra vez.")
+        (getattr(self.bot, "falha_de_envio", None) or self.bot.falhar)(pid, texto)
         return False
 
     def rodar(self):

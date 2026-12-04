@@ -139,8 +139,8 @@ Laço:
 Sobe com o Windows pelo Agendador de Tarefas ("ao fazer logon"), minimizado. Log em `%LOCALAPPDATA%\Solo\Render\render.log`.
 
 Extras implementados: com `comfy_iniciar` no `config.json`, abre o ComfyUI sozinho se estiver fechado; pedido cancelado
-com `/render cancelar` durante a geração interrompe o ComfyUI; entrega ao Solo Bot com 5 tentativas (30 s entre elas)
-antes de desistir; o manifesto é conferido contra o `workflow_api.json` (nó reexportado com outro ID vira erro claro).
+com `/render cancelar` durante a geração interrompe o ComfyUI; se a entrega ao Solo Bot falha, só o envio é repetido
+(30 s, 1, 2, 4 e 8 min), sem gerar de novo (ver "Reenvio sem refazer"); o manifesto é conferido contra o `workflow_api.json` (nó reexportado com outro ID vira erro claro).
 
 Testes (`tests/test_solo_render_agente.py`, 13 testes): montagem do workflow `modelo` real, limites do manifesto, erros
 legíveis do ComfyUI, laço com ComfyUI e Solo Bot falsos, clientes HTTP reais contra servidores locais e um ponta a ponta
@@ -1043,9 +1043,30 @@ original. No Camarim, o botão "Versão HD" vem da lista de ações (`wf:upscale
 `POST /estudio/workflow/upscale_nuvem`, que cai no mesmo `fila_render.pedir_hd`. Detalhes:
 `tools/solo_render/workflows/upscale_nuvem/INFO.md`.
 
-Teste real (vídeo de 23,6 s, 736x1280 → 1080x1878): 515 s de geração, pico de 17,9 GB de VRAM, US$ 0,51; 30 s de
-vídeo dão ~11 min e ~US$ 0,65. O rosto continua o mesmo e a nitidez medida triplica; os contornos (óculos, cílios)
-saem um pouco marcados demais. Falta um pedido de ponta a ponta pelo bot e pelo Camarim.
+Teste real de 02/12 (vídeo de 23,6 s, 736x1280 → 1080x1878): 515 s de geração, pico de 17,9 GB de VRAM, US$ 0,51. O
+rosto continua o mesmo e a nitidez medida triplica; os contornos (óculos, cílios) saem um pouco marcados demais.
+
+**Configuração desde 04/12/2026.** Medida na conta reserva com o mesmo corte de 10 s, uma variável por vez (tabela,
+prancha e números por fase no `INFO.md`): nó 5 com `offload_device` none e `batch_size` 65 (eram cpu e 33), VAE sem
+ladrilhos (`encode_tiled` e `decode_tiled` false). Modelo, resolução, cor, seed e os 3 quadros de sobreposição não
+mudaram, e a saída é visualmente igual à de antes. O pico de VRAM passa de 18 para ~46 GB (de 96). O ganho é de ~13 a
+16%, não mais: o tempo é do VAE em 1080x1878 (decodificar custa 0,385 s por quadro com qualquer lote ou ladrilho).
+
+| Vídeo (24 qps) | Tempo de GPU | Espera total | Custo estimado |
+|---|---|---|---|
+| 30 s | ~9,5 min | ~11 min | ~US$ 0,65 |
+| 1 min | ~19 min | ~20 min | ~US$ 1,20 |
+| 1 min 45 s | ~33 min (eram ~39) | ~34 min | ~US$ 2,00 |
+
+São ~18,5 s de GPU por segundo de vídeo (eram ~22). O manifesto traz `tempo_fixo_s` (80) e `tempo_por_segundo_video_s`
+(18,5): antes de começar, a resposta do `/hd` e o botão do Camarim dizem "Deve levar cerca de N min" pela duração do
+vídeo (`progresso_render.previsao`). O custo previsto (segundos × ~US$ 0,001, com a janela de 60 s da GPU ligada)
+aparece só na aba Admin, em "Gerando agora" e "Aguardando" do agente da nuvem (`admin_nuvem.custo_previsto`): nenhuma
+rota do Estúdio nem mensagem do bot traz custo ou conta.
+
+O andamento mostra a fase e o lote (`Lendo o vídeo 3/8`, `Ampliando 5/8`, `Decodificando 41/85`, `Montando o vídeo`,
+`Enviando`): ver "Fases em lotes" em "Progresso real dos pedidos". Compilar o VAE (`torch.compile`) dá mais ~30% no
+VAE, mas custa ~4 min de compilação por pedido: só entra se o cache da compilação for guardado num volume (não feito).
 
 ### Juntar casal e corte de câmera no editor (03/12/2026)
 
@@ -1335,8 +1356,50 @@ rodando · há N min`, e a barra segue andando cada vez mais devagar. O bot não
 no `/render`. Nada disso cita conta da nuvem, GPU usada ou custo (isso é só da aba Admin).
 
 **Estimativa sem progresso real.** A média da conta para o mesmo comando e duração; sem histórico, o manifesto:
-`tempo_por_segundo_video_s` × duração (campo opcional, para workflows cujo tempo cresce com o vídeo: danca2 = 90,
-danca_nuvem = 18) ou, sem ele, `tempo_estimado_s`.
+`tempo_fixo_s` + `tempo_por_segundo_video_s` × duração (campos opcionais, para workflows cujo tempo cresce com o
+vídeo: danca2 = 90, danca_nuvem = 18, upscale_nuvem = 80 + 18,5) ou, sem eles, `tempo_estimado_s`. Na Versão HD a
+duração é a do vídeo inteiro, e a previsão do manifesto vale antes da média (cada vídeo tem um tamanho).
+
+**Fases em lotes (04/12/2026).** O progresso do websocket só conta o passo do amostrador. Um nó que faz tudo sozinho
+(o SeedVR2 da Versão HD) manda uma barra só, e os decodificadores comuns não mandam nenhuma: a barra chegava perto do
+fim e parava na decodificação (na HD de 03/12, 85 lotes de ~15 s sem notícia). Agora:
+
+- o `Ouvinte` assina as linhas do terminal do ComfyUI (`PATCH /internal/logs/subscribe`; chegam pelo mesmo websocket,
+  mensagem `logs`) e o `Acompanhamento` reconhece `Encoding batch N/M`, `Upscaling batch N/M`, `Decoding batch N/M` e
+  o início da montagem (`progresso_comfy.fase_da_linha`). Um ComfyUI sem essa rota segue como antes;
+- o nó que decodifica (`VAEDecode`, `VAEDecodeTiled`, `WanVideoDecode`...) e o que monta o vídeo (`VHS_VideoCombine`,
+  `CreateVideo`, `SaveVideo`) são reconhecidos pela classe: depois do último passo o pedido mostra `Decodificando`
+  (com o ladrilho, se o nó tiver barra) e `Montando o vídeo`. Num laço (danca2), entre um pedaço e outro aparece
+  `Pedaço 3 de 6 · decodificando`, e a barra continua na parte da geração;
+- com `"progresso": {"fases": {"preparando": 1, "codificando": 23, ...}}` no manifesto (os pesos medidos; vale a
+  proporção), a barra soma as fases prontas e a parte feita da atual, até 95%; o resto é buscar e enviar. O que falta
+  sai da velocidade real desde a primeira fase. Sem o bloco, valem pesos padrão (`FASES_PADRAO`);
+- o resumo e o `POST /api/render/{id}/progresso` ganharam `lote` e `lotes`; as etapas novas são `codificando`
+  ("Lendo o vídeo"), `ampliando`, `decodificando`, `montando` e `reenviando` ("Enviando de novo").
+
+Vale para o PC e para a nuvem (o mesmo `progresso_comfy.py`). Na nuvem precisa do deploy do app da Modal.
+
+### Reenvio sem refazer (04/12/2026)
+
+Quando o ComfyUI terminou e só a entrega ao Solo Bot falha (tempo esgotado, 502, conexão caída), **nada é gerado de
+novo**. Em `agente.py`:
+
+- o resultado é guardado em `resultados/<dia>/render_<id>.*` antes do envio e anotado em
+  `envio_pendente/<id>.json` (ao lado da pasta de resultados);
+- o envio é repetido até 5 vezes, com espera crescente (`envio_esperas_s`: 30 s, 1, 2, 4 e 8 min) e tempo-limite
+  proporcional ao arquivo (`envio_s_por_mb`, mínimo de 60 s). Durante a espera o agente dá notícia a cada 30 s
+  (etapa `reenviando`), para a reserva do pedido não vencer. 409, 422, 401, 403, 404 e 413 não são repetidos;
+- esgotadas as tentativas, o pedido vira **falha de envio**: `POST /falhar` com `definitivo` (não volta para a fila),
+  erro "falha de envio: ... O arquivo está guardado (render_N.mp4)", e tudo fica no `render.log`. O arquivo e a
+  anotação continuam em disco;
+- quando o pedido volta (o dono pede para refazer, a reserva venceu com o Solo Bot fora, ou o agente reiniciou no
+  meio da entrega), o agente acha a anotação e **só envia**: o ComfyUI não é chamado. Entregue, a anotação some. Ela
+  não vale se o arquivo sumiu ou se o pedido virou outro workflow;
+- **nuvem:** a tarefa pronta fica no volume `solo-render-saidas` até o Solo Bot receber. Se as tentativas não passam,
+  a anotação de retomada fica e a entrega recomeça da saída guardada (até `envio_rodadas_nuvem` = 3 rodadas), sem
+  rodar o workflow de novo; depois disso, falha de envio, com a cópia em `resultados` na VPS.
+
+O `envio_tentativas` dos `config.json` antigos não é mais lido.
 
 **Deploy.** O progresso na nuvem precisa de UM deploy do app da Modal (o `rodador.py` novo e o `progresso_comfy.py` vão
 montados na imagem; não há rebuild). Sem esse deploy tudo funciona como antes: o `GET` não traz `progresso` e o agente

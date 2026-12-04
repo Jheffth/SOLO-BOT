@@ -597,7 +597,7 @@ def test_retomada_descarta_o_pedido_que_nao_esta_mais_rodando_e_espera_o_solo_bo
 def test_solo_bot_fora_na_hora_da_entrega_nao_perde_o_resultado_da_nuvem(tmp_path):
     """O Solo Bot reiniciando bem na entrega: no agente da nuvem o pedido não vira erro; a entrega é refeita."""
     modal, bot = ModalDeMentira(tmp_path), BotQueReinicia([dict(PEDIDO_NUVEM)])
-    a, _ = _agente_nuvem(tmp_path, modal, bot, envio_tentativas=2, envio_espera_s=0)
+    a, _ = _agente_nuvem(tmp_path, modal, bot, envio_esperas_s=[0])
     bot.st_concluir = 0
     assert a.uma_volta() == 0
     assert len([c for c in bot.chamadas if c[0] == "concluir"]) == 2 and not [c for c in bot.chamadas if c[0] == "falhar"]
@@ -608,7 +608,7 @@ def test_solo_bot_fora_na_hora_da_entrega_nao_perde_o_resultado_da_nuvem(tmp_pat
     assert not (tmp_path / "em_andamento.json").exists() and _tarefas(modal) == []
     # um erro de verdade do Solo Bot (a mídia recusada) continua virando erro do pedido, sem ficar em laço
     modal2, bot2 = ModalDeMentira(tmp_path / "b"), BotQueReinicia([dict(PEDIDO_NUVEM)])
-    b, _ = _agente_nuvem(tmp_path / "b", modal2, bot2, envio_tentativas=2, envio_espera_s=0)
+    b, _ = _agente_nuvem(tmp_path / "b", modal2, bot2, envio_esperas_s=[0])
     bot2.st_concluir = 422
     assert b.uma_volta() == 0
     assert bot2.chamadas[-1][0] == "falhar" and not (tmp_path / "b" / "em_andamento.json").exists() and _tarefas(modal2) == []

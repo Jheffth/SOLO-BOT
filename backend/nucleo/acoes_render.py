@@ -139,6 +139,12 @@ def listar(db: Session, conta: Conta) -> list:
             vistos.add(chave)
             deduzida = _deduzida(m)["pede"]
             pede = {**deduzida, **(bloco.get("pede") if isinstance(bloco.get("pede"), dict) else {})}
+            estimado = _estimativa(db, conta, comando if conhecido else "workflow", m, todos)
+            if m["id"] == fila_render.HD_WORKFLOW:     # a Versão HD: o tempo é o do vídeo base atual, pela duração dele
+                from nucleo import progresso_render
+                video = fila_render.video_base_atual(db, conta)
+                previsto = progresso_render.previsao(m["id"], fila_render._total(video)) if video else None
+                estimado = {"local": None, "nuvem": previsto or estimado.get("nuvem")}
             if "base" not in (bloco.get("pede") or {}) and comando in BASE:
                 pede["base"] = BASE[comando]
             saida.append({"id": chave, "comando": comando, "workflow": m["id"], "como": como,
@@ -149,7 +155,7 @@ def listar(db: Session, conta: Conta) -> list:
                           # só na nuvem: a tela trava o seletor PC/Nuvem em Nuvem e explica por quê
                           "so_nuvem": fila_render.so_nuvem(m["id"]),
                           "so_nuvem_dica": fila_render.aviso_so_nuvem(m["id"]),
-                          "estimado_s": _estimativa(db, conta, comando if conhecido else "workflow", m, todos),
+                          "estimado_s": estimado,
                           "por_segundo": {d: {"fixo": v[0], "cada": v[1]} for d, v in POR_SEGUNDO.get(comando, {}).items()} or None})
     return sorted(saida, key=lambda a: ORDEM.index(a["id"]) if a["id"] in ORDEM else len(ORDEM))
 

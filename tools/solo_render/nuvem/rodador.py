@@ -89,7 +89,8 @@ class Rodador:
         self._ouvir = ouvir if ouvir is not None else (self._escutar_ws if pedir is None else None)
 
     def _escutar_ws(self, workflow: dict, prompt_id: str):
-        """Escuta o websocket do ComfyUI do contêiner. É só leitura do que ele já informa: nada roda a mais na GPU."""
+        """Escuta o websocket do ComfyUI do contêiner (o passo do amostrador e, pelas linhas do terminal, as fases em
+        lotes: "Decoding batch 41/85"). É só leitura do que ele já informa: nada roda a mais na GPU."""
         import progresso_comfy
         acomp = progresso_comfy.Acompanhamento(workflow, prompt_id)
         ouvinte = progresso_comfy.Ouvinte(self.url, CLIENTE, acomp.receber)
@@ -200,7 +201,7 @@ class Rodador:
             resumo = acomp.resumo()
             if not resumo:
                 return
-            chave, agora = (resumo["etapa"], resumo["pedaco"], resumo["passo"]), self.relogio()
+            chave, agora = (resumo["etapa"], resumo["pedaco"], resumo["passo"], resumo.get("lote")), self.relogio()
             parado = agora - contado[1]
             if (chave != contado[0] and parado >= PROGRESSO_MUDOU_S) or parado >= PROGRESSO_IGUAL_S or contado[0] is None:
                 contado[0], contado[1] = chave, agora
