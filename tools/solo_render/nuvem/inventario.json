@@ -1,5 +1,5 @@
 {
-  "gerado_em": "2026-12-03T08:34:57",
+  "gerado_em": "2026-12-03T23:59:58",
   "comfyui": {
     "pasta": "C:\\JEFFERSON\\IA\\ComfyUI",
     "url": "https://github.com/comfyanonymous/ComfyUI.git",
@@ -352,6 +352,29 @@
         "vae/qwen_image_2.1_vae_bf16.safetensors"
       ]
     },
+    "pose_casal": {
+      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\tools\\solo_render\\workflows\\pose_casal\\workflow_api.json",
+      "classes": [
+        "CLIPLoader",
+        "ImageScaleToTotalPixels",
+        "KSampler",
+        "LoadImage",
+        "LoraLoaderModelOnly",
+        "QwenImage21Cache",
+        "SaveImage",
+        "TextEncodeQwenImage21",
+        "UNETLoader",
+        "VAEDecode",
+        "VAELoader"
+      ],
+      "nos_personalizados": [],
+      "modelos": [
+        "diffusion_models/qwen_image_2.1_bf16.safetensors",
+        "loras/chatrlabs-omni-lora-v0.1-bf16.safetensors",
+        "text_encoders/qwen3vl_8b_int8_convrot.safetensors",
+        "vae/qwen_image_2.1_vae_bf16.safetensors"
+      ]
+    },
     "upscale_nuvem": {
       "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\tools\\solo_render\\workflows\\upscale_nuvem\\workflow_api.json",
       "classes": [
@@ -663,7 +686,8 @@
         "cena",
         "corte_quadro",
         "edicao",
-        "modelo"
+        "modelo",
+        "pose_casal"
       ],
       "origem": "workflow"
     },
@@ -689,6 +713,14 @@
         "arquivo": "diffusion_models/wan_animate_2_bf16.safetensors",
         "licenca": "apache-2.0"
       }
+    },
+    {
+      "caminho": "loras/chatrlabs-omni-lora-v0.1-bf16.safetensors",
+      "bytes": 671151136,
+      "usado_por": [
+        "pose_casal"
+      ],
+      "origem": "workflow"
     },
     {
       "caminho": "loras/lightx2v_I2V_14B_480p_cfg_step_distill_rank64_bf16.safetensors",
@@ -842,7 +874,8 @@
         "cena",
         "corte_quadro",
         "edicao",
-        "modelo"
+        "modelo",
+        "pose_casal"
       ],
       "origem": "workflow"
     },
@@ -927,7 +960,8 @@
         "cena",
         "corte_quadro",
         "edicao",
-        "modelo"
+        "modelo",
+        "pose_casal"
       ],
       "origem": "workflow"
     },
@@ -1450,8 +1484,8 @@
     "yarl": "1.25.1",
     "zipp": "4.1.2"
   },
-  "total_bytes": 266482635888,
-  "total_gb": 248.18,
+  "total_bytes": 267153787024,
+  "total_gb": 248.81,
   "so_nuvem_gb": 128.9,
-  "pasta_models_gb": 163.78
+  "pasta_models_gb": 164.4
 }

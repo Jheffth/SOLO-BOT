@@ -1,0 +1,113 @@
+{
+  "id": "pose_casal",
+  "nome": "Foto de cena: o mesmo casal, no mesmo lugar e luz, em outra posição (Qwen-Image 2.1 Edit + LoRA)",
+  "tipo": "imagem",
+  "comando": "",
+  "origem": "casal (Qwen-Image 2.1 Edit) com três imagens e LoRA entre o modelo e o sampler",
+  "interno": true,
+  "tempo_estimado_s": 320,
+  "limite_s": 1500,
+  "campos": [
+    {
+      "id": "imagem",
+      "rotulo": "Foto do casal (image 1): define lugar, luz, roupa e o formato da saída",
+      "tipo": "imagem",
+      "no": "7",
+      "entrada": "image",
+      "obrigatorio": true
+    },
+    {
+      "id": "ref1",
+      "rotulo": "Rosto dela (image 2)",
+      "tipo": "imagem",
+      "no": "13",
+      "entrada": "image",
+      "obrigatorio": true,
+      "papel": "rosto dela"
+    },
+    {
+      "id": "ref2",
+      "rotulo": "Rosto dele (image 3, opcional)",
+      "tipo": "imagem",
+      "no": "14",
+      "entrada": "image",
+      "obrigatorio": false,
+      "papel": "rosto dele",
+      "se_faltar": {
+        "desligar": [
+          {
+            "no": "8",
+            "entrada": "images.image_3"
+          }
+        ],
+        "remover": [
+          "14",
+          "17"
+        ]
+      }
+    },
+    {
+      "id": "positivo",
+      "rotulo": "Posição nova (prompt)",
+      "tipo": "texto",
+      "no": "8",
+      "entrada": "prompt",
+      "obrigatorio": true
+    },
+    {
+      "id": "negativo",
+      "rotulo": "Negativo",
+      "tipo": "texto",
+      "no": "8",
+      "entrada": "negative_prompt",
+      "padrao": "lowres, blurry, deformed, bad anatomy, extra fingers, extra limbs, merged faces, extra people, third person, duplicated person, different face, text, watermark"
+    },
+    {
+      "id": "seed",
+      "rotulo": "Seed",
+      "tipo": "seed",
+      "no": "9",
+      "entrada": "seed",
+      "padrao": "aleatoria"
+    },
+    {
+      "id": "lora_forca",
+      "rotulo": "Força do LoRA (0 = desligado)",
+      "tipo": "numero",
+      "no": "2",
+      "entrada": "strength_model",
+      "padrao": 0.9,
+      "min": 0,
+      "max": 1.5
+    },
+    {
+      "id": "cfg",
+      "rotulo": "CFG",
+      "tipo": "numero",
+      "no": "9",
+      "entrada": "cfg",
+      "padrao": 4.0,
+      "min": 1,
+      "max": 8
+    },
+    {
+      "id": "passos",
+      "rotulo": "Passos",
+      "tipo": "numero",
+      "no": "9",
+      "entrada": "steps",
+      "padrao": 30,
+      "min": 8,
+      "max": 50
+    }
+  ],
+  "saida": {
+    "no": "11",
+    "tipo": "imagem"
+  },
+  "envio": {
+    "formato": "image/jpeg",
+    "qualidade": 92,
+    "lado_maior": 2048
+  }
+}
