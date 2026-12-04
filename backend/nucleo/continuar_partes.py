@@ -36,20 +36,28 @@ PENDENTE_VALE_S = 900          # a pergunta "vai sair em 3 partes, confirmar?" v
 IDENTIDADE_FIXA = ("Same woman and same man as in the previous segment, same outfit and accessories, same place and "
                    "same light; one continuous shot that starts from the last frame.")
 
-INSTRUCAO_PLANO = """You plan how many segments an adult image-to-video sequence needs to show what the user asked.
-You receive the story so far, the user's idea (Portuguese), the duration of one segment and, sometimes, the LAST FRAME
-of the video so far as an image (the current pose, place and framing).
+INSTRUCAO_PLANO = """You split the user's idea for the next moments of an adult image-to-video sequence into 1 to 3
+segments. You receive the user's idea (Portuguese) and the duration of one segment. You do NOT write the scene and you
+do NOT invent anything: you only decide how many segments the idea needs and which of ITS actions go in each one.
 Answer with STRICT JSON only, no comments, no markdown:
 {"partes": 1, "segmentos": [{"acao": "<Portuguese: what happens in this part>", "mudanca": true}]}
 Rules:
-- 1 part when the action fits one segment: continuing the same act, or a small change;
-- 2 or 3 parts when there is a change of position followed by a new act, several actions in sequence, or a camera
-  move added to an action;
-- never more than 3 parts. Each part is one clear step, in the order of the idea; together they cover everything the
-  user asked, and the last part ends in the final state the user asked for;
-- "acao" is written in Portuguese, concrete and self-contained (who does what);
+- use ONLY what the idea says. Every "acao" is made of the user's own actions, positions and camera moves, in the
+  user's words or very close to them. Never add an action, a position, a person or a detail that is not in the idea;
+- never continue, repeat or mention what was happening before the idea: the first part already starts the first
+  action the idea asks for;
+- if the idea names a position or an act, keep exactly that one; never swap it for another;
+- keep the user's order. Every action of the idea appears in exactly one part; nothing is dropped;
+- 1 part when the idea fits one segment: one action, continuing the same act, or a small change;
+- 2 or 3 parts when the idea has a change of position followed by a new act, several actions in sequence, or a camera
+  move added to an action. Never more than 3. The last part ends in the final state the idea asks for;
 - "mudanca" is true when that part changes the position, the act or the camera; false when it keeps them;
 - "partes" equals the number of items in "segmentos". Adults only."""
+
+INSTRUCAO_PLANO_FIEL = """You check a plan that splits a user's idea (Portuguese) into parts.
+Is the PLAN faithful to the IDEA? It is faithful only if: every action, position and camera move of the idea is in the
+plan, in the same order; and the plan adds no action, position or act that is not in the idea (no continuation of
+something else, no different position). Answer YES or NO on the first line. If NO, say in one line what is wrong."""
 
 INSTRUCAO_VERIFICAR = """You check a prompt written for one segment of an adult image-to-video sequence.
 You receive the ACTIONS assigned to this segment (Portuguese) and the PROMPT (English).
@@ -110,19 +118,32 @@ def uma_parte(ideia: str, mudanca: bool = True) -> dict:
     return {"partes": 1, "segmentos": [{"acao": ideia, "mudanca": mudanca}]}
 
 
+def plano_fiel(ideia: str, plano: dict) -> bool:
+    """A IA confere se o plano só divide a ideia: tudo o que ela pede, na ordem, e nada que ela não pede. Sem resposta,
+    vale como fiel."""
+    partes = "\n".join(f"{n}. {s['acao']}" for n, s in enumerate(plano["segmentos"], 1))
+    saida = _limpo(_gerar(INSTRUCAO_PLANO_FIEL, f"IDEA (Portuguese): {ideia}\n\nPLAN:\n{partes}",
+                          max_tokens=120, temperatura=0, timeout=20))
+    if re.match(r"^\W*NO\b", saida, re.I):
+        log.info("Continuar: o plano não era fiel à ideia (%s)", re.sub(r"\s+", " ", saida)[:200])
+        return False
+    return True
+
+
 def planejar(ideia: str, duracao: int, itens: list, quadro: Optional[bytes] = None) -> dict:
-    """Em quantas partes a ideia sai e o que acontece em cada uma. JSON inválido: tenta mais uma vez; de novo
-    inválido, uma parte só com a ideia inteira."""
-    linhas = ["STORY SO FAR:"] + [f"{n}. [{papel}] {prompt}" for n, (papel, _t, prompt) in enumerate(itens, 1)]
-    linhas += [f"\nSEGMENT DURATION: {duracao} seconds", f"USER IDEA (Portuguese): {ideia}"]
-    if quadro:
-        linhas.append("LAST FRAME: attached image")
-    texto = "\n".join(linhas)[:9000]
+    """Em quantas partes a ideia sai e o que acontece em cada uma. JSON inválido ou plano que não é fiel à ideia: tenta
+    mais uma vez; de novo, uma parte só com a ideia inteira.
+    O planejador recebe só a ideia e a duração, de propósito: com a história e o último quadro na frente ele passava a
+    continuar a cena anterior e a trocar a posição pedida (visto no teste real de 03/12/2026). Quem vê a história e o
+    quadro é a IA que escreve o prompt de cada parte."""
+    texto = f"SEGMENT DURATION: {duracao} seconds\nUSER IDEA (Portuguese): {ideia}"[:3000]
     for tentativa in (1, 2):
-        plano = ler_plano(_gerar(INSTRUCAO_PLANO, texto, quadro, max_tokens=500, temperatura=.2, timeout=30))
-        if plano:
+        plano = ler_plano(_gerar(INSTRUCAO_PLANO, texto, max_tokens=500, temperatura=.1, timeout=30))
+        if plano and plano["partes"] == 1:        # uma parte: a ação é a ideia inteira, nas palavras de quem pediu
+            return uma_parte(ideia, plano["segmentos"][0]["mudanca"])
+        if plano and plano_fiel(ideia, plano):
             return plano
-        log.info("Continuar: o plano veio inválido (tentativa %s de 2)", tentativa)
+        log.info("Continuar: o plano não serviu (tentativa %s de 2)", tentativa)
     return uma_parte(ideia)
 
 

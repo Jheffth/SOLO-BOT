@@ -28,13 +28,15 @@ class IA:
 
     def __init__(self, planos=(), verificacoes=(), prompts=()):
         self.planos, self.verificacoes, self.prompts = list(planos), list(verificacoes), list(prompts)
-        self.chamadas = []
+        self.chamadas, self.fieis = [], []
 
     def __call__(self, instrucao, texto, **k):
         self.chamadas.append((instrucao, texto))
         if instrucao == continuar_partes.INSTRUCAO_PLANO:
             plano = self.planos.pop(0) if self.planos else "isto não é JSON"
             return json.dumps(plano, ensure_ascii=False) if isinstance(plano, dict) else plano
+        if instrucao == continuar_partes.INSTRUCAO_PLANO_FIEL:
+            return self.fieis.pop(0) if self.fieis else "YES"
         if instrucao == continuar_partes.INSTRUCAO_VERIFICAR:
             return self.verificacoes.pop(0) if self.verificacoes else "YES"
         if instrucao == continuar_partes.INSTRUCAO_LITERAL:
@@ -105,7 +107,7 @@ def test_a_sem_ideia_uma_parte_e_o_comportamento_antigo(video):
 
 def test_b_ideia_com_mudanca_de_posicao_vira_a_acao_principal(video):
     db, conta, ia, _ = video
-    ia.planos = [{"partes": 1, "segmentos": [{"acao": "ela se vira e apoia as mãos e os joelhos na cama", "mudanca": True}]}]
+    ia.planos = [{"partes": 1, "segmentos": [{"acao": "outra coisa que a IA inventou", "mudanca": True}]}]   # com 1 parte vale a ideia, não a reescrita
     ia.prompts = ["She lets go, turns around, places her hands and knees on the bed and he moves behind her."]
     r = fila_render.pedir(db, conta, "telegram", "continuar", "ela se vira e apoia as mãos e os joelhos na cama")
     assert "turns around" in r
@@ -185,6 +187,27 @@ def test_plano_so_vale_json_estrito():
     junto = continuar_partes.limitar(PLANO_3, 2)
     assert junto["partes"] == 2 and "; depois " in junto["segmentos"][1]["acao"] and junto["segmentos"][1]["mudanca"] is True
     assert continuar_partes.limitar(PLANO_3, 5) == PLANO_3
+
+
+def test_plano_que_inventa_etapas_e_refeito_e_depois_vira_uma_parte(video):
+    """O teste real de 03/12/2026: o planejador continuou o ato anterior e trocou a posição pedida."""
+    db, conta, ia, _ = video
+    ia.planos, ia.fieis = [PLANO_3, PLANO_3], ["NO\nthe first part continues the previous act", "YES"]
+    fila_render.pedir(db, conta, "bella", "continuar", IDEIA)
+    planos = ia.de(continuar_partes.INSTRUCAO_PLANO)
+    assert len(planos) == 2 and len(_partes(db)) == 3                            # o 2º plano passou
+    assert "STORY SO FAR" not in planos[0] and planos[0].endswith("USER IDEA (Portuguese): " + IDEIA)   # só a ideia vai ao planejador
+    assert IDEIA in ia.de(continuar_partes.INSTRUCAO_PLANO_FIEL)[0]
+    for p in _partes(db):
+        p.status = "cancelado"
+    db.commit()
+    ia.planos, ia.fieis = [PLANO_3, PLANO_3], ["NO", "NO"]
+    fila_render.pedir(db, conta, "bella", "continuar", IDEIA)
+    (unica,) = [p for p in _partes(db) if p.status == "pendente"]
+    assert continuar_partes.detalhes(unica)["acao"] == IDEIA                     # nunca um plano infiel: a ideia inteira
+    i = continuar_partes.INSTRUCAO_PLANO
+    assert "use ONLY what the idea says" in i and "never continue, repeat or mention what was happening before" in i
+    assert "never swap it for another" in i and "nothing is dropped" in i
 
 
 def test_g_plano_invalido_duas_vezes_vira_uma_parte(video):

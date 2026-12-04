@@ -310,6 +310,11 @@ sem reescrita e sem verificação. O filtro de menor vale igual.
 `{"partes": 1-3, "segmentos": [{"acao", "mudanca"}]}`: 1 parte se a ação cabe num trecho; 2 ou 3 quando há troca de
 posição + ato novo, várias ações em sequência ou câmera somada a ação. JSON inválido: tenta mais uma vez; de novo
 inválido, 1 parte com a ideia inteira. As partes que passariam do limite do vídeo se juntam na última.
+O planejador recebe **só a ideia e a duração**: no primeiro teste real (pedido #409), com a história e o último quadro
+na frente, ele continuou o ato anterior na parte 1 e trocou a posição pedida na parte 2. Por isso ele só divide o que a
+ideia diz, e uma segunda chamada (`INSTRUCAO_PLANO_FIEL`) confere se o plano tem tudo o que a ideia pede, na ordem, e
+nada que ela não pede; plano infiel é refeito uma vez e depois vira 1 parte. Com 1 parte, a ação é a ideia inteira, nas
+palavras de quem pediu. A história e o último quadro vão para a IA que escreve o prompt de cada parte.
 - Cada parte é um pedido `continuar` comum na fila de sempre: a parte 2 parte do resultado da 1 (vídeo base e latente),
   a 3 do da 2. Vale no PC e na nuvem (o destino do comando é o de todas as partes).
 - O prompt de cada parte recebe a ação da parte como USER IDEA e a ideia inteira como `FULL PLAN`.
