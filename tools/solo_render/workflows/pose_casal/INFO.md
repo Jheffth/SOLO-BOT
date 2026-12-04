@@ -166,6 +166,21 @@ O que o teste mostra:
 4. **Rodar a conferência nas pranchas:** `python conferir.py --resultados resultados.json --entrada casal.png --prompts
    prompts.json` grava `conferencia.json` ao lado; comparar com a avaliação manual antes de ligar ao `fila_render`.
 
+## Transição entre cenas (para o Story)
+
+A foto de cena é o **último quadro** de uma transição: o vídeo sai do último quadro da cena anterior e chega nesta
+foto. No PC há dois LoRAs de primeiro-e-último quadro para o H3, em `models\loras` (conferido em 04/12/2026):
+
+- `minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors` (1,82 GB). **Já tem workflow:** o `video_quadro_final`
+  ("Vídeo do primeiro ao último quadro", MiniMax H3 fl2va + Mystic XXX v5, comando `/estender`) recebe o primeiro
+  quadro em `imagem` e o último em `ref1` (papel "quadro final"). É o caminho natural para o modo "transição": não é
+  preciso criar um workflow `transicao` para começar, basta passar a foto de cena como `ref1`.
+- `pika_h3_flex_fl2va_v1_bf16.safetensors` (1,82 GB). Nenhum workflow do repositório usa; fica como alternativa a
+  comparar se a transição do `video_quadro_final` não servir.
+
+O outro modo é o **corte**: a cena nova começa direto da foto de cena, sem vídeo de passagem. Nenhum dos dois modos
+está ligado ao `fila_render`, e a transição com uma foto do `pose_casal` como quadro final ainda não foi testada.
+
 ## Conferência automática (`conferir.py`)
 
 Protótipo isolado. Manda ao DeepSeek (`nucleo/llm_provedores.deepseek`, o mesmo cliente de texto e visão do Solo Bot)
