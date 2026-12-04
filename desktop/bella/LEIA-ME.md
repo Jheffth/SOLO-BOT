@@ -57,6 +57,11 @@ Por enquanto é só para a conta administradora, como o Solo Render no chat.
   mais de 15 min fica vermelho e aparece o **Refazer**, que devolve o pedido à fila. Se o pedido passa do previsto e
   não há progresso real, a barra não trava: `Demorando mais que o previsto · ainda rodando`. O mesmo texto aparece na
   espera do Criar e, no editor, no trecho que está sendo gerado (`gerando #12 · 54%`, com o detalhe na dica).
+- **Continuar:** o texto que você escreve é a ação principal do trecho (troca de posição, de ato, movimento de
+  câmera). Se a ação não cabe num trecho, a IA divide em até 3 partes, que entram na fila encadeadas (`parte 2/3`); o
+  vídeo chega inteiro no fim. "Usar meu texto literal" faz a IA só traduzir o texto, sem reescrever nem dividir (o
+  mesmo que começar com `!`). O card da fila tem "Plano e prompts": as partes, o prompt em inglês de cada uma, se passou
+  na verificação e quantos quadros do trecho anterior ficaram presos.
 - **Resultados:** player, Baixar (salva uma cópia onde você quiser) e Abrir pasta.
 - **Linha do tempo:** os trechos do vídeo atual; clicar num trecho pronto faz dele o vídeo base (igual ao `/video`).
 - **Story:** o painel já existe (roteiro ou aleatório, duração total, elenco com fotos), mas o botão Iniciar está

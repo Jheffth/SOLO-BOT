@@ -135,6 +135,16 @@
     fila.appendChild(el("b", null, "☁️ Nuvem " + (f.nuvem || 0)));
     srv.appendChild(fila);
 
+    // cada parte de um Continuar é uma geração: quantas cada pedido usou e o tempo de GPU somado
+    const cenas = $("adm-cenas"); cenas.replaceChildren();
+    (dados.cenas || []).forEach(c => {
+      const li = el("li");
+      li.appendChild(el("time", null, hora(c.em)));
+      const gpu = [c.segundos_pc ? c.segundos_pc + " s no PC" : "", c.segundos_nuvem ? c.segundos_nuvem + " s de GPU na nuvem" : ""].filter(Boolean).join(" · ");
+      li.appendChild(el("span", null, "#" + c.pai + " · " + c.partes + (c.partes === 1 ? " parte" : " partes") + " (" + c.prontas + " pronta" + (c.prontas === 1 ? "" : "s") + ")" + (c.falhou ? " · parou numa falha" : "") + (c.literal ? " · literal" : "") + (gpu ? " · " + gpu : "")));
+      cenas.appendChild(li);
+    });
+    if (!(dados.cenas || []).length) cenas.appendChild(el("li", null, "Nenhum ainda."));
     const hist = $("adm-historico"); hist.replaceChildren();
     const MOTIVOS = { teto: "chegou no teto", "recusa por crédito": "recusa por crédito", "escolha manual": "escolha manual" };
     (dados.historico || []).forEach(h => {

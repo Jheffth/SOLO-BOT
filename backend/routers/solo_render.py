@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 import config
 from database import RenderPedido, get_db
-from nucleo import admin_nuvem, fila_render
+from nucleo import admin_nuvem, continuar_partes, fila_render
 from seguranca import iguais
 
 router = APIRouter(prefix="/api/render", tags=["solo render"])
@@ -56,6 +56,7 @@ def proximo(corpo: Optional[Pergunta] = None, db: Session = Depends(get_db)):
             "video_total": p.video_total, "destino": destino,
             "base": bool(p.base_id), "base_id": p.base_id, "refs": fila_render.refs_do_pedido(p),
             **fila_render.dados_da_base(db, p),
+            **continuar_partes.para_o_agente(p),     # /continuar: quadros presos, se a parte muda de posição e o plano
             "reservado_ate": p.reservado_ate.isoformat() + "Z", "reserva_minutos": config.RENDER_RESERVA_MINUTOS}
 
 

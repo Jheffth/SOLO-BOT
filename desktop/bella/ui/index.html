@@ -167,6 +167,8 @@
         <div class="est-aba" id="est-aba-acoes" role="tabpanel">
           <label class="est-rotulo" for="est-texto">O que deve acontecer?</label>
           <textarea id="est-texto" rows="4" maxlength="1500" placeholder="Ex.: ela vira de costas e olha por cima do ombro, a câmera não se move"></textarea>
+          <label class="est-literal" title="No Continuar: a IA só traduz o seu texto para o inglês, sem reescrever e sem dividir em partes (o mesmo que começar o texto com !)">
+            <input type="checkbox" id="est-literal"> Usar meu texto literal <small>(Continuar)</small></label>
           <div class="est-duracao">
             <label for="est-dur">Duração do trecho <b id="est-dur-valor">6 s</b></label>
             <input type="range" id="est-dur" min="3" max="15" step="1" value="6" aria-label="Duração em segundos">
@@ -580,6 +582,8 @@
           <ol class="adm-historico" id="adm-historico"></ol>
           <h3 class="adm-sub">Erros recentes da nuvem</h3>
           <ol class="adm-historico" id="adm-erros"></ol>
+          <h3 class="adm-sub">Continuar em partes</h3>
+          <ol class="adm-historico" id="adm-cenas"></ol>
         </section>
       </div>
       <p class="est-resposta" id="adm-resposta" role="status" hidden></p>

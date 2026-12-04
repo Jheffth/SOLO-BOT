@@ -487,6 +487,16 @@
       "falta": "Arquiteto: pôr SOLO_RENDER_NUVEM_URL_2 e SOLO_RENDER_NUVEM_CHAVE_2 (de nuvem_reserva.json) no .env da VPS, fazer o push do branch e recriar o agente da nuvem; depois conferir o /nuvem. Decidir as propostas de economia do RENDER.md (scaledown de 60 s e modelos guardados entre pedidos)."
     },
     {
+      "id": 52,
+      "grupo": "Solo Render",
+      "titulo": "Continuar: a ideia do usuário manda e a cena sai em até 3 partes",
+      "descricao": "O Continuar ignorava o texto digitado (pedidos #396 e #397): a instrução punha a continuidade na frente da ideia. Agora a ideia é obrigatória e é a ação principal; cada prompt é conferido pela IA e refeito uma vez se faltou algo; '!' no começo (ou 'Usar meu texto literal' no Camarim) só traduz. Quando a ação não cabe num trecho, a IA planeja até 3 partes, encadeadas na fila de sempre; só a última vai ao chat. No bot, mais de 1 parte pede confirmação (cada parte é uma geração). A parte que muda de posição prende menos quadros do trecho anterior e solta a pose no prefixo fixo. Detalhes: RENDER.md, 'Continuar: a ideia de quem pede manda'.",
+      "responsavel": "Claude Code",
+      "status": "aguardando",
+      "resultado": "Feito em 03/12/2026 (branch camarim): backend/nucleo/continuar_partes.py (planejador, verificação, literal, cadeia, falha e cancelamento, confirmação no bot), INSTRUCAO_CONTINUAR e QUADROS_PRESOS_* no fila_render.py, coluna render_pedidos.detalhes, opcoes e plano no /proximo, agente (opções por pedido, plano no log e no .json), campos contexto e prefixo nos manifestos video_ref_latente, video_ref_latente_nuvem e corte_nuvem, telas (texto literal, parte na fila, Plano e prompts, lista no Admin). Testes em tests/test_continuar_partes.py.",
+      "falta": "Saldo de gerações por cliente ainda não existe no Solo Bot (o ponto de entrada é continuar_partes.saldo_de_geracoes). O nó do latente só aceita 5, 22, 39 ou 56 quadros presos: 12 e 6 não puderam ser testados."
+    },
+    {
       "id": 51,
       "grupo": "Solo Render",
       "titulo": "Progresso real dos pedidos (pedaço e passo do ComfyUI), sem travar em 95%",

@@ -258,6 +258,7 @@ class RenderPedido(Base):
     status = Column(String(16), nullable=False, default="pendente", index=True)   # pendente | rodando | pronto | erro | cancelado
     tentativas = Column(Integer, default=0, nullable=False)
     progresso = Column(Integer, default=0, nullable=False)      # 0-100, informado pelo agente
+    detalhes = Column(Text, nullable=True)                      # /continuar em partes: plano, parte, verificação, quadros presos (JSON); ver nucleo/continuar_partes.py
     progresso_info = Column(Text, nullable=True)                # o último progresso real (JSON: etapa, pedaço, passo); ver nucleo/progresso_render.py
     sinal_em = Column(DateTime, nullable=True)                  # UTC; a última notícia do ComfyUI (ou do agente, sem progresso real)
     iniciado_em = Column(DateTime, nullable=True)               # UTC; quando o agente pegou o pedido
@@ -428,6 +429,7 @@ def _migrar():
                                ("modelo_id", "VARCHAR(64)"), ("seguinte", "TEXT"),
                                ("destino", "VARCHAR(8)"),        # local | nuvem (vazio nos pedidos antigos = local)
                                ("progresso_info", "TEXT"),       # o progresso real do pedido (pedaço e passo)
+                               ("detalhes", "TEXT"),             # o plano do /continuar em partes
                                ("sinal_em", "TIMESTAMP" if engine.dialect.name == "postgresql" else "DATETIME"),
                                ("iniciado_em", "TIMESTAMP" if engine.dialect.name == "postgresql" else "DATETIME")):
                 if nome not in rp:
