@@ -223,6 +223,21 @@ class Workflow:
         if str(saida.get("no")) not in self.api:
             raise ErroComfy(f"o nó de saída {saida.get('no')} não existe no workflow '{self.pasta.name}'")
 
+    @staticmethod
+    def _tirar(wf: dict, campo: dict) -> None:
+        """Campo opcional que veio vazio e tem `se_faltar` no manifesto: a entrada sai do grafo, em vez de ficar com o
+        marcador ou de repetir outra imagem (no Qwen, a mesma foto em duas entradas duplica a pessoa).
+        `"se_faltar": {"desligar": [{"no": "8", "entrada": "images.image_3"}], "remover": ["14", "17"]}`."""
+        regra = campo.get("se_faltar")
+        if not isinstance(regra, dict):
+            return
+        for alvo in regra.get("desligar") or []:
+            no = wf.get(str(alvo.get("no")))
+            if no:
+                no.get("inputs", {}).pop(alvo.get("entrada"), None)
+        for no in regra.get("remover") or []:
+            wf.pop(str(no), None)
+
     def montar(self, valores: dict, sorteio=random.Random()) -> tuple:
         """(workflow pronto, valores usados). Campo sem valor usa o padrão do manifesto; seed 'aleatoria' é sorteada."""
         wf = deepcopy(self.api)
@@ -236,6 +251,7 @@ class Workflow:
             if valor in (None, ""):
                 if c.get("obrigatorio"):
                     raise ErroComfy(f"o campo '{c.get('rotulo', cid)}' é obrigatório e veio vazio")
+                self._tirar(wf, c)
                 continue
             if c.get("tipo") == "numero":
                 valor = float(valor)

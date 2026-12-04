@@ -533,6 +533,8 @@ class Agente:
                         valores[campo] = self._enviar_ref(pid, n)
                     elif wf.campos[campo].get("tipo") == "video_entrada":
                         raise ErroComfy("o pedido veio sem o vídeo de referência")
+                    elif wf.campos[campo].get("se_faltar"):
+                        continue             # o manifesto manda tirar a entrada do grafo (Workflow._tirar), não repetir a base
                     else:
                         valores[campo] = valores["imagem"]
             pronto, usados = wf.montar(valores)

@@ -1,0 +1,184 @@
+"""Workflow pose_casal (foto de cena do Story: o mesmo casal em outra posição), a referência opcional que sai do grafo
+quando falta, o roteiro do teste comparativo e o protótipo da conferência automática. Sem rede, sem GPU e sem IA."""
+import importlib.util
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+RAIZ = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(RAIZ / "tools" / "solo_render"))
+
+import agente  # noqa: E402
+from comfy_cliente import ErroComfy, Workflow  # noqa: E402
+from nucleo import acoes_render  # noqa: E402
+
+PASTA = RAIZ / "tools" / "solo_render" / "workflows" / "pose_casal"
+PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 64
+
+
+def _modulo(nome):
+    spec = importlib.util.spec_from_file_location(f"pose_casal_{nome}", PASTA / f"{nome}.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_workflow_pose_casal_tres_imagens_lora_e_sampler():
+    wf = Workflow(PASTA)
+    api = wf.api
+    assert wf.tipo_saida == "imagem" and wf.precisa_de_base() and wf.referencias() == ["ref1", "ref2"]
+    assert list(wf.campos) == ["imagem", "ref1", "ref2", "positivo", "negativo", "seed", "lora_forca", "cfg", "passos"]
+    assert wf.campos["ref1"]["obrigatorio"] is True and wf.campos["ref2"]["obrigatorio"] is False
+    # um LoRA entre o modelo e o sampler, e NADA do LoRA Consistency (ele prende o enquadramento)
+    loras = [n for n in api.values() if n["class_type"] == "LoraLoaderModelOnly"]
+    assert len(loras) == 1 and api["2"]["inputs"]["model"] == ["1", 0] and api["4"]["inputs"]["model"] == ["2", 0]
+    assert "consistency" not in loras[0]["inputs"]["lora_name"].lower()
+    # er_sde / beta (euler muda o rosto); CFG de verdade e 30 passos como ponto de partida
+    s = api["9"]["inputs"]
+    assert (s["sampler_name"], s["scheduler"], s["cfg"], s["steps"], s["model"]) == ("er_sde", "beta", 4.0, 30, ["4", 0])
+    # a saída tem o tamanho da image 1: resolution 0 e o latente que o próprio nó do prompt devolve
+    e = api["8"]["inputs"]
+    assert e["resolution"] == 0 and s["latent_image"] == ["8", 2]
+    assert (e["images.image_1"], e["images.image_2"], e["images.image_3"]) == (["7", 0], ["16", 0], ["17", 0])
+    assert api["7"]["class_type"] == "LoadImage" and not [n for n in api.values() if n["class_type"] == "ImageScale"]
+    # as três entradas são imagens DIFERENTES (a mesma foto em duas entradas duplica a pessoa)
+    assert len({api[n]["inputs"]["image"] for n in ("7", "13", "14")}) == 3
+
+
+def test_pose_casal_monta_com_e_sem_o_rosto_dele():
+    wf = Workflow(PASTA)
+    cheio, usados = wf.montar({"imagem": "casal.png", "ref1": "ela.png", "ref2": "ele.png", "positivo": "they sit on the sofa"})
+    assert cheio["8"]["inputs"]["images.image_3"] == ["17", 0] and cheio["14"]["inputs"]["image"] == "ele.png"
+    assert (usados["lora_forca"], usados["cfg"], usados["passos"]) == (0.9, 4.0, 30) and isinstance(cheio["9"]["inputs"]["steps"], int)
+    assert "merged faces" in cheio["8"]["inputs"]["negative_prompt"] and "__" not in json.dumps(cheio)
+    # sem o rosto dele: a entrada e os dois nós dela saem do grafo, em vez de repetir a foto do casal
+    sem, _ = wf.montar({"imagem": "casal.png", "ref1": "ela.png", "positivo": "x", "lora_forca": 0, "cfg": 1, "passos": 99})
+    assert "images.image_3" not in sem["8"]["inputs"] and "14" not in sem and "17" not in sem and "__" not in json.dumps(sem)
+    assert sem["8"]["inputs"]["images.image_2"] == ["16", 0]
+    assert (sem["2"]["inputs"]["strength_model"], sem["9"]["inputs"]["cfg"], sem["9"]["inputs"]["steps"]) == (0.0, 1.0, 50)   # limites do manifesto
+    with pytest.raises(ErroComfy, match="obrigatório"):
+        wf.montar({"imagem": "casal.png", "positivo": "x"})                     # o rosto dela é obrigatório
+    # os outros workflows não mudam: referência opcional sem `se_faltar` continua no grafo
+    cena = Workflow(PASTA.parent / "cena")
+    pronto, _ = cena.montar({"imagem": "a.png", "positivo": "x"})
+    assert "13" in pronto and "14" in pronto
+
+
+class _Bot:
+    def __init__(self):
+        self.refs, self.falhas, self.prontos = [], [], []
+
+    def baixar_base(self, pid):
+        return 200, PNG
+
+    def baixar_ref(self, pid, n):
+        self.refs.append(n)
+        return 200, PNG
+
+    def progresso(self, pid, valor):
+        return 200, {}
+
+    def concluir(self, pid, b64, mime, seed=None, segundos=None, **k):
+        self.prontos.append(pid)
+        return 200, {"ok": True}
+
+    def falhar(self, pid, erro):
+        self.falhas.append(erro)
+        return 200, {}
+
+
+class _Comfy:
+    def __init__(self):
+        self.enviados, self.prompts = [], []
+
+    def no_ar(self):
+        return True
+
+    def enviar_imagem(self, conteudo, nome):
+        self.enviados.append(nome)
+        return "solo_render/" + nome
+
+    def enfileirar(self, wf):
+        self.prompts.append(wf)
+        return "p1"
+
+    def esperar(self, prompt_id, limite, ao_progredir=None, **k):
+        return {"outputs": {"11": {"images": [{"filename": "pose_00001_.png", "subfolder": "solo_render", "type": "output"}]}}}
+
+    def baixar(self, item):
+        return PNG
+
+    def interromper(self):
+        pass
+
+
+def test_agente_nao_repete_a_foto_do_casal_quando_falta_o_rosto_dele(tmp_path):
+    cfg = dict(agente.PADROES, render_token="t", pasta_resultados=str(tmp_path / "res"), pasta_workflows=str(PASTA.parent))
+    bot, comfy = _Bot(), _Comfy()
+    agente.Agente(cfg, bot, comfy).processar({"id": 21, "workflow": "pose_casal", "comando": "pose", "positivo": "they sit on the sofa",
+                                              "titulo": "cena", "refs": 1, "tentativa": 1})
+    assert bot.falhas == [] and bot.prontos == [21] and bot.refs == [1]
+    wf = comfy.prompts[0]
+    assert "images.image_3" not in wf["8"]["inputs"] and "14" not in wf
+    usadas = [wf[n]["inputs"]["image"] for n in ("7", "13")]
+    assert len(set(usadas)) == 2                                                # a foto do casal entra uma vez só
+    # com as duas referências, entram as três imagens
+    bot, comfy = _Bot(), _Comfy()
+    agente.Agente(cfg, bot, comfy).processar({"id": 22, "workflow": "pose_casal", "comando": "pose", "positivo": "x", "refs": 2, "tentativa": 1})
+    assert bot.refs == [1, 2] and len({comfy.prompts[0][n]["inputs"]["image"] for n in ("7", "13", "14")}) == 3
+
+
+def test_pose_casal_e_etapa_interna_nao_vira_botao():
+    m = next(x for x in acoes_render.manifestos() if x["id"] == "pose_casal")
+    assert m["interno"] is True and acoes_render.do_workflow("pose_casal") is None
+    inv = json.loads((RAIZ / "tools" / "solo_render" / "nuvem" / "inventario.json").read_text(encoding="utf-8"))
+    assert "pose_casal" in inv["workflows"] and inv["faltando"] == {}
+
+
+def test_roteiro_do_comparativo_monta_os_loras_de_cada_rodada():
+    comparar = _modulo("comparar")
+    assert list(comparar.CONFIGURACOES) == ["puro_cfg1", "puro_cfg4", "lora_a", "lora_b", "a_b"]
+    assert comparar.CONFIGURACOES["lora_a"] == (0.9, 0.0, 4.0, "positivo") and comparar.CONFIGURACOES["lora_b"] == (0.0, 1.0, 4.0, "positivo_zh")
+    assert comparar.CONFIGURACOES["a_b"][:2] == (0.7, 0.7) and comparar.CONFIGURACOES["puro_cfg1"][2] == 1.0
+    pronto, _ = Workflow(PASTA).montar({"imagem": "a", "ref1": "b", "positivo": "x"})
+    puro = comparar.com_loras(pronto, "A.safetensors", 0, "B.safetensors", 0)
+    assert "2" not in puro and "3" not in puro and puro["4"]["inputs"]["model"] == ["1", 0]        # sem LoRA nenhum
+    so_a = comparar.com_loras(pronto, "A.safetensors", 0.9, "B.safetensors", 0)
+    assert so_a["2"]["inputs"] == {"lora_name": "A.safetensors", "strength_model": 0.9, "model": ["1", 0]} and so_a["4"]["inputs"]["model"] == ["2", 0]
+    so_b = comparar.com_loras(pronto, "A.safetensors", 0, "B.safetensors", 1.0)
+    assert "2" not in so_b and so_b["3"]["inputs"]["lora_name"] == "B.safetensors" and so_b["3"]["inputs"]["model"] == ["1", 0]
+    juntos = comparar.com_loras(pronto, "A.safetensors", 0.7, "B.safetensors", 0.7)
+    assert juntos["3"]["inputs"]["model"] == ["2", 0] and juntos["4"]["inputs"]["model"] == ["3", 0]
+    assert pronto["4"]["inputs"]["model"] == ["2", 0]                                                # o original não muda
+    exemplo = json.loads((PASTA / "prompts.exemplo.json").read_text(encoding="utf-8"))
+    assert exemplo and {"id", "titulo", "positivo", "positivo_zh"} <= set(exemplo[0])
+
+
+def test_conferencia_automatica_le_o_json_da_ia(tmp_path):
+    conferir = _modulo("conferir")
+    gerada, entrada = tmp_path / "g.png", tmp_path / "e.jpg"
+    gerada.write_bytes(PNG)
+    entrada.write_bytes(b"\xff\xd8\xff" + b"0" * 32)
+    visto = {}
+
+    def ia(instrucao, texto, imagens):
+        visto.update(instrucao=instrucao, texto=texto, imagens=imagens)
+        return '```json\n{"pessoas": 2, "posicao_ok": true, "rosto_ok": true, "problemas": []}\n```'
+    r = conferir.conferir(gerada, entrada, "sentados no sofá", chamar=ia)
+    assert r == {"pessoas": 2, "posicao_ok": True, "rosto_ok": True, "problemas": [], "aprovada": True}
+    assert visto["texto"] == "REQUESTED: sentados no sofá" and [m for m, _ in visto["imagens"]] == ["image/png", "image/jpeg"]
+    assert "under 18" in visto["instrucao"] and '"pessoas"' in visto["instrucao"]
+    ruim = conferir.conferir(gerada, entrada, "x", chamar=lambda *a: '{"pessoas": "3", "posicao_ok": "sim", "rosto_ok": true, "problemas": ["uma terceira pessoa ao fundo", ""]}')
+    assert ruim == {"pessoas": 3, "posicao_ok": False, "rosto_ok": True, "problemas": ["uma terceira pessoa ao fundo"], "aprovada": False}
+    assert conferir.conferir(gerada, entrada, "x", chamar=lambda *a: "não sei")["problemas"] == ["a IA não devolveu um JSON legível"]
+    assert conferir.aprovada({"pessoas": 2, "posicao_ok": True, "rosto_ok": True, "problemas": []})
+    assert not conferir.aprovada({"pessoas": 2, "posicao_ok": True, "rosto_ok": True, "problemas": ["mão deformada"]})
+    env = tmp_path / ".env"
+    env.write_text("# comentário\nPOSE_CASAL_TESTE_A = 'um valor'\nPOSE_CASAL_TESTE_B=dois\n", encoding="utf-8")
+    import os
+    os.environ.pop("POSE_CASAL_TESTE_A", None)
+    os.environ["POSE_CASAL_TESTE_B"] = "já existia"
+    conferir.carregar_env(env)
+    assert os.environ.pop("POSE_CASAL_TESTE_A") == "um valor" and os.environ.pop("POSE_CASAL_TESTE_B") == "já existia"

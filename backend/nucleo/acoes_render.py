@@ -118,7 +118,7 @@ def listar(db: Session, conta: Conta) -> list:
     de_prompt = set(fila_render.WORKFLOWS.values())
     saida, vistos = [], set()
     for m in todos.values():
-        if m["id"] in variantes or m["id"] in INTERNOS:
+        if m["id"] in variantes or m["id"] in INTERNOS or m.get("interno") is True:   # "interno" no manifesto: etapa de outro fluxo (ex.: pose_casal, do Story)
             continue
         blocos = m.get("acoes") if isinstance(m.get("acoes"), list) and m.get("acoes") else [_deduzida(m)]
         for bloco in blocos:
@@ -157,7 +157,7 @@ def listar(db: Session, conta: Conta) -> list:
 def do_workflow(workflow: str) -> Optional[dict]:
     """A ação "workflow" (genérica) de um workflow, ou None se ele não é oferecido assim."""
     m = next((x for x in manifestos() if x["id"] == workflow), None)
-    if not m or m["id"] in fila_render.variantes_da_nuvem() or m["id"] in INTERNOS + VIDEO \
+    if not m or m.get("interno") is True or m["id"] in fila_render.variantes_da_nuvem() or m["id"] in INTERNOS + VIDEO \
             or m["id"] in fila_render.WORKFLOWS.values() or any(v[0] == m["id"] for v in fila_render.EDICOES.values()):
         return None
     bloco = (m.get("acoes") or [None])[0] if isinstance(m.get("acoes"), list) else None
