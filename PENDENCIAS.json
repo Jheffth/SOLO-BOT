@@ -435,7 +435,11 @@
         36,
         37
       ],
-      "resultado": "02/12/2026 (Claude Code), corrente de 10 trechos: a nitidez falsa sobe a cada emenda (x1.06-1.30 do fim de um trecho ao começo do seguinte; dentro do trecho x0.8-1.0). H3 Sigmas Tail 0.5: igual. Turbo com 6 passos: um pouco menor (x1.09-1.23), mas ~260 s por trecho contra ~190 s. Âncora no agente (desfocar o PNG-guia, sigma 0.4, para a nitidez cair 1/1.2): emendas iguais (x1.02-1.29), nitidez do s10 227 contra 260 (-13%), rosto igual. Nada disso resolve; a reancoragem pelo Qwen continua sendo a próxima tentativa."
+      "resultado": "02/12/2026 (Claude Code), corrente de 10 trechos: a nitidez falsa sobe a cada emenda (x1.06-1.30 do fim de um trecho ao começo do seguinte; dentro do trecho x0.8-1.0). H3 Sigmas Tail 0.5: igual. Turbo com 6 passos: um pouco menor (x1.09-1.23), mas ~260 s por trecho contra ~190 s. Âncora no agente (desfocar o PNG-guia, sigma 0.4, para a nitidez cair 1/1.2): emendas iguais (x1.02-1.29), nitidez do s10 227 contra 260 (-13%), rosto igual. Nada disso resolve; a reancoragem pelo Qwen continua sendo a próxima tentativa. 04/12/2026 (Claude Code), parte 1: âncora fixa de identidade (CONTINUIDADE_FIXA, nucleo/continuidade.py): ref1 travada na foto que começou a corrente, a mesma ficha de aparência em todos os positivos, a IA sem descrever a aparência e pele seca fora da água. A/B na corrente do #455 (#448-#455, mesmas seeds): ArcFace do rosto 0,17 → 0,36 (3 quadros por trecho) e 0,24 → 0,38 (último quadro), mesmo tempo, ações pedidas cumpridas; chave ligada. O rosto ainda não volta ao da piscina (0,6-0,8): a deriva pelos quadros presos continua.",
+      "proximos_passos": [
+        "Detector de deriva: ArcFace (InsightFace buffalo_l, só no ambiente das ferramentas, nunca no backend nem na imagem da Modal) no último quadro de cada trecho, contra a foto da âncora.",
+        "Reancoragem automática: quando a nota cair abaixo de um limite, refrescar o quadro-semente pelo Qwen com a foto da âncora antes do trecho seguinte."
+      ]
     },
     {
       "id": 39,
