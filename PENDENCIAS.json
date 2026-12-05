@@ -525,7 +525,7 @@
       "responsavel": "Claude",
       "status": "aguardando",
       "resultado": "04/12/2026 (Claude Code): Camarim compilado da main (exe com snaptik.fi e saveclip.app, autoteste ok); um link público do TikTok colado na caixa dos Importados abriu a janela de importação (WebView2 com o perfil WebView2-importar). O commit 6fdb956 registra um teste real completo (vídeo nos Importados, virou o vídeo base #435).",
-      "falta": "O download dentro do snaptik é feito pela pessoa: o Arquiteto baixar um vídeo pela janela aberta e conferir que ele entra nos Importados. Decidir se a importação de áudio da branch tiktok-importar volta; depois a branch pode ser apagada."
+      "falta": "O download dentro do snaptik é feito pela pessoa: o Arquiteto baixar um vídeo pela janela aberta e conferir que ele entra nos Importados. A branch tiktok-importar (2ba5521) foi apagada em 04/12/2026 a pedido do Arquiteto: a importação de áudio (MP3/M4A) dela ficou de fora."
     },
     {
       "id": 54,
