@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 import config
 from database import RenderPedido, get_db
-from nucleo import admin_nuvem, continuar_partes, continuidade, fila_render
+from nucleo import admin_nuvem, continuar_partes, fila_render
 from seguranca import iguais
 
 router = APIRouter(prefix="/api/render", tags=["solo render"])
@@ -50,7 +50,7 @@ def proximo(corpo: Optional[Pergunta] = None, db: Session = Depends(get_db)):
     p = fila_render.reservar(db, destino)
     if not p:
         return Response(status_code=204)
-    return {"id": p.id, "workflow": p.workflow, "positivo": continuidade.positivo(db, p), "negativo": p.negativo,
+    return {"id": p.id, "workflow": p.workflow, "positivo": p.positivo, "negativo": p.negativo,
             "titulo": p.titulo, "prompt_id": p.prompt_solo_id, "tentativa": p.tentativas + 1,
             "comando": p.comando or "modelo", "tipo": p.tipo or "imagem", "duracao": p.duracao,
             "video_total": p.video_total, "destino": destino,

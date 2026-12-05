@@ -25,8 +25,6 @@ def _limpo(monkeypatch, tmp_path):
     monkeypatch.setattr(config, "RENDER_TENTATIVAS", 3)
     monkeypatch.setattr(config, "RENDER_RESERVA_MINUTOS", 15)
     monkeypatch.setattr(config, "RENDER_VALIDADE_DIAS", 7)
-    # estes testes conferem o pedido de sempre; a âncora fixa de identidade tem os dela (test_continuidade_fixa.py)
-    monkeypatch.setattr(fila_render, "CONTINUIDADE_FIXA", False)
     from nucleo import grok
     monkeypatch.setattr(grok, "gerar", lambda *a, **k: None)
 

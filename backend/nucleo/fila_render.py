@@ -37,7 +37,6 @@ from sqlalchemy.orm import Session
 
 import config
 from database import Conta, RenderPedido, SessionLocal
-from nucleo import continuidade
 
 log = logging.getLogger("solobot.render")
 
@@ -46,12 +45,6 @@ log = logging.getLogger("solobot.render")
 # posição. A parte de um /continuar que muda posição, ato ou câmera usa o valor menor (RENDER.md, "Continuar").
 QUADROS_PRESOS_NORMAL = 22
 QUADROS_PRESOS_MUDANCA = 22      # 5 foi testado em 04/12/2026 (pedidos #429 a #431); o Arquiteto comparou e voltou para 22
-
-# Âncora fixa de identidade nas correntes do /continuar e do /estender (nucleo/continuidade.py; RENDER.md, "Âncora fixa
-# de identidade"): ref1 travada na foto da âncora, a mesma ficha de aparência em todos os positivos e a IA sem descrever
-# a aparência. Desligada = o pedido sai exatamente como antes. Ligada em 04/12/2026 depois do A/B da corrente do #455:
-# semelhança ArcFace do rosto 0,17 → 0,36 (3 quadros por trecho) e 0,24 → 0,38 (último quadro), mesmo tempo.
-CONTINUIDADE_FIXA = True
 
 # Categoria do prompt → pasta do workflow em tools/solo_render/workflows/. O /promptroupa veste a foto base
 # (ou a capa da modelo selecionada no Solo Models) pelo workflow de edição.
@@ -1277,8 +1270,6 @@ def _por_rosto(db: Session, p: RenderPedido, video: RenderPedido) -> None:
     """video_ref: copia a foto do rosto da modelo como ref1 do pedido. Sem foto, volta para o video_mystic."""
     rosto = rosto_do_video(db, video)
     alvo = _rosto_do_envio(db, video) or (caminho(rosto) if rosto else None)
-    if CONTINUIDADE_FIXA and p.comando in continuidade.COMANDOS:     # a ref1 travada na âncora da corrente
-        alvo = continuidade.foto_da_ancora(db, video) or alvo
     if alvo and _guardar_ref(p, 1, alvo.read_bytes(), _MIME_EXT.get(alvo.suffix.lower(), "image/jpeg")):
         return
     log.info("Render #%s: sem a foto do rosto da modelo; vai pelo video_mystic", p.id)
@@ -1340,8 +1331,6 @@ def limpar_arquivos(db: Session, conta_id: int) -> int:
     conta = db.get(Conta, conta_id)
     video = video_base_atual(db, conta)
     protegidos = {p.id for p in (base_atual(db, conta), video, rosto_do_video(db, video) if video else None) if p}
-    if CONTINUIDADE_FIXA and video:
-        protegidos |= continuidade.ids_protegidos(db, video)
     protegidos |= {b for (b,) in db.query(RenderPedido.base_id).filter(RenderPedido.conta_id == conta_id,   # bases da fila
                                                                        RenderPedido.status.in_(ESTADOS_ABERTOS),
                                                                        RenderPedido.base_id.isnot(None))}
@@ -2822,8 +2811,6 @@ def _pedir(db: Session, conta: Conta, canal: Optional[str], comando: str, texto:
         if video and not a_caminho and _passa_do_limite(_total(video) + duracao):
             return (f"🎬 O vídeo tem {_total(video)} s; com mais {duracao} s passaria do limite de "
                     f"{config.RENDER_VIDEO_TOTAL_MAX_S} s. Comece outro com `/animafoto ...`.")
-        if CONTINUIDADE_FIXA and video:
-            continuidade.preparar(db, conta, video)          # a ficha entra no positivo quando o agente pega o trecho
     modelo = _selecionado(conta) if comando not in CONTINUACOES else None
     usou = None
     if comando not in CONTINUACOES and not _ha_base_ou_foto_a_caminho(db, conta, modelo):
@@ -2979,14 +2966,11 @@ def _historia_que_cabe(itens: list, espaco: int, com_ideia: bool) -> list:
 
 
 def criar_continuacao(itens: list, ideia: str, duracao: int, espera: float = 30, quadro: Optional[bytes] = None,
-                      plano: Optional[str] = None, parte: Optional[tuple] = None, falta: Optional[str] = None,
-                      fixa: bool = False) -> Optional[str]:
+                      plano: Optional[str] = None, parte: Optional[tuple] = None, falta: Optional[str] = None) -> Optional[str]:
     """O prompt do próximo trecho, escrito pela IA de texto ativa (DeepSeek por padrão), vendo o último quadro quando
     houver. Se a chamada com imagem falhar, tenta só com a história. None se não deu.
     Num /continuar em partes: `plano` é a ideia inteira (contexto), `parte` = (k, n) e `ideia` é só a etapa desta
-    parte. `falta`: o que a verificação disse que o prompt anterior deixou de fora.
-    `fixa`: a corrente tem ficha de aparência (CONTINUIDADE_FIXA); a IA não descreve a aparência dela."""
-    instrucao = INSTRUCAO_CONTINUAR + (continuidade.REGRAS_DO_TEXTO if fixa else "")
+    parte. `falta`: o que a verificação disse que o prompt anterior deixou de fora."""
     # O fim do texto (duração, plano, ideia, o que faltou) nunca é cortado: num vídeo longo a história sozinha passava do
     # limite e a ideia do usuário, que vinha por último, ficava de fora (os pedidos #396 e #397, de 03/12/2026).
     cauda = [f"\nNEXT SEGMENT DURATION: {duracao} seconds"]
@@ -3006,7 +2990,7 @@ def criar_continuacao(itens: list, ideia: str, duracao: int, espera: float = 30,
     for imagens in tentativas:
         try:
             from nucleo import grok
-            saida = grok.gerar(instrucao, texto if imagens else texto.replace("LAST FRAME: attached image", ""),
+            saida = grok.gerar(INSTRUCAO_CONTINUAR, texto if imagens else texto.replace("LAST FRAME: attached image", ""),
                                max_tokens=700, temperatura=.6, timeout=espera, imagens=imagens)
         except Exception:  # noqa: BLE001
             log.exception("Falha ao criar a continuação do vídeo")
@@ -3048,7 +3032,6 @@ def _continuar(db: Session, conta: Conta, canal: Optional[str], ideia: str, dura
         return "🎬 Não achei a história deste vídeo. Use `/estender <o que acontece>`."
     q = quadro_final(video) if video and not a_caminho else None     # com um trecho ainda na fila, o quadro não é o final
     quadro = q.read_bytes() if q else None
-    fixa = bool(CONTINUIDADE_FIXA and video and continuidade.preparar(db, conta, video).get("ficha"))
     if plano is None:
         if literal or not ideia:                 # literal: 1 parte, sem plano; sem ideia: o comportamento de sempre
             plano = continuar_partes.uma_parte(ideia, mudanca=literal)
@@ -3065,8 +3048,6 @@ def _continuar(db: Session, conta: Conta, canal: Optional[str], ideia: str, dura
             saldo = continuar_partes.saldo_de_geracoes(conta)
             if canal not in ("bella", RASCUNHO) and (plano["partes"] > 1 or (saldo is not None and saldo <= 0)):
                 return continuar_partes.perguntar(conta, canal, ideia, duracao, plano, _destino_do_comando.get())
-    if fixa:
-        return continuar_partes.criar(db, conta, canal, ideia, duracao, plano, itens, quadro, eh_literal=literal, fixa=True)
     return continuar_partes.criar(db, conta, canal, ideia, duracao, plano, itens, quadro, eh_literal=literal)
 
 

@@ -352,62 +352,7 @@ roupa, lugar e luz e solta a pose, a ação e a câmera (campo `prefixo`, `"alte
 verificação, quadros presos). No `render.log` e no `render_<id>.json` de cada parte: ideia, parte/total, ação,
 verificação, regenerações, quadros presos e o id do pedido-pai (`plano`).
 
-### Âncora fixa de identidade (04/12/2026)
-
-**O problema (caso real, corrente #437–#455, 19 trechos, 108 s).** Até ~1 min o rosto era o da foto do /promptmodelo
-#436; da adega em diante virou outra mulher (maxilar marcado, sobrancelhas escuras, maquiagem, mais velha), quadril e
-seios cresceram e a pele continuou "molhada" muito depois da piscina. Semelhança ArcFace do rosto com a foto: 0,6–0,8
-na piscina, 0,48 no #447 e 0,04–0,29 do #448 até o fim, sem voltar.
-
-**Diagnóstico.** A ref1 já era sempre a foto original (mesmo arquivo nos 19 trechos): a deriva não vinha dela. Vinha
-de duas coisas: (1) a identidade que passa de trecho a trecho pelos quadros presos e pela `<Picture 2>`, que a ref1 a
-0,8 não puxa de volta; (2) o texto: a IA do /continuar copiava a aparência da história, trocando o corpo da foto
-("slender, medium breasts, soft hips") por "firm round buttocks", e todos os prompts de #438 a #455 falavam de gotas e
-cabelo molhado ("droplets still glistening" até no sofá). O `video_ref_latente` **não tem negativo** (BasicGuider, CFG 1
-no turbo de 4 passos): pôr um exigiria mudar o CFG, então o que seria o negativo foi para o positivo.
-
-**O que a chave faz (`CONTINUIDADE_FIXA` no topo do `fila_render.py`; código em `nucleo/continuidade.py`).** Só no
-/continuar e no /estender (o /corte e a entrada de pessoa seguem como antes):
-- **Âncora:** a foto que começou a corrente fica gravada no pedido-pai (`detalhes["ancora"]` do /animafoto ou do vídeo
-  enviado) e é a ref1 de todos os trechos. Uma base trocada de propósito com `/base` (foto enviada ou do Solo Models)
-  depois disso vira a nova âncora; foto gerada por outro comando no meio (um /promptmodelo, por exemplo) não troca.
-  A limpeza nunca apaga a foto da âncora do vídeo base.
-- **Ficha:** na 1ª vez, a IA de texto (`grok.gerar`, a mesma do /continuar) escreve olhando a foto da âncora uma
-  ficha curta em inglês que começa com "A young adult woman, adult features" (cabelo, olhos, rosto, sobrancelhas,
-  pele, corpo e proporções, sem número de idade). Ficha com termo de menor ou recusa é descartada. O MESMO texto vai no
-  fim de todos os positivos, junto da frase contra a deriva (`CONTRA_DERIVA`: o rosto da `<Picture 1>`, a mesma pessoa,
-  a mesma idade adulta jovem, sem maquiagem pesada, maxilar suave, mesmas sobrancelhas, mesmas proporções, seios e
-  quadril nunca maiores). Isso entra quando o agente pega o pedido; o positivo guardado (a história) fica sem a ficha.
-- **Texto da IA:** com ficha, a instrução do /continuar ganha `REGRAS_DO_TEXTO`: não descrever a aparência (só ação,
-  lugar, luz e câmera) e dizer que ela está molhada só na água ou logo na saída; depois, "her skin and hair are dry".
-- Sem ficha (a IA não escreveu), a ref1 continua travada e o texto fica como antes. Quadros presos, latente, âncora de
-  cor, Mystic, CFG e passos não mudam.
-
-**A/B (local, 04/12/2026).** Refeitos os trechos #448–#455 a partir do latente e do PNG do #447, com as mesmas seeds e
-ideias, pelo próprio `Agente.processar` (Solo Bot de mentira). A = os prompts originais (chave desligada); B = a chave
-ligada (prompts escritos de novo pela IA, DeepSeek, com as regras e a ficha). Semelhança ArcFace (buffalo_l) com a foto
-da âncora:
-
-| | último quadro (média) | 3 quadros por trecho (média) | tempo por trecho | emenda: luz / cor (LAB) |
-|---|---|---|---|---|
-| entregue (O) | 0,240 | 0,172 | 197 s | −0,46 / 0,24 |
-| A (hoje) | 0,240 | 0,172 | 189–204 s* | −0,46 / 0,24 |
-| B (chave ligada) | **0,381** | **0,360** | 188–200 s | −0,48 / 0,13 |
-
-\* O 1º trecho do A levou 569 s porque rodou junto com a suíte de testes; os outros, 186–204 s.
-
-O A saiu idêntico ao vídeo entregue (o render é determinístico com seed, latente e texto iguais), então a diferença do
-B vem só do texto. Por trecho, B ficou entre 0,23 e 0,43 nos 3 quadros contra 0,04–0,29 do A; no #448 o último quadro
-é ela de costas (0,05). As três ideias pedidas (ir para outro cômodo, chegar à adega, abrir as pernas no sofá)
-aconteceram em A e em B. Os trechos automáticos de B seguem outro caminho (o texto é outro), sem ideia a cumprir. Na
-imagem, B mantém o rosto sem maquiagem, a pele seca fora da água e o corpo da foto. **Critério atingido (+0,14 e
-+0,19, mínimo +0,05; nenhuma ação perdida): a chave foi ligada.**
-
-**O que sobra.** A IA ainda copia da história "intense light blue eyes" e às vezes "round buttocks"; no #448 de B a
-parte 1 adiantou a chegada à adega (a verificação aceitou). O rosto melhorou, mas não voltou ao da piscina (0,6–0,8):
-a deriva pelos quadros presos continua. Próximos passos (PENDÊNCIAS 38): detector de deriva (ArcFace a cada trecho) e
-reancoragem automática do quadro-semente quando a nota cair.
-Prancha, vídeos e medidas do teste: fora do repositório, em `%LOCALAPPDATA%\Solo\Render\ab_continuidade\`.
+Âncora fixa (04/12/2026): testada e revertida em 05/12 — sem descrição de roupa no texto, a roupa sumia nos trechos. Ver PENDENCIAS 38.
 
 ## /promptroupa e a ligação com o Solo Models (29/11/2026)
 

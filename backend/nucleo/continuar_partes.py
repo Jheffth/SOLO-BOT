@@ -170,15 +170,12 @@ def verificar(prompt: str, acao: str) -> tuple:
     return False, re.sub(r"\s+", " ", falta)[:400] or "the actions assigned to this segment"
 
 
-def escrever(itens: list, acao: str, duracao: int, quadro: Optional[bytes], ideia: str, parte: int, total: int,
-             fixa: bool = False) -> tuple:
+def escrever(itens: list, acao: str, duracao: int, quadro: Optional[bytes], ideia: str, parte: int, total: int) -> tuple:
     """(prompt, {"verificado", "regenerou", "falta"}) de uma parte: escrito pela instrução do /continuar com a ação da
     parte como ideia e a ideia inteira como contexto; conferido; refeito uma vez se faltou algo. No máximo duas
     verificações e uma regeneração por parte. prompt None = a IA não escreveu."""
     from nucleo import fila_render
     extra = {"plano": ideia if total > 1 else None, "parte": (parte, total) if total > 1 else None}
-    if fixa:                                   # CONTINUIDADE_FIXA: a IA não descreve a aparência (fila_render)
-        extra["fixa"] = True
     prompt = fila_render.criar_continuacao(itens, acao, duracao, quadro=quadro, **extra)
     info = {"verificado": None, "regenerou": 0, "falta": ""}
     if not prompt:
@@ -305,10 +302,8 @@ def saldo_de_geracoes(conta: Conta) -> Optional[int]:
 
 # ── Criar as partes na fila ──────────────────────────────────────────
 def criar(db: Session, conta: Conta, canal: Optional[str], ideia: str, duracao: int, plano: dict, itens: list,
-          quadro: Optional[bytes], eh_literal: bool = False, fixa: bool = False) -> str:
-    """Escreve o prompt de cada parte e põe todas na fila, encadeadas. Devolve o texto para o chat.
-    `fixa`: a corrente tem ficha de aparência (fila_render.CONTINUIDADE_FIXA)."""
-    fixo = {"fixa": True} if fixa else {}
+          quadro: Optional[bytes], eh_literal: bool = False) -> str:
+    """Escreve o prompt de cada parte e põe todas na fila, encadeadas. Devolve o texto para o chat."""
     from nucleo import fila_render
     total = plano["partes"]
     historia, prontos = list(itens), []
@@ -316,10 +311,10 @@ def criar(db: Session, conta: Conta, canal: Optional[str], ideia: str, duracao: 
         if eh_literal:
             prompt, info = literal(seg["acao"]), {"verificado": None, "regenerou": 0, "falta": ""}
         elif not ideia:                         # sem ideia: o comportamento de sempre (a IA escolhe a próxima ação)
-            prompt, info = fila_render.criar_continuacao(historia, "", duracao, quadro=quadro, **fixo), \
+            prompt, info = fila_render.criar_continuacao(historia, "", duracao, quadro=quadro), \
                 {"verificado": None, "regenerou": 0, "falta": ""}
         else:                                   # só a 1ª parte parte de um quadro que já existe
-            prompt, info = escrever(historia, seg["acao"], duracao, quadro if n == 1 else None, ideia, n, total, **fixo)
+            prompt, info = escrever(historia, seg["acao"], duracao, quadro if n == 1 else None, ideia, n, total)
         if not prompt:
             if prontos:
                 break                           # as partes que já saíram seguem; o resto a IA não escreveu
