@@ -400,9 +400,38 @@ A Bella.exe precisa ser recompilada (`Compilar.ps1`) para ganhar o botão Cospla
 
 O `/prompt` (realismo) e o `/promptcriativo` não precisam de imagem: criam uma cena nova (local, roupa, gesto, luz,
 fundo). No Grok, o prompt vai junto da foto da modelo; aqui a "foto da modelo" é a base (ou a capa do Solo Models). O
-render usa o workflow `edicao` com a instrução `INSTRUCAO_CENA` ("recrie a mesma mulher numa foto nova"), sem a tag de
-vídeo do Grok (movimento, "Spicy mode"). O resultado vira a capa do prompt e a nova base. Os óculos deixaram de ser
-fixos no modelo do `/prompt`: só entram se o pedido pedir.
+render usava o workflow `edicao` e depois o `cena`; desde 04/12/2026 o `/prompt` usa o `prompt_hq` (seção abaixo) e o
+`/promptcriativo` segue no `cena`, com a instrução `INSTRUCAO_CENA`. Sem a tag de vídeo do Grok (movimento, "Spicy
+mode"). O resultado vira a capa do prompt e a nova base. Os óculos deixaram de ser fixos no modelo do `/prompt`: só
+entram se o pedido pedir.
+
+### /prompt em alta qualidade: `prompt_hq` (04/12/2026)
+
+O `/prompt` existe para pôr a modelo de referência em poses e situações diferentes, então ele **sempre** precisa de uma
+referência, e de **uma só**.
+
+- **Workflow** `tools/solo_render/workflows/prompt_hq/` (Qwen-Image 2.1 Edit, os mesmos modelos do `cena`): a foto de
+  referência entra só em `image_1`, reduzida a ~2,3 MP sem cortar; a saída tem latente próprio em retrato (1152×2016)
+  e passa pelo 4x-UltraSharp a 0,5 (2304×4032). Valores do comparativo: 30 passos, CFG 2,5, `er_sde`, Unlocked 0,5.
+  Tabelas, tempos e licença no `INFO.md` dele. O mesmo workflow roda no PC (~6 min) e na nuvem (~1 min, ~US$ 0,06).
+- **Por que saiu do `cena`:** a mesma foto em image 1, 2 e 3; quando a IA recusava escrever a instrução, a recusa ia
+  como prompt e saíam três mulheres iguais (#377, #381, #393). Com prompt de verdade o `cena` não duplicou no teste, mas
+  copia a base e obedece menos à pose.
+- **A recusa da IA não vira mais prompt** (vale para todas as edições que usam `traduzir_roupa`: roupa, cosplay,
+  criativo e o `/prompt`): `parece_recusa` reconhece "I cannot…", "I'm sorry…", "RECUSA…" e afins; a IA tenta de novo
+  só com o texto e, se recusar de novo, o `/prompt` manda a cena como veio entre a abertura fixa (`ABERTURA_PROMPT_HQ`)
+  e as regras de manter rosto e corpo (`cena_sem_ia`).
+- **Referência obrigatória:** com a foto automática ligada, `/prompt` sem foto base, sem foto a caminho e sem modelo
+  selecionada no Solo Models não gera nada: o bot responde pedindo a foto (`/base` ou escolher a modelo) e o Camarim
+  mostra o mesmo aviso (`fila_render.falta_referencia`, chamada em `roteador._prompt_responder` e em `/api/bella/conversa`).
+  Uma foto mandada junto com `/prompt` continua sendo a referência de roupa da IA (15 min), não a da modelo.
+- **O texto do usuário** passa pela IA como antes (extração seletiva, Modo ComfyUI, filtro de menor antes e depois); só
+  a instrução de edição mudou (`INSTRUCAO_PROMPT_HQ`, uma imagem só e "nunca duplicar a mulher").
+- **O `/promptcriativo` e os outros comandos do `cena` não mudaram.** O teste não mostrou duplicação com prompt de
+  verdade; a causa dos casos ruins (a recusa) foi corrigida para todos.
+- Testes: `tests/test_prompt_hq.py` (manifesto, uma imagem só, mesmos modelos, padrões = workflow),
+  `tests/test_render.py` (recusa, referência obrigatória no bot e no Camarim, fila) e
+  `tests/test_solo_render_agente.py::test_prompt_hq_manda_a_referencia_uma_vez_so`.
 
 **Melhorar a qualidade (a fazer, no PC):** recriar a cena inteira é a edição em que o rosto mais desvia. Candidatos:
 workflow "cena" com várias referências do rosto (Qwen-Image 2.1 Edit aceita image2..N: base + capa/galeria do Solo

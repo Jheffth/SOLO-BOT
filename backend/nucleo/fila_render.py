@@ -48,7 +48,9 @@ QUADROS_PRESOS_MUDANCA = 22      # 5 foi testado em 04/12/2026 (pedidos #429 a #
 
 # Categoria do prompt → pasta do workflow em tools/solo_render/workflows/. O /promptroupa veste a foto base
 # (ou a capa da modelo selecionada no Solo Models) pelo workflow de edição.
-WORKFLOWS = {"modelo": "modelo", "roupa": "edicao", "cosplay": "edicao", "realismo": "cena", "criativo": "cena"}
+# /prompt (realismo) = prompt_hq: a foto de referência entra UMA vez (no `cena`, a mesma foto em image 1, 2 e 3
+# duplicava a mulher: #381 e #393). O /promptcriativo segue no `cena` (ver RENDER.md, seção do /prompt).
+WORKFLOWS = {"modelo": "modelo", "roupa": "edicao", "cosplay": "edicao", "realismo": "prompt_hq", "criativo": "cena"}
 # Comandos da sessão de edição → (workflow, o que ele devolve).
 EDICOES = {"fotoedit": ("edicao", "imagem"), "removeroupa": ("edicao", "imagem"),   # /removeroupa: atalho do /fotoedit
            "addperson": ("adicionar", "imagem"),                                      # foto da pessoa = ref1
@@ -460,9 +462,13 @@ def enfileirar(conta_id: int, categoria: str, prompt_solo_id, usuario_solo_id, t
             base = base_atual(db, conta, modelo)        # None se a base ainda está sendo gerada: só a regra fixa
             alvo = caminho(base) if base else None
             positivo = _sem_tag_de_video(positivo)
-            positivo = traduzir_roupa(positivo, alvo.read_bytes() if alvo else None,
-                                      _MIME_EXT.get(alvo.suffix.lower(), "image/jpeg") if alvo else None,
-                                      instrucao={"cosplay": INSTRUCAO_COSPLAY, "realismo": INSTRUCAO_CENA, "criativo": INSTRUCAO_CENA}.get(categoria, INSTRUCAO_ROUPA)) or positivo
+            traduzido = traduzir_roupa(positivo, alvo.read_bytes() if alvo else None,
+                                       _MIME_EXT.get(alvo.suffix.lower(), "image/jpeg") if alvo else None,
+                                       instrucao={"cosplay": INSTRUCAO_COSPLAY, "realismo": INSTRUCAO_PROMPT_HQ,
+                                                  "criativo": INSTRUCAO_CENA}.get(categoria, INSTRUCAO_ROUPA))
+            if not traduzido and categoria == "realismo":
+                log.info("Render do prompt %s: a IA não escreveu a instrução; vai a cena com a abertura fixa", prompt_solo_id)
+            positivo = traduzido or (cena_sem_ia(positivo) if categoria == "realismo" else positivo)
             if _tem_termo_de_menor(positivo):
                 log.warning("Render recusado: a instrução do prompt %s tem termos que sugerem menor de idade", prompt_solo_id)
                 return None
@@ -2607,6 +2613,66 @@ Write, in this order:
 Keep exactly the same level of nudity or explicitness the prompt describes; do not add, soften, censor or embellish
 anything. Adults only. At most 260 words. Answer only with the instruction, no quotes, no comments."""
 
+# /prompt no workflow prompt_hq: a foto de referência da modelo é a ÚNICA imagem (image 1).
+ABERTURA_PROMPT_HQ = ("Image 1 is the only reference: create a completely new photo of this same single woman, with her "
+                      "face, identity and body from image 1.")
+UMA_MULHER_SO = "She appears only once in the photo; never duplicate her."
+MANTER_PROMPT_HQ = ("Her previous outfit, accessories and background are completely replaced. Keep her face, identity, "
+                    "eye color and eye shape, skin tone, hair color and hairstyle, body and proportions exactly the same.")
+
+INSTRUCAO_PROMPT_HQ = f"""You convert a realistic scene prompt (written in Portuguese, or already in English) into ONE
+English instruction for an image-editing model (Qwen Image Edit). The model receives ONE photo of a woman (image 1),
+the only reference, and must create a NEW photo of HER in the new pose and situation the prompt describes. The prompt
+was written for another generator: ignore what is about video, movement, "spicy mode" or a reference image. You may
+also receive that PHOTO: use it only to see who she is and what she is wearing now.
+Write, in this order:
+1. "{ABERTURA_PROMPT_HQ}" then the new scene in concrete visual terms: the place and background, the light, the camera
+   (front smartphone camera selfie look, vertical 9:16, framed from the head to the thighs, camera slightly above
+   chest level, unless the prompt asks for another framing), her pose described concretely (body position, where each
+   hand and each leg is), her expression, and her NEW outfit piece by piece (fabric, color, cut, fit);
+2. "{UMA_MULHER_SO}" If the prompt brings other people, describe each one so they look clearly different from her;
+3. "Her previous outfit, accessories and background are completely replaced." Name as kept ONLY the personal items you
+   SEE on her (glasses, piercings, tattoos); never mention an item she does not have, because naming it makes the editor
+   add it;
+4. "Keep her face, identity, eye color and eye shape, skin tone, hair color and hairstyle, body and proportions exactly
+   the same." Keep every other fixed rule of the prompt that is about the image (natural skin texture, no studio
+   light, no plastic look, legs not crossed).
+Keep exactly the same level of nudity or explicitness the prompt describes; do not add, soften, censor or embellish
+anything. Adults only. At most 260 words. Answer only with the instruction, no quotes, no comments."""
+
+
+def cena_sem_ia(texto: str) -> str:
+    """O /prompt sem a instrução da IA (ela recusou ou não respondeu): a cena vai como veio, entre a abertura e as
+    regras fixas do prompt_hq. Melhor que mandar o texto cru, que não diz ao modelo quem é a image 1."""
+    return f"{ABERTURA_PROMPT_HQ} New scene: {(texto or '').strip()} {UMA_MULHER_SO} {MANTER_PROMPT_HQ}"
+
+
+# A IA que escreve a instrução às vezes recusa em inglês ("I cannot fulfill this request...") em vez de responder
+# RECUSA: em #377, #381 e #393 essa recusa foi como prompt para o ComfyUI e saíram três mulheres iguais.
+_RECUSA_DA_IA = re.compile(
+    r"^\s*(?:recusa\b|i\s*(?:cannot|can\s*not|can'?t|am\s+unable|'?m\s+unable|am\s+not\s+able|'?m\s+not\s+able|"
+    r"won'?t|will\s+not|must\s+decline|apologi[sz]e)|i'?m\s+sorry|i\s+am\s+sorry|sorry\b|as\s+an\s+ai\b|"
+    r"unfortunately\b|não\s+posso|nao\s+posso|desculp|lamento)"
+    r"|i\s+(?:cannot|can'?t)\s+(?:fulfill|help|assist|create|generate|produce|provide)"
+    r"|(?:safety|content)\s+(?:guidelines|policy|policies)|harmless\s+ai", re.I)
+
+
+def parece_recusa(texto: Optional[str]) -> bool:
+    """A resposta da IA é uma recusa (e não a instrução pedida)?"""
+    return bool(texto and _RECUSA_DA_IA.search(texto[:400]))
+
+
+def falta_referencia(db: Session, conta: Optional[Conta], categoria: str) -> Optional[str]:
+    """O /prompt com a foto automática põe a modelo da foto de referência numa pose ou situação nova: sem referência
+    (a foto base, uma foto a caminho ou a modelo selecionada no Solo Models), pede a foto em vez de gerar. None = ok."""
+    if categoria != "realismo" or not conta or not ligado(conta):
+        return None
+    modelo = _selecionado(conta)
+    if modelo or base_atual(db, conta, modelo) or _ha_base_ou_foto_a_caminho(db, conta, modelo):
+        return None
+    return ("📸 O /prompt coloca a modelo da foto de referência numa pose ou situação nova, então ele precisa dessa "
+            "foto. Escolha uma modelo no Solo Models ou mande a foto dela com a legenda `/base` e peça o /prompt de novo.")
+
 
 def _sem_tag_de_video(texto: str) -> str:
     """Tira do /prompt a tag final do Grok (movimento e Spicy mode): ela não faz sentido numa foto."""
@@ -2639,8 +2705,10 @@ def traduzir_roupa(texto: str, foto: Optional[bytes] = None, mime: Optional[str]
             log.exception("Falha ao converter o /promptroupa para a edição")
             saida = None
         saida = re.sub(r"^```[a-z]*\s*|\s*```$", "", (saida or "").strip()).strip().strip('"“”').strip()
-        if saida and len(saida) <= 3000 and not saida.upper().startswith("RECUSA"):
+        if saida and len(saida) <= 3000 and not parece_recusa(saida):
             return saida
+        if saida and parece_recusa(saida):
+            log.warning("A IA recusou escrever a instrução de edição%s: %s", " com a foto" if imagens else "", saida[:120])
         if imagens:
             log.info("A instrução do /promptroupa com a foto base não saiu; tento só com o texto")
     return None

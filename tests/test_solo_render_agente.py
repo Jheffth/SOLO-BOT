@@ -902,6 +902,32 @@ def test_referencia_que_nao_veio_repete_a_base(tmp_path):
     assert not [c for c in bot.chamadas if c[0] == "ref"] and bot.chamadas[-1][0] == "concluir"
 
 
+class ComfyPromptHq(ComfyDeEdicao):
+    def esperar(self, prompt_id, limite, ao_progredir=None, relogio=None, dormir=None):
+        self.limites.append(limite)
+        return {"outputs": {"11": {"images": [{"filename": "prompt_hq_00001_.png", "subfolder": "solo_render", "type": "output"}]},
+                            "23": {"images": [{"filename": "prompt_hq_upscale_00001_.png", "subfolder": "solo_render", "type": "output"}]}}}
+
+
+def test_prompt_hq_manda_a_referencia_uma_vez_so(tmp_path):
+    """O /prompt no prompt_hq: a foto de referência entra numa entrada só (no `cena`, repetida em 3, duplicava a
+    mulher). Mesmo que o pedido diga que vieram referências, o workflow não tem onde pô-las e nada é baixado."""
+    import shutil
+    raiz = _workflows_de_edicao(tmp_path / "wf")
+    shutil.copytree(PASTA_WF / "prompt_hq", raiz / "prompt_hq")
+    for refs in (0, 2):
+        bot, comfy = BotComRefs([dict(PEDIDO, workflow="prompt_hq", comando="realismo", tipo="imagem", base=True,
+                                      refs=refs, positivo="Image 1 is the only reference: ...")]), ComfyPromptHq()
+        agente.Agente(_cfg(tmp_path, pasta_workflows=str(raiz)), bot, comfy, dormir=lambda s: None).uma_volta()
+        enviado = comfy.enfileirados[0]
+        carregadas = [no["inputs"]["image"] for no in enviado.values() if no["class_type"] == "LoadImage"]
+        assert carregadas == ["solo_render/base_5.jpg"]
+        imagens = [k for k in enviado["8"]["inputs"] if k.startswith("images.")]
+        assert imagens == ["images.image_1"]
+        assert len(comfy.subidas) == 1 and not [c for c in bot.chamadas if c[0] == "ref"]
+        assert bot.chamadas[-1][0] == "concluir"
+
+
 def test_referencia_que_veio_sobe_e_a_outra_repete_a_base(tmp_path):
     bot, comfy = BotComRefs([dict(PEDIDO, workflow="cena", comando="addperson", tipo="imagem", base=True, refs=1,
                                   positivo="Add the person from image 2 into image 1")]), ComfyCena()

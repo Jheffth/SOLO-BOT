@@ -879,14 +879,14 @@ def test_cosplay_veste_a_base_com_instrucao_propria(cliente, caixa, solo_prompts
 
 def test_prompt_realismo_recria_a_cena_na_base_sem_a_tag_do_video(cliente, caixa, solo_prompts, models_fake, monkeypatch):
     from nucleo import prompts_bella
-    chamadas = _roupa_ingles(monkeypatch, "Recreate this same woman in a new photo. A rooftop bar at night...")
+    chamadas = _roupa_ingles(monkeypatch, "Image 1 is the only reference: ... A rooftop bar at night...")
     cid = _conta()
     texto = "Use a imagem da nova modelo ... não cruzar as pernas.\n" + prompts_bella.TAG_FINAL
     pid = fila_render.enfileirar(cid, "realismo", "p9", "7", "Bar na cobertura", texto, canal="telegram")
-    assert pid and chamadas[0][0] == fila_render.INSTRUCAO_CENA
+    assert pid and chamadas[0][0] == fila_render.INSTRUCAO_PROMPT_HQ
     assert "Spicy mode" not in chamadas[0][1] and "não cruzar as pernas." in chamadas[0][1]
     r = cliente.post("/api/render/proximo", headers=_h()).json()
-    assert r["comando"] == "realismo" and r["workflow"] == "cena" and r["base"] is True
+    assert r["comando"] == "realismo" and r["workflow"] == "prompt_hq" and r["base"] is True and not r["refs"]
     assert cliente.post(f"/api/render/{pid}/concluir", headers=_h(), json={"base64": FOTO, "mime": "image/jpeg"}).status_code == 200
     assert solo_prompts[0][0] == "prompts/p9/imagem"
     assert [e for e in caixa if e[0] == "telegram" and "Cena pronta" in e[2]]
@@ -969,9 +969,90 @@ def test_addperson_pela_legenda_da_foto(cliente, solo_prompts, monkeypatch):
     db.close()
 
 
-def test_prompt_usa_o_workflow_cena():
-    assert fila_render.WORKFLOWS["realismo"] == fila_render.WORKFLOWS["criativo"] == "cena"
+def test_prompt_usa_o_prompt_hq_e_o_criativo_segue_no_cena():
+    assert fila_render.WORKFLOWS["realismo"] == "prompt_hq" and fila_render.WORKFLOWS["criativo"] == "cena"
     assert "image 1" in fila_render.INSTRUCAO_CENA and "Images 2 and 3" in fila_render.INSTRUCAO_CENA
+    assert fila_render.ABERTURA_PROMPT_HQ in fila_render.INSTRUCAO_PROMPT_HQ
+    assert "image 2" not in fila_render.INSTRUCAO_PROMPT_HQ.lower()
+
+
+# ── /prompt no prompt_hq: referência obrigatória e recusa da IA ─────
+_RECUSAS = ("I cannot fulfill this request. I am programmed to be a helpful and harmless AI assistant.",
+            "I can't help with that.", "I'm sorry, but I can't create this.", "RECUSA: menor de idade",
+            "Unfortunately, I am unable to produce this instruction.",
+            "I cannot produce this instruction. The prompt and the attached photo describe explicit nudity.")
+
+
+def test_recusa_da_ia_e_reconhecida_e_instrucao_normal_nao():
+    assert all(fila_render.parece_recusa(r) for r in _RECUSAS)
+    for ok in ("Image 1 is the only reference: create a completely new photo...", "Change only her outfit.",
+               "Turn her into this cosplay. Sorry-looking pout.", ""):
+        assert not fila_render.parece_recusa(ok)
+
+
+def test_prompt_com_a_ia_recusando_nao_manda_a_recusa_ao_comfyui(cliente, caixa, solo_prompts, models_fake, monkeypatch):
+    chamadas = _roupa_ingles(monkeypatch, _RECUSAS[0])
+    cid = _conta()
+    pid = fila_render.enfileirar(cid, "realismo", "p10", "7", "Telhado", "Ela de vestido no telhado à noite", canal="telegram")
+    assert pid and len(chamadas) == 2 and chamadas[0][2] and chamadas[1][2] is None   # com a foto e depois só o texto
+    db = SessionLocal()
+    p = db.get(RenderPedido, pid)
+    assert p.workflow == "prompt_hq" and not fila_render.parece_recusa(p.positivo)
+    assert p.positivo.startswith(fila_render.ABERTURA_PROMPT_HQ) and "Ela de vestido no telhado" in p.positivo
+    assert fila_render.UMA_MULHER_SO in p.positivo
+    db.close()
+
+
+def test_prompt_sem_referencia_pede_a_foto_e_nao_gera(caixa, solo_prompts, monkeypatch):
+    from nucleo import models, prompts_bella, roteador
+    monkeypatch.setattr(models, "selecionado", lambda conta_id: None)
+    criados = []
+    monkeypatch.setattr(prompts_bella, "criar", lambda *a, **k: criados.append(a) or "prompt")
+    cid = _conta()
+    db = SessionLocal()
+    r = roteador.atender_texto(db, "telegram", f"telegram-{cid}-0", "/prompt ela de quatro na cama")
+    texto = r.mensagens[0]["texto"]
+    assert "📸" in texto and "/base" in texto and not criados and not solo_prompts
+    assert db.query(RenderPedido).count() == 0
+    db.close()
+
+
+def test_prompt_sem_referencia_vale_so_com_a_foto_automatica(monkeypatch):
+    from nucleo import models
+    monkeypatch.setattr(models, "selecionado", lambda conta_id: None)
+    db = SessionLocal()
+    desligada, ligada = db.get(Conta, _conta(render=False)), db.get(Conta, _conta())
+    assert fila_render.falta_referencia(db, desligada, "realismo") is None      # sem render: só o texto do Grok
+    assert fila_render.falta_referencia(db, ligada, "criativo") is None
+    assert fila_render.falta_referencia(db, ligada, "realismo")
+    monkeypatch.setattr(models, "selecionado", lambda conta_id: "bella-id")    # a modelo selecionada é a referência
+    assert fila_render.falta_referencia(db, ligada, "realismo") is None
+    db.close()
+
+
+def test_prompt_com_a_base_atual_nao_pede_foto(cliente, solo_prompts, monkeypatch):
+    from nucleo import models
+    monkeypatch.setattr(models, "selecionado", lambda conta_id: None)
+    cid = _conta()
+    _pronto(cliente, _pedido(cid))                  # a foto pronta vira a base
+    db, conta = _db_conta(cid)
+    assert fila_render.base_atual(db, conta) and fila_render.falta_referencia(db, conta, "realismo") is None
+    db.close()
+
+
+def test_camarim_pede_a_foto_no_prompt_sem_referencia(cliente, monkeypatch):
+    from nucleo import models, prompts_bella
+    monkeypatch.setattr(models, "selecionado", lambda conta_id: None)
+    criados = []
+    monkeypatch.setattr(prompts_bella, "criar", lambda *a, **k: criados.append(a) or "prompt")
+    from routers import bella
+    cid, chave = _conta(canais=("bella",)), "bella_" + "a" * 48
+    db = SessionLocal()
+    db.get(Conta, cid).bella_hash = bella._hash(chave)
+    db.commit()
+    db.close()
+    r = cliente.post("/api/bella/conversa", headers={"X-Bella-Chave": chave}, json={"texto": "/prompt ela na praia", "modo": "safada"})
+    assert r.status_code == 422 and "foto" in r.json()["detail"] and "/base" in r.json()["detail"] and not criados
 
 
 # ── Pessoa entrando no vídeo ────────────────────────────────────────

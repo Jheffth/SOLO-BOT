@@ -900,6 +900,11 @@ def prompts_bella_pedido(txt: str, canal: str, conta: Conta):
 def _prompt_responder(db, conta: Conta, canal: str, pedido: str, categoria: str = "realismo") -> Resposta:
     """A Bella cria um prompt de imagem (realismo sensual). A voz diz só que está pronto."""
     from nucleo import prompts_bella
+    if categoria == "realismo":                # com a foto automática, o /prompt precisa da foto de referência
+        from nucleo import fila_render
+        sem_referencia = fila_render.falta_referencia(db, conta, categoria)
+        if sem_referencia:
+            return Resposta().diz(sem_referencia)
     try:
         extra = {"suave": True} if getattr(conta, "prompt_suave", False) else {}      # "Sem sensualização" da conta
         extra["espera"] = 130          # Telegram, WhatsApp e Bella.exe (que espera 145 s) aguentam um Grok lento

@@ -412,6 +412,11 @@ def conversa(p: PedidoConversa, x_bella_chave: str = Header(""), db: Session = D
                               or prompts_bella._EXTRAIR_TUDO.search(pedido))
         if extracao_pedida and not (referencia_anexa or prompts_bella.referencia(chave)):
             raise HTTPException(422, "Anexe a imagem de referência para copiar as categorias selecionadas.")
+    if pedido is not None and categoria == "realismo":     # com a foto automática, o /prompt precisa da referência
+        from nucleo import fila_render
+        sem_referencia = fila_render.falta_referencia(db, conta, categoria)
+        if sem_referencia:
+            raise HTTPException(422, _sem_marcacao(sem_referencia))
     if pedido is not None:
         try:
             extra = {"suave": True} if getattr(conta, "prompt_suave", False) else {}      # "Sem sensualização" da conta
