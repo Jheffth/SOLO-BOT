@@ -1,5 +1,5 @@
 {
-  "atualizado_em": "2026-12-03",
+  "atualizado_em": "2026-12-04",
   "meta": {
     "objetivo": "US$ 3.000 por mês de ganhos com o ecossistema Solo (Solo Bot, Solo Models, conteúdo)",
     "compromisso": "Jefferson e Claude trabalham nisso sem descanso até atingir a meta.",
@@ -464,7 +464,7 @@
       "responsavel": "Claude Code",
       "status": "aguardando",
       "resultado": "Feito em 02/12/2026 (branch estudio-nuvem): modelos só no volume da Modal (91,9 GiB novos); variantes, chave, regra da corrente, /hd e testes automatizados. Teste real na nuvem (mesma foto, prompt e seed, 6 s): int8 512x896 em 71,5 s com a GPU fria; bf16 512x896 em 103,9 s; bf16 736x1280 turbo 4 em ~98 s (~US$ 0,09 por trecho); turbo 8 em 127,8 s; 20 passos em 282,9 s. Corrente de 4 trechos em latente: mesmo rosto e cor estável, ~100 s por trecho, US$ 0,37.",
-      "falta": "Arquiteto olhar o lado a lado e aprovar; push e deploy; ligar RENDER_NUVEM_ESTUDIO=1 na VPS; pedido de ponta a ponta do /hd pelo bot e pelo Camarim (o teste real rodou fora do bot: 23,6 s de vídeo em 515 s, US$ 0,51, mesmo rosto); testar lotes maiores no SeedVR2 (pico de só 17,9 GB); modal deploy só se quiser o pico de VRAM nos tempos; o Save Latent aceita clip_index até 9999 (o número do pedido passa disso um dia)."
+      "falta": "Versão HD conferida de ponta a ponta em 04/12/2026 (Claude Code): /hd 438 pela conversa do Camarim compilado virou o #460 (vídeo de 12,2 s), na nuvem, pronto em ~4,5 min (previsão de 6 min), 1080x1890, ~US$ 0,35 no relatório da Modal (com a GPU parada até desligar); a barra mostrou Lendo o vídeo 1-5/5, Ampliando, Decodificando 1/5..5/5 e Montando o vídeo. App da Modal publicado depois do commit da Versão HD rápida e do cache nas duas contas (principal v11 em 04/12 09:52; reserva v5 em 04/12 20:24). Falta: o Arquiteto olhar o lado a lado e decidir RENDER_NUVEM_ESTUDIO=1 na VPS (a qualidade estúdio dos vídeos não foi conferida aqui); o reenvio sem refazer só tem teste automático (nenhum envio falhou de verdade); o Save Latent aceita clip_index até 9999 (o número do pedido passa disso um dia)."
     },
     {
       "id": 47,
@@ -484,7 +484,7 @@
       "responsavel": "Claude Code",
       "status": "aguardando",
       "resultado": "Feito em 03/12/2026 (branch nuvem-reserva): contas_nuvem.py (livro do gasto e troca de conta), agente, /nuvem no bot, publicar.py, sincronizar_modelos.py --perfil/--baixar-hf, teste_real.py --conta/--minimo e testes automatizados; o agente da nuvem deixou de manter a fila da Modal acordada sem pedido. Conta reserva montada: Secrets, deploy, volume completo (34 arquivos, 248,2 GiB: 119,3 do PC e 128,9 do Hugging Face) e um pedido mínimo pelo endpoint (38,5 s). Gasto da montagem: US$ 0,22 medidos, US$ 0,14 do crédito.",
-      "falta": "Arquiteto: pôr SOLO_RENDER_NUVEM_URL_2 e SOLO_RENDER_NUVEM_CHAVE_2 (de nuvem_reserva.json) no .env da VPS, fazer o push do branch e recriar o agente da nuvem; depois conferir o /nuvem. Decidir as propostas de economia do RENDER.md (scaledown de 60 s e modelos guardados entre pedidos)."
+      "falta": "Conferido em 04/12/2026 (Claude Code): código, 15 testes e documentação na main; as duas contas publicadas com o app atual (principal v11, reserva v5); a aba Admin mostra as duas contas, e a reserva recebe os pedidos por escolha manual do Arquiteto (03/12 21:21), com 4 pedidos no mês. Falta: a troca AUTOMÁTICA por crédito recusado ou teto só tem teste automático; o livro estimou US$ 4,67 no mês na reserva, e o relatório da Modal mostra US$ 8,49 só em 04/12 (com US$ 0,35 dos testes desta verificação): o teto de US$ 28 pelo livro fica abaixo do gasto real; decidir se volta para Automático."
     },
     {
       "id": 52,
@@ -492,8 +492,9 @@
       "titulo": "Continuar: a ideia do usuário manda e a cena sai em até 3 partes",
       "descricao": "O Continuar ignorava o texto digitado (pedidos #396 e #397): a instrução punha a continuidade na frente da ideia. Agora a ideia é obrigatória e é a ação principal; cada prompt é conferido pela IA e refeito uma vez se faltou algo; '!' no começo (ou 'Usar meu texto literal' no Camarim) só traduz. Quando a ação não cabe num trecho, a IA planeja até 3 partes, encadeadas na fila de sempre; só a última vai ao chat. No bot, mais de 1 parte pede confirmação (cada parte é uma geração). A parte que muda de posição prende menos quadros do trecho anterior e solta a pose no prefixo fixo. Detalhes: RENDER.md, 'Continuar: a ideia de quem pede manda'.",
       "responsavel": "Claude Code",
-      "status": "aguardando",
+      "status": "feito",
       "resultado": "Feito em 03/12/2026 (branch camarim): backend/nucleo/continuar_partes.py (planejador, verificação, literal, cadeia, falha e cancelamento, confirmação no bot), INSTRUCAO_CONTINUAR e QUADROS_PRESOS_* no fila_render.py, coluna render_pedidos.detalhes, opcoes e plano no /proximo, agente (opções por pedido, plano no log e no .json), campos contexto e prefixo nos manifestos video_ref_latente, video_ref_latente_nuvem e corte_nuvem, telas (texto literal, parte na fila, Plano e prompts, lista no Admin). Testes em tests/test_continuar_partes.py.",
+      "teste_real": "04/12/2026 (Claude Code), pelo botão Continuar do Camarim compilado, no PC, a partir do #455 com a ideia \"ela muda de posição e fica de quatro na cama\": #459, 1 parte, verificação passou, 0 regenerações, 22 quadros presos, marcado como mudança de posição; o positivo descreve ela ficando de quatro e o vídeo obedece (sentada → de quatro). A IA manteve o sofá da cena em vez de levar para uma cama. O modo literal e a divisão em 3 partes só têm teste automático.",
       "falta": "Saldo de gerações por cliente ainda não existe no Solo Bot (o ponto de entrada é continuar_partes.saldo_de_geracoes). O nó do latente só aceita 5, 22, 39 ou 56 quadros presos: 12 e 6 não puderam ser testados."
     },
     {
@@ -502,9 +503,9 @@
       "titulo": "Progresso real dos pedidos (pedaço e passo do ComfyUI), sem travar em 95%",
       "descricao": "A barra era tempo decorrido sobre o tempo estimado, travada em 95%. Agora o agente lê o websocket do ComfyUI (executing e progress) e manda ao Solo Bot a etapa, o pedaço (cada volta do laço da danca2), o passo e o que falta pela velocidade real. Na nuvem, o executor guarda o último valor no modal.Dict e o GET /tarefas/{id} que o agente já faz devolve junto. O Camarim (fila, Criar e editor) e o /render do bot mostram o mesmo texto: 'Pedaço 5 de 8 · passo 4/6 · faltam ~6 min'; avisos com 3 e 15 min sem notícia (com Refazer); sem progresso real, estimativa por tempo que não para em 95%. Detalhes: RENDER.md, seção Progresso real dos pedidos.",
       "responsavel": "Claude Code",
-      "status": "aguardando",
+      "status": "feito",
       "resultado": "Feito em 03/12/2026 (branch camarim): tools/solo_render/progresso_comfy.py (websocket, pedaços, velocidade), comfy_cliente.py, executor_modal.py, contas_nuvem.py, nuvem/rodador.py, nuvem/app.py, nuvem/fila_api.py, agente.py; no servidor, backend/nucleo/progresso_render.py, colunas progresso_info, sinal_em e iniciado_em, a rota POST /api/render/{id}/progresso com os campos novos e o andamento em cada item da fila; manifestos com tempo_por_segundo_video_s (danca2 90, danca_nuvem 18); telas estudio.js, criar.js, editor.js. Testes em tests/test_progresso_render.py; suíte inteira e o self-test do Camarim passam. O websocket foi conferido no ComfyUI real do PC (sem gerar).",
-      "falta": "Arquiteto: push (o deploy da VPS recria o Solo Bot e o agente da nuvem), reiniciar o agente do PC com o código novo, compilar e reabrir o Camarim, e autorizar UM deploy do app da Modal (sem ele a nuvem segue com a estimativa por tempo). Depois, um /continuar curto no PC para conferir a barra de verdade."
+      "falta": "Nada. Teste real em 04/12/2026 (Claude Code, Camarim compilado da main): Continuar #459 no PC mostrou Decodificando, Emendando o vídeo e Enviando; /hd #460 na nuvem mostrou Lendo o vídeo N/5, Ampliando, Decodificando 1/5..5/5 e Montando o vídeo, com o 'faltam' caindo de ~6 min a menos de 1 min."
     },
     {
       "id": 49,
@@ -512,9 +513,39 @@
       "titulo": "Aba Admin no Camarim (créditos, servidores e troca manual de conta)",
       "descricao": "O Camarim vai ser vendido: custos, créditos e contas da Modal e o estado dos servidores só para a conta dona. Rotas /api/bella/admin/* (403 para quem não é admin, mesmo com a X-Bella-Chave), aba Admin (contas, servidores, fila, histórico, escolha manual Automático/Principal/Reserva, marcar como disponível, ajustar teto, link do painel da Modal) e /nuvem auto|principal|reserva no bot. Custo e crédito saíram do resto do Camarim. Detalhes: RENDER.md, seção Aba Admin do Camarim.",
       "responsavel": "Claude Code",
-      "status": "aguardando",
+      "status": "feito",
       "resultado": "Feito em 03/12/2026 (branch camarim-admin): admin_nuvem.py e bella_admin.py no servidor, a escolha, o teto e o 'disponível' lidos pelo agente da nuvem (contas_nuvem.py), sinal de vida dos agentes, aba Admin (admin.js, admin.css e a ponte em Estudio.cs), testes automatizados e o autoteste do Camarim compilado.",
-      "falta": "Arquiteto: push, deploy na VPS (o agente da nuvem é recriado junto), reiniciar o agente do PC com o código novo e instalar o Camarim novo (Compilar.ps1); depois abrir a aba Admin e conferir."
+      "falta": "Nada. Conferido em 04/12/2026 no Camarim compilado da main: a aba Admin aparece para a conta dona e mostra as contas (gasto, teto, pedidos, último uso), servidores (agente do PC, ComfyUI, agente da nuvem), trocas de conta, erros e Continuar em partes; o resto do Camarim não mostra custo, crédito nem conta (busca na ui/ e teste 403 com chave válida). Só o desktop/bella/LEIA-ME.md ainda não cita a aba Admin."
+    },
+    {
+      "id": 53,
+      "grupo": "Solo Camarim",
+      "titulo": "Importar do TikTok (snaptik.fi) nas caixas de link",
+      "descricao": "As caixas de link do Estúdio, do Dançar e dos Importados aceitam Instagram (saveclip.app, igual a antes) ou TikTok (snaptik.fi). Commit 6fdb956. A branch tiktok-importar (2ba5521, a versão de 03/12 22:50) ficou de fora: ela também importava o 'só áudio' (MP3/M4A) do snaptik para a trilha de som do editor, que a main recusa.",
+      "responsavel": "Claude",
+      "status": "aguardando",
+      "resultado": "04/12/2026 (Claude Code): Camarim compilado da main (exe com snaptik.fi e saveclip.app, autoteste ok); um link público do TikTok colado na caixa dos Importados abriu a janela de importação (WebView2 com o perfil WebView2-importar). O commit 6fdb956 registra um teste real completo (vídeo nos Importados, virou o vídeo base #435).",
+      "falta": "O download dentro do snaptik é feito pela pessoa: o Arquiteto baixar um vídeo pela janela aberta e conferir que ele entra nos Importados. Decidir se a importação de áudio da branch tiktok-importar volta; depois a branch pode ser apagada."
+    },
+    {
+      "id": 54,
+      "grupo": "Solo Render",
+      "titulo": "pose_casal com o LoRA (a) no nó 3",
+      "descricao": "Workflow pose_casal (foto de cena do Story) com o LoRA 'NSFW Qwen by TheseAlpacas V2' no nó 3.",
+      "responsavel": "Claude Code",
+      "status": "aguardando",
+      "resultado": "Conferido em 04/12/2026: o LoRA está em C:\\JEFFERSON\\IA\\ComfyUI\\models\\loras (79.744.352 bytes), SHA256 83ABA822...BE46A9 igual ao do INFO.md; os valores do INFO (LoRA 0,9, Unlocked 0, CFG 4, 30 passos, er_sde/beta, 0,6 MP) são os do workflow_api.json e do manifesto; 7 testes automatizados.",
+      "falta": "O INFO.md ainda chama esses valores de provisórios até o comparativo das posições; o workflow é interno (sem comando) e não foi rodado nesta verificação."
+    },
+    {
+      "id": 55,
+      "grupo": "Solo Render",
+      "titulo": "/prompt em alta qualidade: workflow prompt_hq",
+      "descricao": "O /prompt saiu do cena (a mesma foto em 3 entradas; a recusa da IA ia como prompt e saíam 3 mulheres: #377, #381, #393) para o prompt_hq: Qwen-Image 2.1 Edit com UMA referência (image_1, 2,3 MP sem cortar), saída 1152x2016 em retrato + 4x-UltraSharp a 0,5 (2304x4032), 30 passos, CFG 2,5, er_sde, Unlocked 0,5. Recusa da IA reconhecida em todas as edições; /prompt sem referência pede a foto no bot e no Camarim. Detalhes: RENDER.md, seção /prompt em alta qualidade, e workflows/prompt_hq/INFO.md.",
+      "responsavel": "Claude Code",
+      "status": "aguardando",
+      "resultado": "04/12/2026: comparativo com 3 prompts reais (#364, #366, #375) e a mesma seed, 21 imagens na nuvem (US$ 1,27) e 3 no PC; nenhuma mulher duplicada; vencedor com ArcFace 0,90 e 364 s no PC (~50 s de geração na nuvem). Testes automatizados; suíte inteira passou.",
+      "falta": "Push e deploy na VPS (o servidor só manda prompt_hq depois disso); um /prompt real pelo bot e pelo Camarim; olhar as pranchas em %LOCALAPPDATA%\\Solo\\Render\\testes\\prompt_hq."
     }
   ],
   "descartados": [
