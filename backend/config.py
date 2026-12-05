@@ -129,6 +129,7 @@ RENDER_GUARDAR = _inteiro("RENDER_GUARDAR", 40, 2, 300)                  # resul
 RENDER_VIDEO_PADRAO_S = _inteiro("RENDER_VIDEO_PADRAO_S", 6, 2, 30)      # /animafoto sem duração
 RENDER_VIDEO_MAX_S = _inteiro("RENDER_VIDEO_MAX_S", 15, 2, 60)
 RENDER_VIDEO_MIN_S = _inteiro("RENDER_VIDEO_MIN_S", 3, 1, 30)           # o MiniMax começa em ~3 s
+STORY_MAX_TRECHOS = _inteiro("STORY_MAX_TRECHOS", 40, 2, 200)        # teto de trechos de um /Story (≈ 4 min em 6 s)
 RENDER_VIDEO_TOTAL_MAX_S = _inteiro("RENDER_VIDEO_TOTAL_MAX_S", 0, 0, 3600)  # /estender para aqui; 0 = sem limite
 # Workflow dos vídeos: "video_ref" (MiniMax H3 Ref2VA, rosto travado pela foto base; padrão desde 30/11/2026)
 # ou "video_mystic" (o anterior). Vale para /animafoto, /estender e /continuar.

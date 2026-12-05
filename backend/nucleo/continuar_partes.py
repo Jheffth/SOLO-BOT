@@ -170,12 +170,13 @@ def verificar(prompt: str, acao: str) -> tuple:
     return False, re.sub(r"\s+", " ", falta)[:400] or "the actions assigned to this segment"
 
 
-def escrever(itens: list, acao: str, duracao: int, quadro: Optional[bytes], ideia: str, parte: int, total: int) -> tuple:
+def escrever(itens: list, acao: str, duracao: int, quadro: Optional[bytes], ideia: str, parte: int, total: int,
+             contexto: Optional[str] = None) -> tuple:
     """(prompt, {"verificado", "regenerou", "falta"}) de uma parte: escrito pela instrução do /continuar com a ação da
     parte como ideia e a ideia inteira como contexto; conferido; refeito uma vez se faltou algo. No máximo duas
     verificações e uma regeneração por parte. prompt None = a IA não escreveu."""
     from nucleo import fila_render
-    extra = {"plano": ideia if total > 1 else None, "parte": (parte, total) if total > 1 else None}
+    extra = {"plano": ideia if total > 1 else None, "parte": (parte, total) if total > 1 else None, "contexto": contexto}
     prompt = fila_render.criar_continuacao(itens, acao, duracao, quadro=quadro, **extra)
     info = {"verificado": None, "regenerou": 0, "falta": ""}
     if not prompt:
@@ -278,7 +279,7 @@ def cenas_recentes(db: Session, limite: int = 10) -> list:
               .order_by(RenderPedido.id.desc()).limit(80)):
         d = detalhes(p)
         pai = d.get("grupo") or p.id
-        if pai in vistos or not d.get("acao"):
+        if pai in vistos or not d.get("acao") or d.get("story"):      # trechos do /Story ficam fora
             continue
         vistos.add(pai)
         partes = do_grupo(db, p)

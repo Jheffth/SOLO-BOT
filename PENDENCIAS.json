@@ -1,5 +1,5 @@
 {
-  "atualizado_em": "2026-12-03",
+  "atualizado_em": "2026-12-05",
   "meta": {
     "objetivo": "US$ 3.000 por mês de ganhos com o ecossistema Solo (Solo Bot, Solo Models, conteúdo)",
     "compromisso": "Jefferson e Claude trabalham nisso sem descanso até atingir a meta.",
@@ -138,7 +138,8 @@
       "titulo": "/Story parte 1",
       "descricao": "/elenco, roteiro de cenas e trechos com permanência, IA lendo a roupa e o estado da cena, arsenal aleatório (explícito, com clímax, de 1 a 5 min), entradas pelo fluxo de duas etapas, entrega por trecho, /story status e cancelar. LIÇÃO (01/12/2026): o elenco entra junto desde a foto inicial (foto do casal/grupo montada antes do vídeo) ou entra pelo prompt; nunca por foto no meio do vídeo.",
       "responsavel": "Claude",
-      "status": "pendente",
+      "status": "em_andamento",
+      "resultado": "Fase 1 feita em 05/12/2026 (backend/nucleo/story.py): /Story com roteiro de quem pede, estado da cena, trecho escrito sob demanda, entrega no fim de cada cena, /story status, cancelar e retomar. Falta: deploy e teste real; pose_casal na troca de posição (fase 2), /elenco (3), modo aleatório (4), Camarim (5). Detalhes em RENDER.md.",
       "depende_de": [
         4
       ],

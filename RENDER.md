@@ -546,7 +546,7 @@ câmera. Regras de direção: ângulo claramente diferente, close para emoção,
 Lições do Arquiteto: pessoa por foto no meio do vídeo fica ruim; entrar pelo prompt ou estar junto desde a foto inicial
 fica ótimo; corte com cara de colagem não vai para produção.
 
-## /Story (plano de 30/11/2026, ainda não implementado)
+## /Story (plano de 30/11/2026; fase 1 implementada em 05/12/2026)
 
 Vídeo longo automático a partir da foto base: `/Story <o que acontece>` (pode trazer o nº de trechos de cada parte).
 Sem aprovação do roteiro; os trechos chegam no chat conforme ficam prontos; duração sem limite fixo.
@@ -579,6 +579,36 @@ Sem aprovação do roteiro; os trechos chegam no chat conforme ficam prontos; du
 - **Controles:** `/story status`, `/render cancelar` (o que saiu vira o vídeo base), 3 tentativas por trecho,
   retomada com `/continuar`. Reancoragem do rosto a cada 3–4 trechos como opção (desligada no começo).
 - **Tempo:** 4–6 min por trecho; 15 trechos ≈ 1h–1h30.
+
+### Fase 1 implementada (05/12/2026): roteiro de quem pede, sem elenco
+
+Código em `backend/nucleo/story.py`, tabela `story_runs` (`database.StoryRun`), testes em `tests/test_story.py`.
+Plano completo das fases: o documento "Plano de implementação do /Story" (fases 0 a 6).
+
+- **Comando:** `/Story [8s] [nuvem|local] <o que acontece>`; `/story status`, `/story cancelar`, `/story retomar`.
+  Só o Arquiteto. Um Story por conta de cada vez. Sem texto, o bot explica (o modo aleatório é a fase 4).
+- **Roteiro:** a IA vê a foto base e devolve `{"cenas": [{"acao", "trechos", "mudanca"}]}` (de 2 a 8 trechos por
+  cena, até 10 cenas). A mesma conferência de fidelidade do `/continuar` em partes (`INSTRUCAO_PLANO_FIEL`); infiel ou
+  JSON inválido duas vezes: uma cena só com o texto inteiro, em 3 trechos. Teto de trechos: `STORY_MAX_TRECHOS`
+  (padrão 40); acima dele a cena mais longa perde trechos e, no limite, as últimas cenas se juntam.
+- **Trechos:** o 1º é um `animafoto` da foto base; os outros, `continuar` comuns na fila de sempre (mesmo destino em
+  todos). Cada trecho guarda `{"story", "cena", "cenas", "trecho", "trechos", "acao", "mudanca", "quadros_presos"}` em
+  `detalhes`. O 1º trecho de uma cena com `mudanca` usa os quadros presos e o prefixo da mudança.
+- **Sob demanda:** o trecho seguinte só é escrito quando o anterior fica pronto, num fio à parte (a IA pode passar do
+  prazo do `/concluir` do agente). A IA lê o último quadro e atualiza o **estado da cena** (`INSTRUCAO_ESTADO`: roupa
+  peça por peça, pessoas, posição, lugar; nada some sem a imagem mostrar). O prompt recebe o estado e a próxima cena
+  (`SCENE STATE`, `NEXT SCENE OF THE STORY`, pelo parâmetro `contexto` do `criar_continuacao`). 1º trecho da cena: a
+  ação da cena é a USER IDEA, com verificação. Os outros: "continuar a mesma ação, só variações de ritmo, olhar,
+  respiração". A IA não escreveu: vai a frase fixa `TRECHO_SEGUE` e o Story segue.
+- **Entrega (decisão de 05/12/2026):** só no fim de cada cena ("cena 2 de 4 pronta") e o vídeo inteiro no fim; os
+  trechos do meio não vão ao chat.
+- **Falha e cancelamento:** trecho com erro definitivo para o Story e entrega o que ficou pronto. `/story cancelar` ou
+  `/render cancelar N` num trecho cancelam o Story inteiro; o que saiu é o vídeo base. Servidor reiniciou enquanto a
+  IA escrevia: `/story retomar`.
+- **Elenco (decisão de 05/12/2026):** segue a lição de 01/12. Ninguém entra por foto no meio do vídeo: o elenco vem
+  junto desde a foto inicial (`casal`/`/addperson` antes) ou entra pelo prompt. Fica para a fase 3.
+- **Ainda não feito:** troca de posição com `pose_casal` (fase 2), `/elenco` (3), modo aleatório (4), Camarim (5),
+  trechos separados e link privado (6, tarefa 12).
 
 ## Nuvem (Modal) (02/12/2026)
 
