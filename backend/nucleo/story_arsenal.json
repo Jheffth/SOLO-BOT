@@ -1,0 +1,55 @@
+{
+  "versao": 1,
+  "nota": "Arsenal do /Story aleatório (RENDER.md, seção /Story). Só adultos. Temas de família ficam fora; parceiro só com os papéis aprovados (PENDENCIAS.json, principios_de_venda). A IA combina com a roupa e o lugar da foto base e evita repetir as últimas 24 histórias da conta.",
+  "situacoes": [
+    "chegando em casa depois do trabalho",
+    "saindo do banho",
+    "no provador de uma loja",
+    "acordando de manhã na cama",
+    "fazendo uma live para a câmera",
+    "se arrumando para sair à noite",
+    "voltando da academia",
+    "tomando sol na beira da piscina",
+    "trabalhando de casa no notebook",
+    "esperando alguém com uma taça de vinho",
+    "arrumando o quarto e achando uma lingerie esquecida",
+    "gravando um vídeo provocante para alguém",
+    "num quarto de hotel em viagem",
+    "na cozinha preparando o café da manhã",
+    "relaxando no sofá depois de um dia longo",
+    "experimentando roupas novas em frente ao espelho"
+  ],
+  "arcos": [
+    ["provocação", "exposição", "toque", "ponto alto", "final"],
+    ["olhar para a câmera", "tirar uma peça de cada vez", "se tocar", "clímax", "sorriso cúmplice"],
+    ["chegada", "tensão crescente", "entrega", "clímax", "depois do clímax"],
+    ["rotina interrompida", "provocação", "perda do controle", "clímax", "final"]
+  ],
+  "formatos": [
+    "sozinha",
+    "com parceiro criado pela IA"
+  ],
+  "papeis": [
+    "amigo",
+    "vizinho",
+    "colega da faculdade",
+    "colega de trabalho",
+    "personal trainer",
+    "entregador",
+    "encanador/técnico",
+    "motorista de app",
+    "desconhecido do bar",
+    "ex-namorado",
+    "amigo do namorado"
+  ],
+  "ganchos": [
+    "ela olha direto para a câmera como se soubesse que está sendo vista",
+    "uma peça que cai devagar no chão",
+    "o reflexo dela no espelho",
+    "uma mensagem no celular que muda o clima",
+    "a campainha que toca no meio da cena",
+    "a luz que muda de repente (abajur, pôr do sol, neon)",
+    "um sorriso de canto antes de cada passo",
+    "a câmera que se aproxima aos poucos"
+  ]
+}

@@ -607,8 +607,23 @@ Plano completo das fases: o documento "Plano de implementação do /Story" (fase
   IA escrevia: `/story retomar`.
 - **Elenco (decisão de 05/12/2026):** segue a lição de 01/12. Ninguém entra por foto no meio do vídeo: o elenco vem
   junto desde a foto inicial (`casal`/`/addperson` antes) ou entra pelo prompt. Fica para a fase 3.
-- **Ainda não feito:** troca de posição com `pose_casal` (fase 2), `/elenco` (3), modo aleatório (4), Camarim (5),
-  trechos separados e link privado (6, tarefa 12).
+- **Ainda não feito:** troca de posição com `pose_casal` (fase 2), `/elenco` (3), Camarim (5), trechos separados e
+  link privado (6, tarefa 12).
+
+### Fase 4 implementada (05/12/2026): o modo aleatório
+
+- **Comando:** `/Story` sozinho, ou `/Story aleatório [tom]` (também `surpresa`). Um texto que só começa parecido
+  ("aleatoriamente...") é roteiro comum.
+- **Arsenal:** `backend/nucleo/story_arsenal.json` (situações, arcos, formatos, papéis, ganchos). Os papéis são só
+  os aprovados no `PENDENCIAS.json`; um teste confere. Mudar o arsenal = editar o JSON.
+- **A IA decide tudo** (`INSTRUCAO_ALEATORIO`): vê a foto base, escolhe situação, formato, papel (ou nenhum) e
+  gancho que combinam com a roupa e o lugar, e escreve título e cenas: sempre explícito, em escalada até um clímax
+  perto do fim. Papel fora da lista: a resposta não serve e ela tenta de novo (duas tentativas; depois o bot pede para
+  tentar de novo ou contar a história).
+- **Duração:** 1 a 5 min de vídeo (com trechos de 6 s, de 10 a 40 trechos; o teto `STORY_MAX_TRECHOS` vale). Roteiro
+  curto é esticado pela última cena (o clímax) para trás; longo, encurtado como no roteiro comum.
+- **Memória:** o que cada Story aleatório escolheu fica no roteiro (`"sorteio"`, na tabela `story_runs`); as últimas
+  24 da conta vão para a IA como "não repetir". Não há arquivo à parte.
 
 ## Nuvem (Modal) (02/12/2026)
 

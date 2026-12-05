@@ -26,11 +26,15 @@ class IA:
     def __init__(self):
         self.roteiros, self.prompts, self.chamadas = [ROTEIRO], [], []
         self.estado, self.fiel, self.recusar_trechos = ESTADO, "YES", False
+        self.inventados = []
 
     def __call__(self, instrucao, texto, **k):
         self.chamadas.append((instrucao, texto, k.get("imagens")))
         if instrucao == story.INSTRUCAO_ROTEIRO:
             r = self.roteiros.pop(0) if self.roteiros else "isto não é JSON"
+            return json.dumps(r, ensure_ascii=False) if isinstance(r, dict) else r
+        if instrucao == story.INSTRUCAO_ALEATORIO:
+            r = self.inventados.pop(0) if self.inventados else "não sei"
             return json.dumps(r, ensure_ascii=False) if isinstance(r, dict) else r
         if instrucao == story.INSTRUCAO_ESTADO:
             return json.dumps(self.estado, ensure_ascii=False)
@@ -127,7 +131,6 @@ def test_iniciar_poe_o_animafoto_com_o_roteiro(base):
 
 def test_iniciar_recusa_sem_texto_menor_sem_base_e_em_dobro(base):
     db, conta, ia = base
-    assert "Conte a história" in story.comando(db, conta, "telegram", "")
     assert "menor" in story.comando(db, conta, "telegram", "uma colegial no quarto")
     story.comando(db, conta, "telegram", PEDIDO)
     assert "Já há um Story" in story.comando(db, conta, "telegram", PEDIDO)
@@ -270,3 +273,75 @@ def test_roteador_chama_o_story(base):
     assert "Story `S" in texto and _story(db).canal == "telegram"
     ajuda = "\n".join(m["texto"] for m in roteador._ajuda_hub(db, conta).mensagens)
     assert "/Story" in ajuda
+
+
+# ══ Modo aleatório (fase 4) ══════════════════════════════════════════
+INVENTADO = {"titulo": "O vizinho da piscina", "situacao": "tomando sol na beira da piscina",
+             "formato": "com parceiro criado pela IA", "papel": "vizinho", "gancho": "o reflexo dela no espelho",
+             "cenas": [{"acao": "ela passa protetor devagar olhando para a câmera", "trechos": 3, "mudanca": False},
+                       {"acao": "o vizinho chega e se aproxima dela", "trechos": 3, "mudanca": True},
+                       {"acao": "os dois chegam ao clímax na espreguiçadeira", "trechos": 3, "mudanca": True}]}
+
+
+def test_arsenal_so_tem_papeis_aprovados():
+    banco = story.arsenal()
+    aprovados = json.loads((RAIZ / "PENDENCIAS.json").read_text(encoding="utf-8"))
+    texto = json.dumps(aprovados, ensure_ascii=False)
+    assert all(p in texto for p in banco["papeis"])
+    assert not {"pai", "mãe", "irmão", "irmã", "tio", "tia", "primo", "padrasto"} & set(banco["papeis"])
+    assert len(banco["situacoes"]) >= 10 and banco["arcos"] and banco["ganchos"]
+    assert not any(fila_render._tem_termo_de_menor(x) for x in json.dumps(banco, ensure_ascii=False).split(", "))
+
+
+def test_limites_e_esticar():
+    assert story.limites_aleatorio(6) == (10, 40)              # 1 a 5 min em trechos de 6 s, teto de 40
+    assert story.limites_aleatorio(8) == (8, 37)
+    r = story.esticar({"titulo": "x", "cenas": [{"acao": "a", "trechos": 2, "mudanca": False},
+                                                {"acao": "b", "trechos": 2, "mudanca": True}]}, 10)
+    assert [c["trechos"] for c in r["cenas"]] == [5, 5] and r["titulo"] == "x"
+
+
+def test_papel_fora_da_lista_nao_serve():
+    banco = story.arsenal()
+    assert story.ler_aleatorio(json.dumps({**INVENTADO, "papel": "padrasto"}), banco) is None
+    ok = story.ler_aleatorio(json.dumps(INVENTADO), banco)
+    assert ok["sorteio"]["papel"] == "vizinho" and ok["titulo"] == "O vizinho da piscina"
+
+
+def test_story_sozinho_e_aleatorio(base):
+    db, conta, ia = base
+    ia.inventados = [{**INVENTADO, "papel": "padrasto"}, INVENTADO]     # o 1º tem papel proibido: tenta de novo
+    r = story.comando(db, conta, "telegram", "")
+    assert "aleatório começou" in r and "O vizinho da piscina" in r and "10 trechos" in r
+    s = _story(db)
+    roteiro = story.roteiro_de(s)
+    assert roteiro["sorteio"]["situacao"] == "tomando sol na beira da piscina" and s.pedido == "(aleatório)"
+    assert sum(c["trechos"] for c in roteiro["cenas"]) == 10 == s.total        # esticado até 1 min
+    assert not ia.de(continuar_partes.INSTRUCAO_PLANO_FIEL)                     # sem texto, nada a conferir
+    pedido = ia.de(story.INSTRUCAO_ALEATORIO)[0]
+    assert "ARSENAL" in pedido and "between 10 and 40" in pedido and "RECENT STORIES (do not repeat):\n(none)" in pedido
+    assert "O vizinho da piscina" in story.comando(db, conta, "telegram", "status")
+
+
+def test_aleatorio_com_tom_e_memoria(base):
+    db, conta, ia = base
+    ia.inventados = [INVENTADO, {**INVENTADO, "situacao": "no provador de uma loja", "papel": ""}]
+    story.comando(db, conta, "telegram", "aleatório bem provocante")
+    assert _story(db).pedido == "(aleatório) bem provocante"
+    assert "TONE (Portuguese): bem provocante" in ia.de(story.INSTRUCAO_ALEATORIO)[0]
+    story.comando(db, conta, "telegram", "cancelar")
+    story.comando(db, conta, "telegram", "surpresa")
+    assert "tomando sol na beira da piscina · com parceiro criado pela IA vizinho" in ia.de(story.INSTRUCAO_ALEATORIO)[1]
+    assert len(story.recentes(db, conta)) == 2
+
+
+def test_aleatorio_sem_resposta_da_ia(base):
+    db, conta, ia = base
+    assert "não conseguiu inventar" in story.comando(db, conta, "telegram", "")
+    assert _story(db) is None and _trechos(db) == []
+
+
+def test_texto_comum_nao_vira_aleatorio(base):
+    db, conta, ia = base
+    story.comando(db, conta, "telegram", "aleatoriamente ela dança; depois deita")
+    assert not ia.de(story.INSTRUCAO_ALEATORIO) and ia.de(story.INSTRUCAO_ROTEIRO)

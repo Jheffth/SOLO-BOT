@@ -139,7 +139,7 @@
       "descricao": "/elenco, roteiro de cenas e trechos com permanência, IA lendo a roupa e o estado da cena, arsenal aleatório (explícito, com clímax, de 1 a 5 min), entradas pelo fluxo de duas etapas, entrega por trecho, /story status e cancelar. LIÇÃO (01/12/2026): o elenco entra junto desde a foto inicial (foto do casal/grupo montada antes do vídeo) ou entra pelo prompt; nunca por foto no meio do vídeo.",
       "responsavel": "Claude",
       "status": "em_andamento",
-      "resultado": "Fase 1 feita em 05/12/2026 (backend/nucleo/story.py): /Story com roteiro de quem pede, estado da cena, trecho escrito sob demanda, entrega no fim de cada cena, /story status, cancelar e retomar. Falta: deploy e teste real; pose_casal na troca de posição (fase 2), /elenco (3), modo aleatório (4), Camarim (5). Detalhes em RENDER.md.",
+      "resultado": "Fase 1 feita em 05/12/2026 (backend/nucleo/story.py): /Story com roteiro de quem pede, estado da cena, trecho escrito sob demanda, entrega no fim de cada cena, /story status, cancelar e retomar. Fase 4 (modo aleatório: /Story sozinho ou /Story aleatório [tom], arsenal em story_arsenal.json, memória das últimas 24) também feita em 05/12/2026. Falta: deploy e teste real; pose_casal na troca de posição (fase 2), /elenco (3), Camarim (5). Detalhes em RENDER.md.",
       "depende_de": [
         4
       ],

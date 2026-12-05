@@ -3,6 +3,9 @@
 
 Fase 1 (roteiro de quem pede, sem elenco):
 
+- `/Story` sozinho, ou `/Story aleatório [tom]` (fase 4): a IA inventa a história com o arsenal de
+  `story_arsenal.json` (situações, arcos, formatos, papéis aprovados, ganchos), combinando com a foto base e sem
+  repetir as últimas 24 histórias da conta; sempre explícita, até um clímax, com 1 a 5 min de vídeo.
 - `/Story [8s] [nuvem|local] <o que acontece>`: a IA vê a foto base e divide o texto em cenas; cada cena dura vários
   trechos (mínimo 2, 3 nos momentos principais; o número dado pelo usuário vale). Uma 2ª chamada confere se o roteiro
   só divide o texto (a mesma conferência do /continuar em partes). Sem aprovação do roteiro.
@@ -22,6 +25,8 @@ levar mais que o prazo do /concluir do agente). Se o servidor reiniciar nesse me
 import base64
 import json
 import logging
+import math
+import os
 import re
 import threading
 from datetime import datetime
@@ -37,6 +42,10 @@ log = logging.getLogger("solobot.render")
 MAX_CENAS = 10
 TRECHOS_MIN, TRECHOS_MAX = 2, 8
 MINUTOS_POR_TRECHO = 5           # 4 a 6 min por trecho no PC (RENDER.md)
+ARSENAL = os.path.join(os.path.dirname(__file__), "story_arsenal.json")
+MEMORIA = 24                     # o aleatório evita repetir as últimas 24 histórias da conta
+ALEATORIO_MIN_S, ALEATORIO_MAX_S = 60, 300                # decisão de 30/11/2026: de 1 a 5 min de vídeo
+_ALEATORIO = re.compile(r"^\s*(?:aleat[oó]ri[oa]|surpresa|surpreenda[- ]me|surpreende)\b[\s,:;\-–]*", re.I)
 EM_SEGUNDO_PLANO = True          # os testes desligam: o próximo trecho é escrito na mesma chamada
 
 INSTRUCAO_ROTEIRO = """You plan an adult image-to-video STORY that is generated as consecutive segments of a few
@@ -65,6 +74,27 @@ STATE as STRICT JSON only, no comments, no markdown, values in Portuguese:
 Rules: what the image shows wins. An item already in the PREVIOUS STATE never disappears: if it was taken off it stays
 listed as "tirada"; it only changes when the image shows the change. A person only leaves the list if the image shows
 they left. Adults only."""
+
+INSTRUCAO_ALEATORIO = """You invent an adult image-to-video STORY that is generated as consecutive segments of a few
+seconds each, in one continuous shot that starts from the STARTING PHOTO (attached). You receive the ARSENAL
+(situations, arcs, formats, partner roles and visual hooks, in Portuguese), the RECENT STORIES of this account, an
+optional TONE asked by the user, the duration of one segment and the allowed total number of segments.
+Answer with STRICT JSON only, no comments, no markdown, texts in Portuguese:
+{"titulo": "<short title that creates curiosity>", "situacao": "<one situation of the arsenal>",
+ "formato": "<one format of the arsenal>", "papel": "<one partner role of the arsenal, or empty when she is alone>",
+ "gancho": "<one visual hook of the arsenal>",
+ "cenas": [{"acao": "<what happens in this scene>", "trechos": 3, "mudanca": false}]}
+Rules:
+- pick the situation, format and hook that fit her outfit and the place in the photo, and never repeat the
+  situation + format + hook of a RECENT STORY;
+- every decision is yours, including adding a partner or not. A partner is an adult man in ONE of the listed roles,
+  described by you; never a family member, never a real or famous person; nobody else enters the story;
+- the story follows one of the arcs: it starts from what the photo shows, is always explicit, escalates step by step
+  and reaches a climax near the end, then a short final scene. Follow the TONE when there is one;
+- the sum of "trechos" is within the allowed total; each scene lasts 2 to 8 segments (3 or more for the main
+  moments); at most 10 scenes; "mudanca" is true when a scene changes the position, the act or the camera, and false
+  for scene 1;
+- adults only."""
 
 INSTRUCAO_MESMA_ACAO = ("continuar a mesma ação desta cena ({acao}), sem ação nova nem troca de posição: só "
                         "variações naturais de ritmo, olhar, respiração e expressão")
@@ -119,6 +149,7 @@ def caber(roteiro: dict, maximo: int) -> dict:
     """O roteiro em no máximo `maximo` trechos: tira um trecho da cena mais longa, sem descer de 2 por cena; se ainda
     não couber, as últimas cenas se juntam."""
     cenas = [dict(c) for c in roteiro["cenas"]]
+    extra = {k: v for k, v in roteiro.items() if k != "cenas"}
     while sum(c["trechos"] for c in cenas) > maximo:
         maior = max(cenas, key=lambda c: c["trechos"])
         if maior["trechos"] > TRECHOS_MIN:
@@ -128,7 +159,79 @@ def caber(roteiro: dict, maximo: int) -> dict:
             cenas[-1]["acao"] = f"{cenas[-1]['acao'].rstrip(' .;')}; depois {ultima['acao']}"[:900]
         else:
             break
-    return {"cenas": cenas}
+    return {**extra, "cenas": cenas}
+
+
+# ── Modo aleatório (fase 4) ──────────────────────────────────────────
+def arsenal() -> dict:
+    with open(ARSENAL, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def recentes(db: Session, conta: Conta) -> list:
+    """O que as últimas MEMORIA histórias aleatórias da conta usaram: [{situacao, formato, papel, gancho}]."""
+    usados = []
+    for s in (db.query(StoryRun).filter(StoryRun.conta_id == conta.id).order_by(StoryRun.id.desc()).limit(MEMORIA * 3)):
+        sorteio = roteiro_de(s).get("sorteio")
+        if isinstance(sorteio, dict):
+            usados.append(sorteio)
+            if len(usados) >= MEMORIA:
+                break
+    return usados
+
+
+def limites_aleatorio(duracao: int) -> tuple:
+    """(mínimo, máximo) de trechos para 1 a 5 min de vídeo, dentro do teto do Story."""
+    maximo = max(TRECHOS_MIN, min(config.STORY_MAX_TRECHOS, ALEATORIO_MAX_S // max(1, duracao)))
+    return min(maximo, math.ceil(ALEATORIO_MIN_S / max(1, duracao))), maximo
+
+
+def esticar(roteiro: dict, minimo: int) -> dict:
+    """Ao menos `minimo` trechos: soma trechos às cenas, da última (o clímax) para trás, até 8 por cena."""
+    cenas = [dict(c) for c in roteiro["cenas"]]
+    while sum(c["trechos"] for c in cenas) < minimo:
+        cabe = [c for c in reversed(cenas) if c["trechos"] < TRECHOS_MAX]
+        if not cabe:
+            break
+        min(cabe, key=lambda c: c["trechos"])["trechos"] += 1
+    return {**roteiro, "cenas": cenas}
+
+
+def ler_aleatorio(saida, banco: dict) -> Optional[dict]:
+    """O roteiro inventado, validado: as cenas como no roteiro comum e o que foi escolhido do arsenal. Papel fora da
+    lista aprovada: não serve."""
+    dados = _json(saida)
+    roteiro = ler_roteiro(saida)
+    if not dados or not roteiro:
+        return None
+    papel = str(dados.get("papel") or "").strip()
+    if papel and papel.lower() not in {x.lower() for x in banco["papeis"]}:
+        return None
+    sorteio = {c: str(dados.get(c) or "").strip()[:200] for c in ("situacao", "formato", "gancho")}
+    sorteio["papel"] = papel
+    titulo = re.sub(r"\s+", " ", str(dados.get("titulo") or "")).strip()[:120]
+    return {**roteiro, "titulo": titulo, "sorteio": sorteio}
+
+
+def inventar(tom: str, duracao: int, foto: Optional[bytes], usados: list) -> Optional[dict]:
+    """O roteiro do /Story aleatório, ou None se a IA não deu um que sirva em duas tentativas."""
+    banco = arsenal()
+    minimo, maximo = limites_aleatorio(duracao)
+    recentes_txt = "\n".join(f"- {u.get('situacao')} · {u.get('formato')} {u.get('papel') or ''} · {u.get('gancho')}"
+                              for u in usados) or "(none)"
+    texto = (f"ARSENAL: {json.dumps({k: banco[k] for k in ('situacoes', 'arcos', 'formatos', 'papeis', 'ganchos')}, ensure_ascii=False)}\n"
+             f"RECENT STORIES (do not repeat):\n{recentes_txt}\n"
+             f"TONE (Portuguese): {tom or 'none, you choose'}\n"
+             f"SEGMENT DURATION: {duracao} seconds\nALLOWED TOTAL SEGMENTS: between {minimo} and {maximo}")
+    if foto:
+        texto += "\nSTARTING PHOTO: attached image"
+    for tentativa in (1, 2):
+        roteiro = ler_aleatorio(_gerar(INSTRUCAO_ALEATORIO, texto[:9000], foto, max_tokens=2000, temperatura=.9,
+                                       timeout=60), banco)
+        if roteiro:
+            return caber(esticar(roteiro, minimo), maximo)
+        log.info("Story aleatório: o roteiro não serviu (tentativa %s de 2)", tentativa)
+    return None
 
 
 def roteiro_fiel(pedido: str, roteiro: dict) -> bool:
@@ -251,10 +354,9 @@ def iniciar(db: Session, conta: Conta, canal: Optional[str], texto: str) -> str:
     if not destino:                              # a duração pode vir antes do destino
         destino, texto = fila_render.separar_destino(texto)
     texto = texto.strip()
-    if not texto:
-        return ("🎬 Conte a história: `/Story ela chega em casa, tira o casaco e deita no sofá; depois ...`. "
-                "A IA divide em cenas e o vídeo sai trecho por trecho a partir da foto base. "
-                "`/Story 8s ...` muda a duração de cada trecho; `/Story nuvem ...` roda na nuvem.")
+    m = _ALEATORIO.match(texto)
+    aleatorio = not texto or bool(m)
+    tom = texto[m.end():].strip() if m else ""
     if fila_render._tem_termo_de_menor(texto):
         return "🚫 Não faço isso: o pedido tem termos que sugerem menor de idade."
     atual = ativo(db, conta)
@@ -268,7 +370,14 @@ def iniciar(db: Session, conta: Conta, canal: Optional[str], texto: str) -> str:
         return ("🖼️ O Story começa da foto base, e não há uma pronta. Gere com `/promptmodelo`, mande uma foto com a "
                 "legenda `/base` ou escolha uma modelo no Solo Models.")
     foto = alvo.read_bytes()
-    roteiro = planejar(texto, duracao, foto)
+    if aleatorio:
+        roteiro = inventar(tom, duracao, foto, recentes(db, conta))
+        if not roteiro:
+            return ("🎬 A IA não conseguiu inventar a história agora. Tente de novo com `/Story` ou conte você mesmo: "
+                    "`/Story ela chega em casa, tira o casaco e deita no sofá; depois ...`.")
+        texto = f"(aleatório) {tom}".strip()
+    else:
+        roteiro = planejar(texto, duracao, foto)
     if any(fila_render._tem_termo_de_menor(c["acao"]) for c in roteiro["cenas"]):
         return "🚫 Não faço isso: o roteiro criado tinha termos que sugerem menor de idade."
     primeira = roteiro["cenas"][0]["acao"]
@@ -285,7 +394,8 @@ def iniciar(db: Session, conta: Conta, canal: Optional[str], texto: str) -> str:
     db.flush()
     p = _por_na_fila(db, s, conta, 1, 1, prompt)
     minutos = total * duracao
-    linhas = [f"🎬 Story `S{s.id}` começou: {len(roteiro['cenas'])} "
+    titulo = f"*{roteiro['titulo']}* · " if roteiro.get("titulo") else ""
+    linhas = [f"🎬 Story `S{s.id}` {'aleatório ' if aleatorio else ''}começou: {titulo}{len(roteiro['cenas'])} "
               f"{'cena' if len(roteiro['cenas']) == 1 else 'cenas'}, {total} trechos de {duracao} s "
               f"(cerca de {minutos // 60} min {minutos % 60:02d} s de vídeo, ~{total * MINUTOS_POR_TRECHO} min de geração). "
               f"O 1º trecho `#{p.id}` está na fila{' ☁️ da nuvem' if destino == 'nuvem' else ''}. "
@@ -471,7 +581,8 @@ def ao_cancelar(db: Session, p: RenderPedido) -> bool:
 def _status(db: Session, s: StoryRun) -> str:
     roteiro = roteiro_de(s)
     rotulo = {"rodando": "em andamento", "pronto": "pronto", "cancelado": "cancelado", "erro": "parado"}.get(s.status, s.status)
-    linhas = [f"🎬 Story `S{s.id}` — {rotulo}: {s.feitos} de {s.total} trechos prontos "
+    titulo = f" *{roteiro['titulo']}*" if roteiro.get("titulo") else ""
+    linhas = [f"🎬 Story `S{s.id}`{titulo} — {rotulo}: {s.feitos} de {s.total} trechos prontos "
               f"({s.duracao} s cada{', ☁️ nuvem' if s.destino == 'nuvem' else ''})."]
     for n, c in enumerate(roteiro["cenas"], 1):
         marca = "▶️" if s.status == "rodando" and n == s.cena else ("✅" if n < s.cena or s.status == "pronto" else "▫️")
