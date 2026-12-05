@@ -403,7 +403,7 @@ def separar(texto: str) -> Tuple[str, Optional[str]]:
 # O filtro do comfy é para prompts em inglês; os pedidos digitados no chat chegam em português.
 _MENORES_PT = re.compile(
     r"\b(?:crian[cç]as?|menin[ao]s?|garotinh[ao]s?|adolescentes?|pr[eé][- ]?adolescentes?|beb[eê]s?|infantil|"
-    r"colegiais?|novinh[ao]s?|ninfetas?)\b|\b(?:[0-9]|1[0-7])\s*anos?\b(?!\s+(?:atr[aá]s|depois|antes|juntos))", re.I)
+    r"colegia(?:l|is)|novinh[ao]s?|ninfetas?)\b|\b(?:[0-9]|1[0-7])\s*anos?\b(?!\s+(?:atr[aá]s|depois|antes|juntos))", re.I)
 
 
 def _tem_termo_de_menor(texto: str) -> bool:
@@ -658,8 +658,10 @@ def concluir(db: Session, pedido_id: int, b64: str, mime: str, seed=None, segund
         _avisar_conta(db, p.conta_id, p.canal, f"👥 A pessoa já está no quadro final. Agora o trecho `#{proximo.id}` "
                       f"com a entrada ({proximo.duracao} s) está na fila.", midia)
     else:
-        from nucleo import continuar_partes
-        if not continuar_partes.entrega_suspensa(db, p):    # só a última parte de um /continuar em partes vai ao chat
+        from nucleo import continuar_partes, story
+        if story.ao_concluir(db, p, midia):                 # trecho de um /Story: o Story avisa (no fim de cada cena)
+            pass
+        elif not continuar_partes.entrega_suspensa(db, p):  # só a última parte de um /continuar em partes vai ao chat
             _avisar_pronto(db, p, midia)
     return p
 
@@ -687,6 +689,8 @@ def falhar(db: Session, pedido_id: int, erro: str, definitivo: bool = False) -> 
         _avisar_erro(db, p)
         from nucleo import continuar_partes
         continuar_partes.ao_falhar(db, p)        # /continuar em partes: a cadeia para e o que já existe é entregue
+        from nucleo import story
+        story.ao_falhar(db, p)                   # trecho de um /Story: o Story para e o que já existe é entregue
     else:
         p.status = "pendente"
         db.commit()
@@ -913,6 +917,9 @@ def comando(db: Session, conta: Conta, argumento: str = "") -> str:
         db.commit()
         from nucleo import continuar_partes
         juntas = continuar_partes.ao_cancelar(db, p)     # /continuar em partes: as partes abertas saem juntas
+        from nucleo import story
+        if story.ao_cancelar(db, p):                     # trecho de um /Story: o Story inteiro para
+            return f"🚫 Pedido #{p.id} cancelado, e com ele o Story. O que já saiu é o vídeo base: siga com `/continuar`."
         if juntas:
             return f"🚫 Pedido #{p.id} cancelado, com mais {juntas} {'parte' if juntas == 1 else 'partes'} da mesma cena."
         return f"🚫 Pedido #{p.id} cancelado. O prompt continua no Solo Prompts, só sem a foto automática."
@@ -2898,14 +2905,18 @@ def _historia_que_cabe(itens: list, espaco: int, com_ideia: bool) -> list:
 
 
 def criar_continuacao(itens: list, ideia: str, duracao: int, espera: float = 30, quadro: Optional[bytes] = None,
-                      plano: Optional[str] = None, parte: Optional[tuple] = None, falta: Optional[str] = None) -> Optional[str]:
+                      plano: Optional[str] = None, parte: Optional[tuple] = None, falta: Optional[str] = None,
+                      contexto: Optional[str] = None) -> Optional[str]:
     """O prompt do próximo trecho, escrito pela IA de texto ativa (DeepSeek por padrão), vendo o último quadro quando
     houver. Se a chamada com imagem falhar, tenta só com a história. None se não deu.
     Num /continuar em partes: `plano` é a ideia inteira (contexto), `parte` = (k, n) e `ideia` é só a etapa desta
-    parte. `falta`: o que a verificação disse que o prompt anterior deixou de fora."""
+    parte. `falta`: o que a verificação disse que o prompt anterior deixou de fora. `contexto`: linhas a mais que nunca
+    são cortadas (o /Story manda o estado da cena)."""
     # O fim do texto (duração, plano, ideia, o que faltou) nunca é cortado: num vídeo longo a história sozinha passava do
     # limite e a ideia do usuário, que vinha por último, ficava de fora (os pedidos #396 e #397, de 03/12/2026).
     cauda = [f"\nNEXT SEGMENT DURATION: {duracao} seconds"]
+    if contexto:
+        cauda.append(contexto[:2500])
     if plano and parte:
         cauda.append(f"FULL PLAN (Portuguese, context only): {plano}")
         cauda.append(f"THIS IS PART {parte[0]} OF {parte[1]}: write only the step below.")

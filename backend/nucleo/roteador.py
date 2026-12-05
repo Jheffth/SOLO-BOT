@@ -324,7 +324,7 @@ def _ajuda_hub(db: Session, conta: Conta) -> Resposta:
         "▸ `/estilo GTA V` — a foto anexa vira arte nesse estilo (mesma pessoa, roupa e pose)",
         "▸ `/comfymode` — Modo ComfyUI: prompts em inglês com negative prompt (`ligar`, `desligar`, `status`)",
         *(["▸ `/autorender` — `/promptmodelo` gera a foto · `/render` (`cancelar N`, `local N`) · `/destino local|nuvem` · `/nuvem`",
-           "▸ `/fotoedit` · `/removeroupa` · `/animafoto [8s]` · `/estender [8s]` · `/continuar` · `/corte` · `/danca[2]` · `/hd` · `/base` (`voltar`, `limpar`, vídeo) · `/video`"] if conta.admin else []),
+           "▸ `/fotoedit` · `/removeroupa` · `/animafoto` · `/estender [8s]` · `/continuar` · `/corte` · `/danca[2]` · `/hd` · `/Story` · `/base` (`voltar`, `limpar`) · `/video`"] if conta.admin else []),
         "    _A opção *Sem sensualização* (prompts neutros) fica no painel do Solo Bot._",
     ])
     bloco("🔊 VOZ DAS RESPOSTAS", [
@@ -672,6 +672,9 @@ def atender_texto(db: Session, canal: str, origem: str, texto: str,
     if cmd == "/render":
         from nucleo import fila_render
         return Resposta().diz(fila_render.comando(db, conta, resto))
+    if cmd == "/story":
+        from nucleo import story
+        return Resposta().diz(story.comando(db, conta, canal, resto))
     if cmd in ("/fotoedit", "/animafoto", "/estender", "/continuar", "/corte", "/removeroupa", "/danca"):
         from nucleo import fila_render
         texto = fila_render.pedir(db, conta, canal, cmd[1:], resto)

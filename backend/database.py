@@ -270,6 +270,33 @@ class RenderPedido(Base):
     concluido_em = Column(DateTime, nullable=True)
 
 
+class StoryRun(Base):
+    """Um /Story: vídeo longo montado sozinho, trecho por trecho, a partir da foto base. Ver nucleo/story.py e RENDER.md.
+
+    Cada trecho é um RenderPedido comum (o 1º é um `animafoto`, os outros `continuar`) com `{"story": id, ...}` em
+    `detalhes`. Aqui fica o que atravessa os trechos: o roteiro em cenas, o estado da cena e onde o Story está.
+    """
+    __tablename__ = "story_runs"
+
+    id = Column(Integer, primary_key=True)
+    conta_id = Column(Integer, ForeignKey("contas.id", ondelete="CASCADE"), nullable=False, index=True)
+    canal = Column(String(16), nullable=True)                   # onde avisar (como no RenderPedido)
+    destino = Column(String(8), nullable=True)                  # local | nuvem: todos os trechos rodam no mesmo lugar
+    status = Column(String(16), nullable=False, default="rodando", index=True)   # rodando | pronto | cancelado | erro
+    pedido = Column(Text, nullable=False)                       # o texto do /Story, como veio
+    duracao = Column(Integer, nullable=False)                   # segundos de cada trecho
+    roteiro = Column(Text, nullable=False)                      # JSON: {"cenas": [{"acao", "trechos", "mudanca"}]}
+    estado = Column(Text, nullable=True)                        # JSON: o estado da cena (roupa, quem está, posição, lugar)
+    cena = Column(Integer, default=1, nullable=False)           # a cena do último trecho posto na fila (1..n)
+    trecho = Column(Integer, default=1, nullable=False)         # o trecho dentro da cena (1..trechos)
+    feitos = Column(Integer, default=0, nullable=False)         # trechos prontos
+    total = Column(Integer, nullable=False)                     # trechos no roteiro inteiro
+    ultimo_pedido_id = Column(Integer, nullable=True)           # o RenderPedido do trecho mais recente
+    erro = Column(String(300), nullable=True)
+    criado_em = Column(DateTime, default=datetime.utcnow, nullable=False)
+    concluido_em = Column(DateTime, nullable=True)
+
+
 class Configuracao(Base):
     """Chave/valor do que se ajusta na tela de Administração (voz, modelo)."""
     __tablename__ = "configuracoes"
