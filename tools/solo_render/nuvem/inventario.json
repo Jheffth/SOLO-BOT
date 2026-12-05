@@ -1,5 +1,5 @@
 {
-  "gerado_em": "2026-12-04T04:19:26",
+  "gerado_em": "2026-12-04T20:31:30",
   "comfyui": {
     "pasta": "C:\\JEFFERSON\\IA\\ComfyUI",
     "url": "https://github.com/comfyanonymous/ComfyUI.git",
@@ -376,6 +376,34 @@
         "vae/qwen_image_2.1_vae_bf16.safetensors"
       ]
     },
+    "prompt_hq": {
+      "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\tools\\solo_render\\workflows\\prompt_hq\\workflow_api.json",
+      "classes": [
+        "CLIPLoader",
+        "EmptyHunyuanImageLatent",
+        "ImageScaleBy",
+        "ImageScaleToTotalPixels",
+        "ImageUpscaleWithModel",
+        "KSampler",
+        "LoadImage",
+        "LoraLoaderModelOnly",
+        "QwenImage21Cache",
+        "SaveImage",
+        "TextEncodeQwenImage21",
+        "UNETLoader",
+        "UpscaleModelLoader",
+        "VAEDecode",
+        "VAELoader"
+      ],
+      "nos_personalizados": [],
+      "modelos": [
+        "diffusion_models/qwen_image_2.1_bf16.safetensors",
+        "loras/Qwen_2.1_Unlocked_V1.safetensors",
+        "text_encoders/qwen3vl_8b_int8_convrot.safetensors",
+        "upscale_models/4x-UltraSharp.pth",
+        "vae/qwen_image_2.1_vae_bf16.safetensors"
+      ]
+    },
     "upscale_nuvem": {
       "arquivo": "C:\\JEFFERSON\\PROJETOS\\SOLO BOT\\tools\\solo_render\\workflows\\upscale_nuvem\\workflow_api.json",
       "classes": [
@@ -688,7 +716,8 @@
         "corte_quadro",
         "edicao",
         "modelo",
-        "pose_casal"
+        "pose_casal",
+        "prompt_hq"
       ],
       "origem": "workflow"
     },
@@ -802,7 +831,8 @@
         "corte_quadro",
         "edicao",
         "modelo",
-        "pose_casal"
+        "pose_casal",
+        "prompt_hq"
       ],
       "origem": "workflow"
     },
@@ -877,7 +907,8 @@
         "corte_quadro",
         "edicao",
         "modelo",
-        "pose_casal"
+        "pose_casal",
+        "prompt_hq"
       ],
       "origem": "workflow"
     },
@@ -908,7 +939,8 @@
       "caminho": "upscale_models/4x-UltraSharp.pth",
       "bytes": 66961958,
       "usado_por": [
-        "modelo"
+        "modelo",
+        "prompt_hq"
       ],
       "origem": "workflow"
     },
@@ -963,7 +995,8 @@
         "corte_quadro",
         "edicao",
         "modelo",
-        "pose_casal"
+        "pose_casal",
+        "prompt_hq"
       ],
       "origem": "workflow"
     },

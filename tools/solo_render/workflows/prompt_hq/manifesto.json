@@ -1,0 +1,84 @@
+{
+  "id": "prompt_hq",
+  "nome": "A modelo de referência numa pose ou situação nova, em alta qualidade (Qwen-Image 2.1 Edit, uma imagem)",
+  "tipo": "imagem",
+  "comando": "/prompt",
+  "origem": "cena (mesmos modelos), com uma referência só e latente próprio em retrato",
+  "tempo_estimado_s": 360,
+  "limite_s": 1500,
+  "campos": [
+    {
+      "id": "imagem",
+      "rotulo": "Referência da modelo (image 1, a única imagem)",
+      "tipo": "imagem",
+      "no": "7",
+      "entrada": "image",
+      "obrigatorio": true,
+      "papel": "referência da modelo"
+    },
+    {
+      "id": "positivo",
+      "rotulo": "Pose ou situação nova",
+      "tipo": "texto",
+      "no": "8",
+      "entrada": "prompt",
+      "obrigatorio": true
+    },
+    {
+      "id": "negativo",
+      "rotulo": "Negativo",
+      "tipo": "texto",
+      "no": "8",
+      "entrada": "negative_prompt",
+      "padrao": "blurry, lowres, deformed, bad anatomy, deformed hands, extra fingers, extra limbs, plastic skin, watermark, text, different face, different person, duplicated person, two women, extra people, clone"
+    },
+    {
+      "id": "seed",
+      "rotulo": "Seed",
+      "tipo": "seed",
+      "no": "9",
+      "entrada": "seed",
+      "padrao": "aleatoria"
+    },
+    {
+      "id": "unlocked_forca",
+      "rotulo": "Força do LoRA Unlocked, nó 2 (0 = sem efeito)",
+      "tipo": "numero",
+      "no": "2",
+      "entrada": "strength_model",
+      "padrao": 0.5,
+      "min": 0,
+      "max": 1.0
+    },
+    {
+      "id": "cfg",
+      "rotulo": "CFG",
+      "tipo": "numero",
+      "no": "9",
+      "entrada": "cfg",
+      "padrao": 2.5,
+      "min": 1,
+      "max": 6
+    },
+    {
+      "id": "passos",
+      "rotulo": "Passos",
+      "tipo": "numero",
+      "no": "9",
+      "entrada": "steps",
+      "padrao": 30,
+      "min": 10,
+      "max": 50
+    }
+  ],
+  "saida": {
+    "no": "23",
+    "tipo": "imagem",
+    "reserva": "11"
+  },
+  "envio": {
+    "formato": "image/jpeg",
+    "qualidade": 92,
+    "lado_maior": 2048
+  }
+}
